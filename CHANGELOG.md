@@ -44,6 +44,10 @@ be considered breaking changes.
   fingerprint other than its own, a mnemonic that is invalid in its recorded
   language, plaintext and encrypted seed records that name different seeds, or
   a unified full viewing key for another network.
+- `z_importviewingkey` with `rescan="yes"` for a viewing key the wallet already
+  tracks now rescans from `start_height` (default 0), as `zcashd` does.
+  Previously it returned without rescanning. The rescan re-queues those blocks
+  for every account, but lowers only that account's birthday.
 
 ### Fixed
 
