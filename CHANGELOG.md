@@ -26,6 +26,13 @@ be considered breaking changes.
 
 ## [Unreleased]
 
+### Added
+
+- A `[zinder]` configuration section. Its `wallet_query_endpoint` option names
+  the Zinder wallet-query origin that the `zallet-zinder` backend connects to.
+  It must be an `http` or `https` origin: a value with credentials, a path, a
+  query, or a fragment is rejected when the configuration loads.
+
 ### Changed
 
 - `migrate-zcashd-wallet` now creates an account for each Sapling key that
