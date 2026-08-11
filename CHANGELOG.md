@@ -55,6 +55,8 @@ be considered breaking changes.
   account-level derivation instead of deriving the parent key. `z_listaccounts`,
   `z_getaccount` and `listaddresses` distinguish these accounts using their
   legacy address index; Sapling derivation paths include the hardened child index.
+- Address-based transparent-history recovery now fails before advancing its
+  scan watermark when the selected chain view omits a referenced transaction.
 
 ## [0.1.0-beta.5] - 2026-12-17
 
