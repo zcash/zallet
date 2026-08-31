@@ -47,6 +47,11 @@ be considered breaking changes.
 
 ### Fixed
 
+- `z_importkey` with `rescan="yes"` now re-scans when the key is already known to
+  the wallet; previously it scanned nothing. The account's birthday is lowered to
+  `startHeight`, so the rescan reaches blocks below the wallet's previous earliest
+  birthday. This rewinds the **entire wallet** to `startHeight`: the note commitment
+  trees are shared, so every account re-scans from there.
 - Accounts representing legacy Sapling child keys are no longer mistaken for
   their parent ZIP 32 account (#1014). They are excluded from legacy-pool
   resolution and numeric account selection; numeric selection with no eligible
