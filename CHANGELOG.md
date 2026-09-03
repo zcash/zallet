@@ -34,6 +34,9 @@ be considered breaking changes.
   and CLI work is never starved by the connections the sync engine retains.
   Setting it at or below that number starves wallet operations, so it is
   intended mainly for regression testing, not production use.
+- `z_getmultisigkeyinfo` returns this wallet's ZIP 48 cosigner key for an
+  account, as a BIP 388 `KEY_INFO` expression. Registering a ZIP 48 account and
+  deriving its addresses is not implemented yet.
 
 ### Changed
 
