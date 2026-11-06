@@ -32,7 +32,6 @@ use {
 #[cfg(all(zallet_build = "wallet", feature = "zcashd-import"))]
 use {
     crate::components::database::DbConnection,
-    crate::error::ErrorKind,
     std::collections::HashMap,
     transparent::address::TransparentAddress,
     zcash_client_backend::{
@@ -67,6 +66,28 @@ pub(super) async fn ensure_wallet_is_unlocked(keystore: &KeyStore) -> RpcResult<
             .with_static("Error: Please enter the wallet passphrase with walletpassphrase first."))
     } else {
         Ok(())
+    }
+}
+
+/// Maps a keystore error, reporting a locked wallet as the error that says so.
+///
+/// Every caller that decrypts key material needs this, because a wallet can relock
+/// between the [`ensure_wallet_is_unlocked`] that guarded the call and the decryption
+/// itself. Reporting that as a database error tells the operator nothing about what to
+/// do; the message here is the one `walletpassphrase` is named in, and matches what
+/// [`ensure_wallet_is_unlocked`] returns when the wallet was already locked.
+pub(super) fn map_wallet_locked_error(
+    e: crate::error::Error,
+) -> jsonrpsee::types::ErrorObject<'static> {
+    match e.kind() {
+        // TODO: Improve internal error types.
+        //       https://github.com/zcash/zallet/issues/256
+        crate::error::ErrorKind::Generic if e.to_string() == "Wallet is locked" => {
+            LegacyCode::WalletUnlockNeeded.with_static(
+                "Error: Please enter the wallet passphrase with walletpassphrase first.",
+            )
+        }
+        _ => LegacyCode::Database.with_message(e.to_string()),
     }
 }
 
@@ -158,13 +179,7 @@ pub(super) async fn decrypt_standalone_transparent_keys<NoteRef>(
                 let secret_keys = keystore
                     .decrypt_standalone_transparent_keys(pubkeys)
                     .await
-                    .map_err(|e| match e.kind() {
-                        // TODO: Improve internal error types.
-                        ErrorKind::Generic if e.to_string() == "Wallet is locked" => {
-                            LegacyCode::WalletUnlockNeeded.with_message(e.to_string())
-                        }
-                        _ => LegacyCode::Database.with_message(e.to_string()),
-                    })?;
+                    .map_err(map_wallet_locked_error)?;
                 keys.insert(address, secret_keys);
             }
         }

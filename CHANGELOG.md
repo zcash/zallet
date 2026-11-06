@@ -41,6 +41,10 @@ be considered breaking changes.
   Windows, matching the owner-only mode `0600` it already used on Unix
   (previously it inherited the data directory's access control there). An
   existing database file is still tightened on Unix only.
+- `z_exportviewingkey`, `z_sendfromaccount`, `z_sendmany`, and
+  `z_shieldcoinbase` report a wallet that locked mid-call with the same message
+  as the other methods ("Error: Please enter the wallet passphrase with
+  walletpassphrase first.") instead of "Wallet is locked".
 
 ### Fixed
 
