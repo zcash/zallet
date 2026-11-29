@@ -78,6 +78,7 @@ Statuses:
 | `z_sendmany` | Implemented (altered) | [Changes](json_rpc.md#z_sendmany) |
 | `z_setmigration` | Omitted | [Note](json_rpc.md#z_getmigrationstatus-and-z_setmigration): no Sprout support; may be revisited for a future pool migration ([#481](https://github.com/zcash/zallet/issues/481)) |
 | `z_shieldcoinbase` | Implemented | |
+| `z_validateaddress` | Implemented (altered) | Reports `isvalid`, `address`, `address_type`, `pools` and the Unified Address `revision`; an address for another network is an error; no `ismine` ([#985](https://github.com/zcash/zallet/issues/985)) |
 | `z_viewtransaction` | Implemented (altered) | [Changes](json_rpc.md#z_viewtransaction) |
 | `zcbenchmark` | Omitted | [Note](json_rpc.md#zcbenchmark) |
 | `zcsamplejoinsplit` | Omitted | Sprout-specific benchmarking helper; no Sprout support |

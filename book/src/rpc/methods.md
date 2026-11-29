@@ -235,6 +235,8 @@ Stop the running zallet process.
 
 Validate a transparent Zcash address, returning information about it.
 
+DEPRECATED: use `z_validateaddress`, which validates every kind of Zcash address.
+
 #### Arguments
 - `address` (string, required): The transparent address to validate.
 
@@ -804,6 +806,17 @@ An object matching `zcashd`'s `z_shieldcoinbase` shape:
   shielded by this operation.
 - `shieldingValue` (numeric, ZEC): Total value being shielded.
 - `opid` (string): Operation id.
+
+## `z_validateaddress`
+
+Validate a Zcash address of any kind: transparent, TEX, Sprout, Sapling, or
+Unified (ZIP 316 Revision 0 or 2).
+
+Returns `isvalid: false` for a string that is not a Zcash address. Returns an
+error for a valid address that belongs to a different network than this node.
+
+#### Arguments
+- `address` (string, required): The address to validate.
 
 ## `z_viewtransaction`
 
