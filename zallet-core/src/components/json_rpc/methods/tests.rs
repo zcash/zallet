@@ -631,7 +631,7 @@ fn z_recoveraccounts_completes_on_a_saturated_pool() {
         let params_json = format!(
             r#"[{{"name": "Caf\u00e9", "seedfp": "{seed_fp}", "zip32_account_index": 0, "birthday_height": 0}}]"#,
         );
-        let accounts: Vec<recover_accounts::AccountParameter<'_>> =
+        let accounts: Vec<recover_accounts::AccountParameter> =
             serde_json::from_str(&params_json).expect("well-formed account parameters");
 
         let chain = MockChain::reporting(Vec::new(), 0);
