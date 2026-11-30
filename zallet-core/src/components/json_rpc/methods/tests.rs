@@ -29,7 +29,9 @@ use std::time::Duration;
 use jsonrpsee::core::JsonValue;
 use tempfile::TempDir;
 use zcash_client_backend::{
-    data_api::{AccountBirthday, BlockMetadata, WalletRead, WalletWrite, chain::ChainState},
+    data_api::{
+        Account as _, AccountBirthday, BlockMetadata, WalletRead, WalletWrite, chain::ChainState,
+    },
     proto::compact_formats::CompactBlock,
     scanning::{ScanningKeys, SpendIdentifiers, scan_block},
 };
@@ -125,6 +127,54 @@ async fn wallet_with_account(datadir: &TempDir) -> (KeyStore, Database, AccountU
         .expect("records the chain tip");
 
     (keystore, db, account_id)
+}
+
+#[test]
+fn z_getnewaccount_accepts_escaped_account_names() {
+    use super::{WalletRpcImpl, WalletRpcServer};
+
+    run_async(|| async {
+        for name in [r#""Café""#, r#""Caf\u00e9""#] {
+            let datadir = tempfile::tempdir().unwrap();
+            let (keystore, db) =
+                keystore_and_database_with_config(&datadir, Some(SINGLE_CONNECTION), |_| {}).await;
+            keystore
+                .encrypt_and_store_mnemonic(phrase([1; 32]), BackupStatus::Confirmed)
+                .await
+                .unwrap();
+            db.handle()
+                .await
+                .unwrap()
+                .as_mut()
+                .update_chain_tip(recorded_tip(db.params()))
+                .unwrap();
+            let (decryptor, _engine) = WalletSync::build_decryptor();
+            let (_writer, status) = crate::components::sync::status::channel(0);
+            let rpc = WalletRpcImpl::new(
+                db.clone(),
+                keystore,
+                MockChain::reporting(Vec::new(), 0),
+                decryptor,
+                status,
+                1,
+            )
+            .into_rpc();
+            let request = format!(
+                r#"{{"jsonrpc":"2.0","id":1,"method":"z_getnewaccount","params":[{name}]}}"#
+            );
+            let (response, _) = rpc.raw_json_request(&request, 1).await.unwrap();
+            let reply: JsonValue = serde_json::from_str(&response).unwrap();
+            assert!(reply["result"]["account_uuid"].is_string(), "{reply}");
+            let handle = db.handle().await.unwrap();
+            let wallet = handle.as_ref();
+            let ids = wallet.get_account_ids().unwrap();
+            assert_eq!(ids.len(), 1);
+            assert_eq!(
+                wallet.get_account(ids[0]).unwrap().unwrap().name(),
+                Some("Café")
+            );
+        }
+    });
 }
 
 /// The bootstrapping case from zcash/zallet#708: on a fresh wallet, `z_getnewaccount` is
@@ -579,7 +629,7 @@ fn z_recoveraccounts_completes_on_a_saturated_pool() {
         // serve). The parameters go through serde because `AccountParameter`'s fields
         // are private to its module, exactly as they arrive over the RPC interface.
         let params_json = format!(
-            r#"[{{"name": "recovered", "seedfp": "{seed_fp}", "zip32_account_index": 0, "birthday_height": 0}}]"#,
+            r#"[{{"name": "Caf\u00e9", "seedfp": "{seed_fp}", "zip32_account_index": 0, "birthday_height": 0}}]"#,
         );
         let accounts: Vec<recover_accounts::AccountParameter<'_>> =
             serde_json::from_str(&params_json).expect("well-formed account parameters");
@@ -593,15 +643,15 @@ fn z_recoveraccounts_completes_on_a_saturated_pool() {
         .await
         .expect("recovers the account");
 
-        // The account exists in the wallet: exactly one, the one just recovered.
-        let account_ids = db
+        let handle = db
             .handle()
             .await
-            .expect("acquires the pool's only connection")
-            .as_ref()
-            .get_account_ids()
-            .expect("lists accounts");
+            .expect("acquires the pool's only connection");
+        let wallet = handle.as_ref();
+        let account_ids = wallet.get_account_ids().expect("lists accounts");
         assert_eq!(account_ids.len(), 1);
+        let account = wallet.get_account(account_ids[0]).unwrap().unwrap();
+        assert_eq!(account.name(), Some("Café"));
     });
 }
 
