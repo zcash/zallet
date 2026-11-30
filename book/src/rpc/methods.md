@@ -805,6 +805,27 @@ An object matching `zcashd`'s `z_shieldcoinbase` shape:
 - `shieldingValue` (numeric, ZEC): Total value being shielded.
 - `opid` (string): Operation id.
 
+## `z_validateaddress`
+
+Validate a Zcash address, returning its kind and whether it belongs to the wallet.
+
+Transparent, Sapling, unified and TEX addresses are recognised. Sprout addresses
+are reported as invalid.
+
+`ismine` is `true` only if the wallet holds the keys to spend funds received by
+the address, whether or not the wallet is currently unlocked. An address of an
+account imported from a viewing key, or a transparent address imported without
+enough private keys to sign for it, has `iswatchonly` set to `true` instead.
+
+A unified address belongs to the wallet only if every one of its receivers is
+derived by the same account at the same diversifier index. A Sapling address or
+a unified address with a shielded receiver is recognised whether or not the
+wallet has issued it. A transparent address or a TEX address is recognised only
+once the wallet has issued or imported it.
+
+#### Arguments
+- `address` (string, required): The address to validate.
+
 ## `z_viewtransaction`
 
 Returns detailed information about in-wallet transaction `txid`.

@@ -191,6 +191,29 @@ Changes to response:
   that treats a successful operation as "the payment is on its way" should check
   this field.
 
+### `z_validateaddress`
+
+Changes to parameters:
+- Sprout addresses are reported as invalid.
+- TEX addresses are accepted, with an `address_type` of `tex`.
+
+Changes to response:
+- `ismine` is returned for unified and TEX addresses as well as for transparent
+  and Sapling addresses.
+- An `iswatchonly` field has been added. It is `true` for an address that the
+  wallet tracks but cannot spend from: an address of an account imported from a
+  viewing key, or a transparent address imported without enough private keys to
+  sign for it.
+- `ismine` is `true` for a P2SH address only if the wallet holds enough private
+  keys to satisfy its redeem script. `zcashd` reported `true` whenever it held
+  the redeem script.
+- The `diversifier` and `diversifiedtransmissionkey` fields are not returned for
+  Sapling addresses.
+- A Sapling address is recognised only if it belongs to an account in the
+  wallet. A Sapling spending key that `migrate-zcashd-wallet` stored without
+  creating an account for it does not make its addresses `ismine`, because the
+  wallet does not track or spend funds sent to them.
+
 ## Omitted RPC methods
 
 The following RPC methods from `zcashd` have intentionally not been implemented

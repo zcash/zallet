@@ -28,6 +28,10 @@ be considered breaking changes.
 
 ### Added
 
+- A `z_validateaddress` JSON-RPC method validates transparent, Sapling, unified
+  and TEX addresses and reports whether the wallet can spend from the address
+  (`ismine`) or only tracks it (`iswatchonly`). `validateaddress` is unchanged
+  and still accepts transparent addresses only.
 - A `database.max_connections` configuration option overrides the wallet
   database connection pool size. When unset (the default), Zallet sizes the
   pool automatically from the CPU count, floored so that foreground JSON-RPC
