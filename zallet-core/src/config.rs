@@ -201,6 +201,66 @@ impl ZalletConfig {
     }
 }
 
+/// A number of blocks after which an unmined transaction becomes invalid, as set by
+/// `builder.tx_expiry_delta`.
+///
+/// Always at least [`TxExpiryDelta::MIN`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(try_from = "u16", into = "u16")]
+pub struct TxExpiryDelta(u16);
+
+impl TxExpiryDelta {
+    /// The smallest delta accepted.
+    ///
+    /// This is `zcashd`'s minimum for `-txexpirydelta`, one more than its
+    /// `TX_EXPIRING_SOON_THRESHOLD` of 3 blocks: `zcashd` nodes do not accept into
+    /// their mempool a transaction that expires within that many blocks, so a smaller
+    /// delta produces transactions they would never relay.
+    pub const MIN: u16 = 4;
+
+    /// The delta, in blocks.
+    pub fn blocks(self) -> u32 {
+        self.0.into()
+    }
+}
+
+impl TryFrom<u16> for TxExpiryDelta {
+    type Error = TxExpiryDeltaTooSmall;
+
+    fn try_from(blocks: u16) -> Result<Self, Self::Error> {
+        if blocks >= Self::MIN {
+            Ok(Self(blocks))
+        } else {
+            Err(TxExpiryDeltaTooSmall { blocks })
+        }
+    }
+}
+
+/// A transaction expiry delta below [`TxExpiryDelta::MIN`] was given.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TxExpiryDeltaTooSmall {
+    blocks: u16,
+}
+
+impl std::fmt::Display for TxExpiryDeltaTooSmall {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "a transaction expiry delta must be at least {} blocks, but {} was given",
+            TxExpiryDelta::MIN,
+            self.blocks,
+        )
+    }
+}
+
+impl std::error::Error for TxExpiryDeltaTooSmall {}
+
+impl From<TxExpiryDelta> for u16 {
+    fn from(delta: TxExpiryDelta) -> Self {
+        delta.0
+    }
+}
+
 /// Settings that affect transactions created by Zallet.
 #[derive(Clone, Debug, Default, Deserialize, Serialize, Documented, DocumentedFields)]
 #[serde(deny_unknown_fields)]
@@ -225,8 +285,20 @@ pub struct BuilderSection {
     /// The number of blocks after which a transaction created by Zallet that has not been
     /// mined will become invalid.
     ///
-    /// - Minimum: `TX_EXPIRING_SOON_THRESHOLD + 1`
-    pub tx_expiry_delta: Option<u16>,
+    /// A transaction is built to expire this many blocks after the first block it could
+    /// be mined in. When unset, the network's default applies: 40 blocks, or 120 blocks
+    /// once NU7 is active.
+    ///
+    /// A transfer from Orchard to Ironwood that takes the standard ZIP 318 migration
+    /// shape always uses the expiry height ZIP 318 specifies, whatever this is set to.
+    ///
+    /// A unified address can carry an expiry height of its own (ZIP 316), and a
+    /// transaction paying it must expire no later than the address does. A send to an
+    /// address that expires sooner than this many blocks from now is therefore refused;
+    /// the larger this is set, the more such addresses are affected.
+    ///
+    /// - Minimum: 4
+    pub tx_expiry_delta: Option<TxExpiryDelta>,
 
     /// The number of confirmations required for an untrusted transaction output (TXO) to
     /// become spendable.
@@ -274,12 +346,12 @@ impl BuilderSection {
     }
 
     /// The number of blocks after which a transaction created by Zallet that has not been
-    /// mined will become invalid.
+    /// mined will become invalid, if the operator has set one.
     ///
-    /// - Minimum: `TX_EXPIRING_SOON_THRESHOLD + 1`
-    /// - Default: 40
-    pub fn tx_expiry_delta(&self) -> u16 {
-        self.tx_expiry_delta.unwrap_or(40)
+    /// `None` leaves the choice to the transaction builder, which uses the network's
+    /// default.
+    pub fn tx_expiry_delta(&self) -> Option<TxExpiryDelta> {
+        self.tx_expiry_delta
     }
 
     /// The number of confirmations required for an untrusted transaction output (TXO) to
@@ -1322,7 +1394,9 @@ impl ZalletConfig {
 
 #[cfg(test)]
 mod tests {
-    use super::{BackendName, ZalletConfig};
+    use proptest::prelude::*;
+
+    use super::{BackendName, BuilderSection, TxExpiryDelta, TxExpiryDeltaTooSmall, ZalletConfig};
     use zcash_protocol::consensus::NetworkType;
 
     /// A descending `regtest_nuparams` schedule is refused with the config error that
@@ -1354,6 +1428,68 @@ mod tests {
         );
         let error = section.network().expect_err("the schedule descends");
         assert!(error.to_string().contains(&expected), "{error}");
+    }
+
+    /// Parses a `[builder]` section holding `options` and nothing else.
+    fn parse_builder(options: &str) -> Result<BuilderSection, toml::de::Error> {
+        toml::from_str(&format!("{options}\n[limits]\n"))
+    }
+
+    /// Leaving the option out leaves the expiry to the transaction builder.
+    #[test]
+    fn tx_expiry_delta_is_unset_by_default() {
+        let builder = parse_builder("").expect("an empty section parses");
+        assert_eq!(builder.tx_expiry_delta(), None);
+    }
+
+    proptest! {
+        /// Every delta from the minimum up is accepted and read back unchanged.
+        #[test]
+        fn tx_expiry_delta_accepts_the_minimum_and_above(
+            blocks in TxExpiryDelta::MIN..=u16::MAX,
+        ) {
+            let builder = parse_builder(&format!("tx_expiry_delta = {blocks}"))
+                .expect("a delta at or above the minimum parses");
+            prop_assert_eq!(builder.tx_expiry_delta(), Some(TxExpiryDelta(blocks)));
+        }
+    }
+
+    /// A delta below the minimum is refused with an error that carries the value given,
+    /// rather than accepted as a setting that produces transactions other nodes will not
+    /// relay. The config parser reports that error.
+    #[test]
+    fn tx_expiry_delta_rejects_values_below_the_minimum() {
+        for blocks in 0..TxExpiryDelta::MIN {
+            let too_small = TxExpiryDeltaTooSmall { blocks };
+            assert_eq!(TxExpiryDelta::try_from(blocks), Err(too_small));
+
+            let err = parse_builder(&format!("tx_expiry_delta = {blocks}"))
+                .expect_err("a delta below the minimum is rejected");
+            assert_eq!(err.message(), too_small.to_string());
+        }
+    }
+
+    /// Values that are not a block count at all are rejected too.
+    #[test]
+    fn tx_expiry_delta_rejects_values_that_are_not_a_block_count() {
+        for value in ["-1", "65536", "4.5", "\"40\""] {
+            assert!(
+                parse_builder(&format!("tx_expiry_delta = {value}")).is_err(),
+                "{value} should be rejected",
+            );
+        }
+    }
+
+    proptest! {
+        /// A delta written to a config file reads back as the same delta.
+        #[test]
+        fn tx_expiry_delta_round_trips(blocks in TxExpiryDelta::MIN..=u16::MAX) {
+            let builder = parse_builder(&format!("tx_expiry_delta = {blocks}"))
+                .expect("a valid delta parses");
+            let written = toml::to_string(&builder).expect("serializes");
+            let reread = toml::from_str::<BuilderSection>(&written).expect("parses again");
+            prop_assert_eq!(reread.tx_expiry_delta(), builder.tx_expiry_delta());
+        }
     }
 
     #[cfg(zallet_build = "wallet")]

@@ -10,14 +10,15 @@ use zcash_address::{ZcashAddress, unified};
 use zcash_client_backend::{
     data_api::{
         Account as _, WalletRead, Zip32Derivation,
+        anchor_retention::PoolMigrationParams,
         wallet::{
-            ConfirmationsPolicy,
+            ConfirmationsPolicy, TargetHeight,
             input_selection::{GreedyInputSelector, SpendPolicy, TransparentSpendPolicy},
             propose_transfer,
         },
     },
     fees::{
-        DustOutputPolicy, StandardFeeRule, TransparentChangePolicy,
+        DustOutputPolicy, StandardFeeRule, TransparentChangePolicy, canonical_crossing_fee,
         standard::MultiOutputChangeStrategy,
     },
     proposal::{MaxTransactionSize, Proposal, Step},
@@ -33,7 +34,7 @@ use zcash_keys::{
 use zcash_primitives::transaction::Transaction;
 use zcash_protocol::{
     PoolType, ShieldedPool, TxId,
-    consensus::{self, NetworkUpgrade},
+    consensus::{self, BlockHeight, NetworkUpgrade},
     memo::MemoBytes,
     value::{MAX_MONEY, Zatoshis},
 };
@@ -41,6 +42,7 @@ use zip32::fingerprint::SeedFingerprint;
 
 use crate::{
     components::{chain::Chain, database::DbConnection},
+    config::TxExpiryDelta,
     fl,
     network::Network,
     prelude::APP,
@@ -915,6 +917,58 @@ pub(super) struct ShieldedActionLimitExceeded {
     /// Which side of the pool's bundle exceeds the limit: `"inputs"`, `"outputs"`, or
     /// `"actions"` when both do.
     pub(super) kind: &'static str,
+}
+
+/// Returns the expiry height to build `proposal`'s transactions with, or `None` to
+/// leave the choice to the transaction builder.
+///
+/// With `builder.tx_expiry_delta` set, that is the configured number of blocks past the
+/// proposal's target height. A proposal containing a canonical ZIP 318 crossing gets no
+/// override: such a transaction must carry the expiry height ZIP 318 specifies, and the
+/// backend refuses to build it with any other.
+pub(super) fn expiry_height_override<FeeRuleT, NoteRef>(
+    wallet: &DbConnection,
+    proposal: &Proposal<FeeRuleT, NoteRef>,
+    delta: Option<TxExpiryDelta>,
+) -> Option<BlockHeight> {
+    let params = wallet.params();
+    expiry_height_for_proposal(
+        params,
+        &wallet.pool_migration_params(params),
+        proposal,
+        delta,
+    )
+}
+
+/// [`expiry_height_override`], given the ZIP 318 parameters the wallet reports.
+fn expiry_height_for_proposal<FeeRuleT, NoteRef>(
+    params: &Network,
+    zip318: &PoolMigrationParams,
+    proposal: &Proposal<FeeRuleT, NoteRef>,
+    delta: Option<TxExpiryDelta>,
+) -> Option<BlockHeight> {
+    let target_height = proposal.min_target_height();
+    // This mirrors `step_is_canonical_crossing` in `zcash_client_backend`'s
+    // `data_api/wallet.rs`, which is private. The backend applies that test to each step
+    // when it builds the transaction, and fails the build with
+    // `ExpiryHeightConflictsWithCanonicalCrossing` if a step that passes it is given an
+    // expiry override. The two must stay in agreement.
+    let has_canonical_crossing =
+        canonical_crossing_fee(params, target_height.into()).is_ok_and(|fee| {
+            proposal
+                .steps()
+                .iter()
+                .any(|step| step.is_canonical_crossing(zip318, fee))
+        });
+
+    delta
+        .filter(|_| !has_canonical_crossing)
+        .map(|delta| expiry_height_after(target_height, delta))
+}
+
+/// The height at which a transaction built for `target_height` expires under `delta`.
+fn expiry_height_after(target_height: TargetHeight, delta: TxExpiryDelta) -> BlockHeight {
+    BlockHeight::from(target_height) + delta.blocks()
 }
 
 /// Checks every step of the proposal against the per-pool action limit.
@@ -2495,7 +2549,7 @@ mod proposal_policy_tests {
     const NOTE_VALUE: u64 = 20_000;
 
     /// Constructs a dummy note in the given shielded pool.
-    fn note_in_pool(pool: ShieldedPool, value: u64) -> Note {
+    pub(super) fn note_in_pool(pool: ShieldedPool, value: u64) -> Note {
         match pool {
             ShieldedPool::Sapling => {
                 let (_, recipient) = sapling::zip32::ExtendedSpendingKey::master(&[0x2a; 32])
@@ -3148,5 +3202,194 @@ mod proposal_policy_tests {
         let err = ErrorObjectOwned::from(SaplingPoolDeposit);
         assert_eq!(err.code(), LegacyCode::InvalidParameter as i32);
         assert!(err.message().contains("ZIP 219"), "{}", err.message());
+    }
+}
+
+#[cfg(test)]
+mod expiry_height_tests {
+    //! Tests for how `builder.tx_expiry_delta` becomes a transaction's expiry height.
+
+    use std::collections::BTreeMap;
+
+    use incrementalmerkletree::Position;
+    use nonempty::NonEmpty;
+    use proptest::prelude::*;
+    use zcash_client_backend::{
+        data_api::anchor_retention::AnchorRetentionInterval, fees::TransactionBalance,
+        proposal::ShieldedInputs, wallet::ReceivedNote,
+    };
+    use zcash_protocol::{
+        consensus,
+        value::COIN,
+        zip318::{AnchorBucketInterval, BlockSpacing},
+    };
+
+    use super::*;
+
+    /// A height on the ZIP 318 anchor grid, which a canonical crossing must be anchored to.
+    fn anchor_height() -> u32 {
+        2 * AnchorBucketInterval::ZIP_318.block_count().get()
+    }
+
+    /// A canonical ZIP 318 denomination.
+    const CANONICAL_VALUE: u64 = COIN;
+
+    /// An amount that is not a canonical ZIP 318 denomination.
+    const ORDINARY_VALUE: u64 = COIN + 1;
+
+    fn params() -> Network {
+        Network::Consensus(consensus::Network::MainNetwork)
+    }
+
+    fn zip318() -> PoolMigrationParams {
+        PoolMigrationParams::new(BlockSpacing::UNIFORM, AnchorRetentionInterval::ZIP_318)
+    }
+
+    fn target_height() -> TargetHeight {
+        TargetHeight::from(BlockHeight::from_u32(anchor_height() + 1))
+    }
+
+    fn delta(blocks: u16) -> TxExpiryDelta {
+        TxExpiryDelta::try_from(blocks).expect("the delta is at least the minimum")
+    }
+
+    /// A step spending the Orchard note at output `note_index` to pay `value` into
+    /// Ironwood, with no change, at the fee a canonical ZIP 318 crossing pays.
+    ///
+    /// This is a canonical crossing exactly when `value` is a canonical denomination.
+    fn crossing_step(value: u64, note_index: u16) -> Step<u32> {
+        let fee = canonical_crossing_fee(&params(), target_height().into())
+            .expect("the canonical shape has a ZIP 317 fee");
+        let note_value = value + u64::from(fee);
+        let inputs = ShieldedInputs::from_parts(NonEmpty::singleton(ReceivedNote::from_parts(
+            u32::from(note_index),
+            TxId::from_bytes([0; 32]),
+            note_index,
+            proposal_policy_tests::note_in_pool(ShieldedPool::Orchard, note_value),
+            zip32::Scope::External,
+            Position::from(u64::from(note_index)),
+            Some(BlockHeight::from_u32(anchor_height())),
+            None,
+        )));
+        let request = TransactionRequest::new(vec![Payment::without_memo(
+            arb::UNIFIED_ADDR_2
+                .parse::<ZcashAddress>()
+                .expect("a valid unified address"),
+            Zatoshis::const_from_u64(value),
+        )])
+        .expect("a valid transaction request");
+
+        Step::from_parts(
+            &[],
+            request,
+            BTreeMap::from([(0usize, PoolType::IRONWOOD)]),
+            vec![],
+            Some(inputs),
+            Some(BlockHeight::from_u32(anchor_height())),
+            vec![],
+            TransactionBalance::new(vec![], fee).expect("valid balance"),
+            false,
+            true,
+        )
+        .expect("valid step")
+    }
+
+    /// A proposal with one [`crossing_step`] per entry of `values`, each spending its
+    /// own note.
+    fn crossing_proposal(values: &[u64]) -> Proposal<(), u32> {
+        let steps = values
+            .iter()
+            .zip(0u16..)
+            .map(|(value, note_index)| crossing_step(*value, note_index))
+            .collect::<Vec<_>>();
+
+        Proposal::multi_step(
+            (),
+            target_height(),
+            ConfirmationsPolicy::default(),
+            NonEmpty::from_vec(steps).expect("at least one step"),
+        )
+        .expect("valid proposal")
+    }
+
+    /// With the option unset, the transaction builder chooses the expiry height.
+    #[test]
+    fn unset_delta_leaves_the_expiry_to_the_builder() {
+        let proposal = crossing_proposal(&[ORDINARY_VALUE]);
+        assert_eq!(
+            expiry_height_for_proposal(&params(), &zip318(), &proposal, None),
+            None,
+        );
+    }
+
+    /// A configured delta counts from the proposal's target height.
+    #[test]
+    fn delta_counts_from_the_target_height() {
+        let proposal = crossing_proposal(&[ORDINARY_VALUE]);
+        let delta = delta(TxExpiryDelta::MIN);
+        assert_eq!(
+            expiry_height_for_proposal(&params(), &zip318(), &proposal, Some(delta)),
+            Some(BlockHeight::from(target_height()) + delta.blocks()),
+        );
+    }
+
+    /// A canonical ZIP 318 crossing keeps the expiry height ZIP 318 gives it, whether or
+    /// not a delta is configured.
+    #[test]
+    fn canonical_crossing_is_not_overridden() {
+        let proposal = crossing_proposal(&[CANONICAL_VALUE]);
+        for delta in [None, Some(delta(TxExpiryDelta::MIN)), Some(delta(u16::MAX))] {
+            assert_eq!(
+                expiry_height_for_proposal(&params(), &zip318(), &proposal, delta),
+                None,
+                "with delta {delta:?}",
+            );
+        }
+    }
+
+    /// The override applies to a proposal of several steps when none of them is a
+    /// canonical crossing.
+    #[test]
+    fn multi_step_proposal_without_a_canonical_crossing_is_overridden() {
+        let proposal = crossing_proposal(&[ORDINARY_VALUE, ORDINARY_VALUE]);
+        let delta = delta(TxExpiryDelta::MIN);
+        assert_eq!(
+            expiry_height_for_proposal(&params(), &zip318(), &proposal, Some(delta)),
+            Some(BlockHeight::from(target_height()) + delta.blocks()),
+        );
+    }
+
+    /// One canonical crossing anywhere among a proposal's steps withholds the override
+    /// from all of them, since a single expiry height is given to every step.
+    #[test]
+    fn multi_step_proposal_with_a_canonical_crossing_is_not_overridden() {
+        let delta = Some(delta(TxExpiryDelta::MIN));
+        for values in [
+            [CANONICAL_VALUE, ORDINARY_VALUE],
+            [ORDINARY_VALUE, CANONICAL_VALUE],
+        ] {
+            let proposal = crossing_proposal(&values);
+            assert_eq!(
+                expiry_height_for_proposal(&params(), &zip318(), &proposal, delta),
+                None,
+                "with step values {values:?}",
+            );
+        }
+    }
+
+    proptest! {
+        /// For every accepted delta, the override leaves exactly that many blocks
+        /// between the target height and the expiry height.
+        #[test]
+        fn override_leaves_the_configured_number_of_blocks(
+            blocks in TxExpiryDelta::MIN..=u16::MAX,
+        ) {
+            let proposal = crossing_proposal(&[ORDINARY_VALUE]);
+            let delta = delta(blocks);
+            let expiry = expiry_height_for_proposal(&params(), &zip318(), &proposal, Some(delta))
+                .expect("a proposal without a canonical crossing is overridden");
+
+            prop_assert_eq!(expiry - BlockHeight::from(target_height()), u32::from(blocks));
+        }
     }
 }

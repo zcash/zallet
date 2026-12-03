@@ -39,13 +39,14 @@ use crate::{
             fund_source::FundSource,
             payments::{
                 AmountParameter, PrivacyPolicy, build_request, confirmations_policy_for_minconf,
-                get_account_for_address, parse_privacy_policy, propose_and_check,
-                required_privacy_policy, spend_policy_for,
+                expiry_height_override, get_account_for_address, parse_privacy_policy,
+                propose_and_check, required_privacy_policy, spend_policy_for,
             },
             server::LegacyCode,
             utils::ensure_account_level_derivation,
         },
     },
+    config::TxExpiryDelta,
     fl,
 };
 
@@ -90,6 +91,7 @@ pub(crate) async fn call(
     minconf: Option<u32>,
     privacy_policy: Option<String>,
     fund_source: Option<JsonValue>,
+    tx_expiry_delta: Option<TxExpiryDelta>,
 ) -> Response {
     if amounts.len() > MAX_RECIPIENTS {
         return Err(LegacyCode::InvalidParameter.with_message(fl!(
@@ -158,6 +160,7 @@ pub(crate) async fn call(
         request,
         privacy_policy,
         confirmations_policy,
+        tx_expiry_delta,
     )?;
 
     Ok(CreateResult {
@@ -176,6 +179,8 @@ pub(crate) async fn call(
 ///
 /// Only single-step proposals can become a PCZT, so a request that would need
 /// more than one step (a ZIP 320 TEX recipient) is rejected rather than built.
+///
+/// `tx_expiry_delta` is the caller's `builder.tx_expiry_delta` setting.
 pub(super) fn build_pczt(
     wallet: &mut DbHandle,
     account: &zcash_client_sqlite::wallet::Account,
@@ -183,6 +188,7 @@ pub(super) fn build_pczt(
     request: TransactionRequest,
     privacy_policy: PrivacyPolicy,
     confirmations_policy: ConfirmationsPolicy,
+    tx_expiry_delta: Option<TxExpiryDelta>,
 ) -> RpcResult<(
     Pczt,
     PrivacyPolicy,
@@ -227,6 +233,7 @@ pub(super) fn build_pczt(
     // Build the PCZT from the proposal. This selects inputs, computes change,
     // runs IO finalization, and records the native ZIP 32 / BIP 32 derivation
     // metadata, but does not create proofs or signatures.
+    let expiry_height = expiry_height_override(wallet.as_ref(), &proposal, tx_expiry_delta);
     let pczt = create_pczt_from_proposal::<_, _, Infallible, _, Infallible, _>(
         wallet.as_mut(),
         &params,
@@ -235,8 +242,7 @@ pub(super) fn build_pczt(
         account.id(),
         OvkPolicy::Sender,
         &proposal,
-        // Do not override the builder-derived expiry height.
-        None,
+        expiry_height,
         // Our proposal uses the default (padded) Orchard change strategy, so the
         // padding must match it. `pczt_sign` relies on this too: the padding
         // dummies are signed here, at creation, and it skips them rather than
@@ -395,6 +401,7 @@ mod legacy_account_tests {
                 Some(1),
                 Some("FullPrivacy".into()),
                 Some(serde_json::json!("sapling")),
+                None,
             )
             .await
             .expect_err("legacy Sapling PCZT creation must be rejected");
