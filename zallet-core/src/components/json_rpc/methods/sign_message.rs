@@ -17,7 +17,10 @@ use super::verify_message;
 use crate::{
     components::{
         database::Database,
-        json_rpc::{server::LegacyCode, utils::wallet_handle},
+        json_rpc::{
+            server::LegacyCode,
+            utils::{map_wallet_locked_error, wallet_handle},
+        },
         keystore::KeyStore,
     },
     network::Network,
@@ -146,20 +149,6 @@ async fn get_transparent_secret_key(
         | TransparentAddressSource::StandaloneAddress => {
             Err(LegacyCode::Wallet.with_static("Private key not available"))
         }
-    }
-}
-
-/// Maps keystore errors, converting "Wallet is locked" to the appropriate RPC error.
-fn map_wallet_locked_error(e: crate::error::Error) -> jsonrpsee::types::ErrorObject<'static> {
-    match e.kind() {
-        // TODO: Improve internal error types.
-        //       https://github.com/zcash/zallet/issues/256
-        crate::error::ErrorKind::Generic if e.to_string() == "Wallet is locked" => {
-            LegacyCode::WalletUnlockNeeded.with_static(
-                "Error: Please enter the wallet passphrase with walletpassphrase first.",
-            )
-        }
-        _ => LegacyCode::Database.with_message(e.to_string()),
     }
 }
 

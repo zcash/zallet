@@ -93,6 +93,11 @@ Zallet also provides methods that `zcashd`'s wallet did not have:
   `createrawtransaction`/`fundrawtransaction`/`signrawtransaction` flow.
 - `z_getaccount` — details for a single account.
 - `z_getbalances` — balances for all accounts.
+- `z_getmultisigkeyinfo` — this wallet's ZIP 48 cosigner key for an account, as
+  a BIP 388 `KEY_INFO` expression to share with the other cosigners.
+- `z_getmultisigaccountinfo` — the ZIP 48 multisig account a collected set of
+  cosigner keys and a threshold describe, for the cosigners to compare before
+  they commit to it.
 - `z_importaddress` — import a transparent P2PKH public key or P2SH redeem
   script into an account.
 - `z_listtransactions` — account-scoped transaction listing.
