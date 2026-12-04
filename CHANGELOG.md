@@ -44,7 +44,7 @@ be considered breaking changes.
 
 ### Fixed
 
-- JSON-RPC methods accept JSON escape sequences in string parameters, including
+- #970 JSON-RPC methods accept JSON escape sequences in string parameters, including
   Unicode escapes in account names.
 
 - `z_listtransactions` no longer fails with `Data DB is corrupted: Invalid memo
