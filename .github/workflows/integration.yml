@@ -39,22 +39,96 @@ on:
       - '!deny.toml'
       - '!supply-chain/**'
       - '.github/workflows/integration.yml'
+  # A pull request from a fork gets no secrets, so it cannot dispatch by itself
+  # (its `pull_request` run fails, by design, and says how to proceed). After
+  # reviewing the changes, a maintainer dispatches the suite for it from here:
+  #
+  #   gh workflow run integration.yml -f pr_number=<N> -f head_sha=<reviewed SHA>
+  #
+  # The integration run builds and executes the pull request's code next to
+  # that repository's credentials, so this is a deliberate, per-commit approval.
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: Number of the pull request to run the integration tests for.
+        required: true
+        type: string
+      head_sha:
+        description: >-
+          Full SHA of the pull request head that was reviewed. The dispatch is
+          refused if the pull request has moved on from it.
+        required: true
+        type: string
+      test_sha:
+        description: >-
+          Optional commit or ref in zcash/integration-tests to run the suite
+          from. A `ZIT-Revision` line in the pull request body is not honoured
+          here, since a contributor controls it.
+        required: false
+        type: string
 
 permissions: {}
 
 # Supersede an earlier dispatch for the same PR/branch: a rapid follow-up push
 # cancels the pending trigger job (the remote integration run is cancelled by
 # the matching concurrency group in zcash/integration-tests, keyed on the
-# `source_ref` sent below). `main` pushes are never cancelled.
+# `source_ref` sent below). `main` pushes are never cancelled. A maintainer
+# dispatch shares its pull request's group.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  group: ${{ github.workflow }}-${{ inputs.pr_number && format('refs/pull/{0}/merge', inputs.pr_number) || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'workflow_dispatch' || github.ref != 'refs/heads/main' }}
 
 jobs:
   trigger-integration:
     name: Trigger integration tests
     runs-on: ubuntu-latest
     steps:
+      # Fail rather than skip: the pull request must show that the integration
+      # tests have not run for it.
+      - name: Require a maintainer dispatch for a pull request from a fork
+        if: >-
+          github.event_name == 'pull_request'
+          && github.event.pull_request.head.repo.full_name != github.repository
+        env:
+          PR: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          COMMAND="gh workflow run integration.yml -R ${GITHUB_REPOSITORY} -f pr_number=${PR} -f head_sha=${HEAD_SHA}"
+          echo "::error title=Integration tests have not run::This pull request comes from a fork, so it cannot dispatch the integration tests. After reviewing ${HEAD_SHA}, a maintainer can run: ${COMMAND}"
+          {
+            echo "### Integration tests have not run"
+            echo
+            echo "This pull request comes from a fork, so it cannot dispatch the integration tests."
+            echo "After reviewing \`${HEAD_SHA}\`, a maintainer can run:"
+            echo
+            echo "    ${COMMAND}"
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit 1
+
+      - name: Resolve the reviewed pull request head
+        id: pr
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ inputs.pr_number }}
+          REVIEWED_SHA: ${{ inputs.head_sha }}
+          REQUESTED_TEST_SHA: ${{ inputs.test_sha }}
+        run: |
+          if ! [[ "${PR}" =~ ^[0-9]+$ ]]; then
+            echo "::error::pr_number must be a pull request number"
+            exit 1
+          fi
+          if [[ -n "${REQUESTED_TEST_SHA}" ]] && ! [[ "${REQUESTED_TEST_SHA}" =~ ^[a-zA-Z0-9._/-]+$ ]]; then
+            echo "::error::test_sha is not a valid commit or ref"
+            exit 1
+          fi
+          CURRENT_SHA=$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR}" --jq .head.sha)
+          if [[ "${CURRENT_SHA}" != "${REVIEWED_SHA}" ]]; then
+            echo "::error::Pull request #${PR} is at ${CURRENT_SHA}, not the reviewed ${REVIEWED_SHA}. Review the new commits and dispatch again."
+            exit 1
+          fi
+          echo "sha=${CURRENT_SHA}" >> "$GITHUB_OUTPUT"
+
       - name: Generate app token
         id: app-token
         uses: actions/create-github-app-token@29824e69f54612133e76f7eaac726eef6c875baf # v2.2.1
@@ -81,14 +155,17 @@ jobs:
       - name: Trigger integration tests
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
-          TEST_SHA: ${{ steps.test-branch.outputs.test_sha }}
+          # A maintainer dispatch tests the reviewed head itself, which is also
+          # the commit the pull request displays statuses for.
+          SHA: ${{ steps.pr.outputs.sha || github.sha }}
+          TEST_SHA: ${{ inputs.test_sha || steps.test-branch.outputs.test_sha }}
           # Stable per-source key so the integration repo can cancel a
-          # superseded run: the PR number for pull requests, otherwise the
-          # branch name (e.g. `main`).
-          SOURCE_REF: ${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.ref_name }}
+          # superseded run: the PR number for pull requests and maintainer
+          # dispatches, otherwise the branch name (e.g. `main`).
+          SOURCE_REF: ${{ inputs.pr_number && format('pr-{0}', inputs.pr_number) || github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.ref_name }}
         run: >
           gh api repos/zcash/integration-tests/dispatches
           --field event_type="zallet-interop-request"
-          --field client_payload[sha]="$GITHUB_SHA"
+          --field client_payload[sha]="${SHA}"
           --field client_payload[test_sha]="${TEST_SHA}"
           --field client_payload[source_ref]="${SOURCE_REF}"
