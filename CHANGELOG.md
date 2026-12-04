@@ -35,12 +35,25 @@ be considered breaking changes.
   Setting it at or below that number starves wallet operations, so it is
   intended mainly for regression testing, not production use.
 
+- A `z_validateaddress` JSON-RPC method validates every kind of Zcash address:
+  transparent, TEX, Sprout, Sapling, and Unified Addresses at ZIP 316 Revision
+  0 or 2 (#985). It reports `isvalid`, and for a valid address the
+  `address` as given, its `address_type`, the `pools` that can pay it (none for Sprout), and the
+  Unified Address `revision`. A valid address for another network is an error
+  rather than `isvalid: false`. A Unified Address carrying expiry metadata
+  currently returns an error instead of being evaluated.
+
 ### Changed
 
 - The wallet database file is now created with a protected owner-only ACL on
   Windows, matching the owner-only mode `0600` it already used on Unix
   (previously it inherited the data directory's access control there). An
   existing database file is still tightened on Unix only.
+
+### Deprecated
+
+- `validateaddress`, which accepts transparent addresses only. Use
+  `z_validateaddress`.
 
 ### Fixed
 

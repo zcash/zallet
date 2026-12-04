@@ -110,6 +110,7 @@ mod z_send_from_account;
 mod z_send_many;
 #[cfg(zallet_build = "wallet")]
 mod z_shieldcoinbase;
+mod z_validate_address;
 
 #[cfg(all(test, zallet_build = "wallet"))]
 mod tests;
@@ -281,10 +282,23 @@ pub(crate) trait Rpc {
 
     /// Validate a transparent Zcash address, returning information about it.
     ///
+    /// DEPRECATED: use `z_validateaddress`, which validates every kind of Zcash address.
+    ///
     /// # Arguments
     /// - `address` (string, required): The transparent address to validate.
     #[method(name = "validateaddress")]
     async fn validate_address(&self, address: &str) -> validate_address::Response;
+
+    /// Validate a Zcash address of any kind: transparent, TEX, Sprout, Sapling, or
+    /// Unified (ZIP 316 Revision 0 or 2).
+    ///
+    /// Returns `isvalid: false` for a string that is not a Zcash address. Returns an
+    /// error for a valid address that belongs to a different network than this node.
+    ///
+    /// # Arguments
+    /// - `address` (string, required): The address to validate.
+    #[method(name = "z_validateaddress")]
+    async fn z_validate_address(&self, address: &str) -> z_validate_address::Response;
 
     /// Verify a signed message.
     ///
@@ -1192,6 +1206,10 @@ impl<C: Chain> RpcServer for RpcImpl<C> {
 
     async fn validate_address(&self, address: &str) -> validate_address::Response {
         validate_address::call(self.wallet.params(), address)
+    }
+
+    async fn z_validate_address(&self, address: &str) -> z_validate_address::Response {
+        z_validate_address::call(self.wallet.params(), address)
     }
 
     async fn verify_message(
