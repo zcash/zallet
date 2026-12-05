@@ -19,13 +19,18 @@ use zcash_client_sqlite::zewif::{
     AccountSkipReason, DiscardSecrets, SecretSink, SkippedAccount, SkippedTransparentKey,
     TransparentKeySkipReason, ZewifImportError, ZewifImportReport,
 };
-use zcash_keys::encoding::AddressCodec;
+use zcash_keys::{
+    address::Address,
+    constants::hrp_sapling_extended_full_viewing_key,
+    encoding::{AddressCodec, decode_extended_full_viewing_key},
+    keys::UnifiedFullViewingKey,
+};
 use zcash_primitives::block::BlockHash;
 use zcash_protocol::consensus::{BlockHeight, H0, NetworkType, NetworkUpgrade, Parameters};
 use zewif_zcashd::{
     BDBDump, EncryptedKeyPolicy, ParseOptions, ZcashdDump, ZcashdParser, ZcashdWallet,
 };
-use zip32::fingerprint::SeedFingerprint;
+use zip32::{Scope, fingerprint::SeedFingerprint};
 
 use crate::{
     cli::MigrateZcashdWalletCmd,
@@ -55,6 +60,12 @@ pub const ZCASHD_LEGACY_SOURCE: &str = "zcashd_legacy";
 /// The key-source string with which `zewif-zcashd` labels accounts derived from the
 /// mnemonic HD seed used for key derivation after the zcashd v4.7.0 upgrade.
 pub const ZCASHD_MNEMONIC_SOURCE: &str = "zcashd_mnemonic";
+/// The key source of the account the migration creates for a standalone Sapling
+/// spending key. It must not be [`ZCASHD_LEGACY_SOURCE`], which [`enriched_document`]
+/// would anchor to the legacy account's derivation.
+const ZCASHD_SAPLING_KEY_SOURCE: &str = "zcashd_sapling_key";
+/// Followed by the key's default address, the name of such an account.
+const SAPLING_KEY_ACCOUNT_NAME_PREFIX: &str = "zcashd Sapling key ";
 
 impl MigrateZcashdWalletCmd {
     /// Runs the zcashd-wallet migration against the chain backend produced by
@@ -402,6 +413,9 @@ impl MigrateZcashdWalletCmd {
             allow_multiple_wallet_imports,
         )?;
 
+        let sapling_key_accounts =
+            sapling_key_accounts(&db_data, &document, secret_store.as_ref())?;
+
         // Determine the wallet's birthday from the earliest evidence of wallet
         // activity among the document's transactions, un-mined ones included. With
         // a chain backend, resolve the block hashes recorded on the document's
@@ -467,6 +481,7 @@ impl MigrateZcashdWalletCmd {
             birthday_chain_state.as_ref(),
             recover_until,
             no_scan_birthday_estimate,
+            sapling_key_accounts,
         );
 
         // Persist all spending material in the keystore before any wallet-database
@@ -1340,6 +1355,7 @@ fn backfill_mined_heights(
 /// * the legacy account's key source is re-pointed at the mnemonic seed, matching
 ///   zcashd's post-v4.7.0 derivation semantics (for a seedless wallet, this anchors
 ///   the legacy account to the freshly minted mnemonic);
+/// * `sapling_key_accounts` are appended to the first wallet;
 /// * account birthdays are replaced with the chain-derived birthday state where one
 ///   was computed, and defaulted to the no-scan estimate where the document records
 ///   nothing.
@@ -1354,17 +1370,19 @@ fn enriched_document(
     birthday_chain_state: Option<&zewif::ChainState>,
     recover_until: Option<BlockHeight>,
     no_scan_birthday_estimate: Option<BlockHeight>,
+    sapling_key_accounts: Vec<zewif::Account>,
 ) -> zewif::Zewif {
     let mut out = zewif::Zewif::new(
         document.export_height(),
         document.export_height_block_hash(),
     );
 
+    // `zewif-zcashd` exports a `zcashd` wallet as exactly one ZeWIF wallet.
+    let mut sapling_key_accounts = Some(sapling_key_accounts);
     for wallet in document.wallets() {
         let mut out_wallet = zewif::ZewifWallet::new(wallet.network().clone());
-        for account in wallet.accounts() {
-            let mut account = account.clone();
-
+        let appended = sapling_key_accounts.take().unwrap_or_default();
+        for mut account in wallet.accounts().iter().cloned().chain(appended) {
             // Normalize the legacy account's derivation to the mnemonic seed.
             if let (Some(mnemonic_fp), Some(zewif::KeySource::Derived(derived))) =
                 (mnemonic_fp, account.key_source())
@@ -1431,6 +1449,99 @@ fn enriched_document(
 
     *out.extensions_mut() = document.extensions().clone();
     out
+}
+
+/// The Sapling-only viewing key under which the wallet tracks a standalone Sapling
+/// spending key, decoded from the key's secret-store entry as the importer decodes it.
+fn sapling_key_ufvk<P: Parameters>(
+    params: &P,
+    fvk: &zewif::sapling::SaplingExtendedFullViewingKey,
+) -> Result<UnifiedFullViewingKey, MigrateError> {
+    let extfvk = decode_extended_full_viewing_key(
+        hrp_sapling_extended_full_viewing_key(params.network_type()),
+        fvk.encoding(),
+    )
+    .map_err(|e| ErrorKind::Generic.context(format!("invalid Sapling viewing key: {e}")))?;
+    UnifiedFullViewingKey::from_sapling_extended_full_viewing_key(extfvk)
+        .map_err(|e| ErrorKind::Generic.context(e.to_string()).into())
+}
+
+/// Builds an account for each standalone Sapling spending key in `store`, so that the
+/// importer creates it as a spend-capable account alongside the document's own.
+///
+/// A key is left out when some account already scans with its incoming viewing key:
+/// a unified account of the document (`zcashd` stores each one's Sapling key and its
+/// change key), an account in the wallet, or another stored key whose change key it
+/// is. A key listed twice gets one account.
+fn sapling_key_accounts(
+    db_data: &DbHandle,
+    document: &zewif::Zewif,
+    store: Option<&zewif::SecretStore>,
+) -> Result<Vec<zewif::Account>, MigrateError> {
+    let Some(store) = store else {
+        return Ok(vec![]);
+    };
+    let params = *db_data.params();
+    let keys = store
+        .sapling_keys()
+        .iter()
+        .map(|entry| Ok((entry.fvk(), sapling_key_ufvk(&params, entry.fvk())?)))
+        .collect::<Result<Vec<_>, MigrateError>>()?;
+
+    let mut scanned = HashSet::new();
+    let mut scan_with = |ufvk: &UnifiedFullViewingKey, scopes: &[Scope]| {
+        if let Some(dfvk) = ufvk.sapling() {
+            for scope in scopes {
+                scanned.insert(dfvk.to_ivk(*scope).to_repr());
+            }
+        }
+    };
+    for account in document.wallets().iter().flat_map(|w| w.accounts()) {
+        if let zewif::AccountViewingKey::Ufvk(ufvk) = account.viewing_key() {
+            let ufvk = UnifiedFullViewingKey::decode(&params, ufvk.encoding())
+                .map_err(|e| ErrorKind::Generic.context(e))?;
+            scan_with(&ufvk, &[Scope::External, Scope::Internal]);
+        }
+    }
+    for account_id in db_data.get_account_ids()? {
+        let account = db_data
+            .get_account(account_id)?
+            .expect("account exists for just-retrieved id");
+        if let Some(ufvk) = account.ufvk() {
+            scan_with(ufvk, &[Scope::Internal]);
+        }
+    }
+    for (_, ufvk) in &keys {
+        scan_with(ufvk, &[Scope::Internal]);
+    }
+
+    let mut accounts = vec![];
+    let mut seen = HashSet::new();
+    for (fvk, ufvk) in keys {
+        let dfvk = ufvk.sapling().expect("built from a Sapling viewing key");
+        let ivk = dfvk.to_ivk(Scope::External).to_repr();
+        if scanned.contains(&ivk)
+            || !seen.insert(ivk)
+            || db_data.get_account_for_ufvk(&ufvk)?.is_some()
+        {
+            continue;
+        }
+        let (_, address) = dfvk.default_address();
+        let mut account = zewif::Account::new(zewif::AccountViewingKey::SaplingExtFvk(fvk.clone()));
+        account.set_name(format!(
+            "{SAPLING_KEY_ACCOUNT_NAME_PREFIX}{}",
+            Address::Sapling(Box::new(address)).encode(&params),
+        ));
+        account.set_provenance(ZCASHD_SAPLING_KEY_SOURCE);
+        accounts.push(account);
+    }
+    info!(
+        "Adding accounts for {} of the wallet's {} Sapling spending keys; the others \
+         belong to accounts that scan for them already",
+        accounts.len(),
+        store.sapling_keys().len(),
+    );
+    Ok(accounts)
 }
 
 /// Logs the outcome of a ZeWIF document import.
@@ -2441,6 +2552,7 @@ mod tests {
             None,
             None,
             Some(BlockHeight::from_u32(1_900_000)),
+            vec![],
         );
 
         let account = &enriched.wallets()[0].accounts()[0];
@@ -2475,6 +2587,7 @@ mod tests {
             Some(&chain_state),
             Some(BlockHeight::from_u32(2_000_000)),
             None,
+            vec![],
         );
 
         let account = &enriched.wallets()[0].accounts()[0];
@@ -2586,8 +2699,15 @@ mod tests {
         let mut store = zewif::SecretStore::new();
         let minted_fp = mint_legacy_mnemonic(&mut store);
 
-        let enriched =
-            enriched_document(&document, Some(store), Some(&minted_fp), None, None, None);
+        let enriched = enriched_document(
+            &document,
+            Some(store),
+            Some(&minted_fp),
+            None,
+            None,
+            None,
+            vec![],
+        );
 
         let accounts = enriched.wallets()[0].accounts();
         // The legacy account is anchored to the minted mnemonic.
@@ -2709,5 +2829,886 @@ mod tests {
             earliest_activity_estimate(&document),
             Some(BlockHeight::from_u32(0))
         );
+    }
+
+    /// The accounts the migration creates for standalone Sapling spending keys.
+    mod sapling_key_accounts {
+        use rand::{rand_core::UnwrapErr, rngs::SysRng};
+        use sapling::{
+            Anchor,
+            builder::{Builder, BundleType},
+            note_encryption::Zip212Enforcement,
+            value::NoteValue,
+            zip32::ExtendedSpendingKey,
+        };
+        use tempfile::tempdir;
+        use zcash_client_backend::data_api::{
+            Account as _, AccountPurpose, AccountSource, WalletRead as _, WalletWrite as _,
+            Zip32Derivation, chain::ChainState,
+        };
+        use zcash_client_sqlite::{
+            AccountUuid,
+            zewif::{DiscardSecrets, SecretSink as _, ZewifImportReport},
+        };
+        use zcash_keys::{
+            address::Address,
+            constants::{hrp_sapling_extended_full_viewing_key, hrp_sapling_extended_spending_key},
+            encoding::{encode_extended_full_viewing_key, encode_extended_spending_key},
+            keys::UnifiedSpendingKey,
+        };
+        use zcash_primitives::transaction::{Authorized, TransactionData, TxVersion};
+        use zcash_proofs::prover::LocalTxProver;
+        use zcash_protocol::{
+            consensus::{BlockHeight, BranchId, NetworkType},
+            constants::testnet::COIN_TYPE,
+            memo::MemoBytes,
+            value::{COIN, ZatBalance},
+        };
+        use zip32::{AccountId, ChildIndex, Scope, fingerprint::SeedFingerprint};
+
+        use crate::components::{
+            database::{Database, DbHandle},
+            keystore::{
+                KeyStore,
+                testing::{keystore_and_database_with_config, phrase, run_async},
+                zewif::KeyStoreSecretSink,
+            },
+        };
+
+        use super::super::{
+            BlockHash, MigrateError, SAPLING_KEY_ACCOUNT_NAME_PREFIX, ZCASHD_LEGACY_ACCOUNT_INDEX,
+            ZCASHD_LEGACY_SOURCE, ZCASHD_MNEMONIC_SOURCE, ZCASHD_SAPLING_KEY_SOURCE,
+            enriched_document, finish_import, sapling_key_accounts, sapling_key_ufvk,
+            to_zewif_chain_state,
+        };
+
+        /// The network of the wallet database that the keystore test helper builds.
+        const NETWORK: NetworkType = NetworkType::Test;
+        /// The ZIP 32 purpose of shielded key derivation.
+        const ZIP32_PURPOSE: u32 = 32;
+        /// Entropy of the migrated wallet's mnemonic seed phrase.
+        const MNEMONIC_ENTROPY: [u8; 32] = [0x11; 32];
+        /// Entropy of a mnemonic unrelated to the migrated wallet.
+        const OTHER_MNEMONIC_ENTROPY: [u8; 32] = [0x33; 32];
+        /// Seed of a Sapling key unrelated to the wallet's mnemonic, standing for a key
+        /// that was brought into `zcashd` with `z_importkey`.
+        const IMPORTED_KEY_SEED: [u8; 32] = [0x22; 32];
+        /// The address indices of the first keys `zcashd` derives for `z_getnewaddress`.
+        const FIRST_ADDRESS_INDEX: u32 = 0;
+        const SECOND_ADDRESS_INDEX: u32 = 1;
+        /// The names `zewif-zcashd` gives the legacy account and the first unified
+        /// account.
+        const LEGACY_ACCOUNT_NAME: &str = "Legacy";
+        const UNIFIED_ACCOUNT_NAME: &str = "Account #0";
+        /// The names of accounts the wallet held before the migration.
+        const EXISTING_KEY_ACCOUNT_NAME: &str = "Imported Sapling key";
+        const EXISTING_UNIFIED_ACCOUNT_NAME: &str = "Existing account";
+        /// The export height recorded in the document, and its block hash.
+        const EXPORT_HEIGHT: u32 = 2_700_000;
+        const EXPORT_BLOCK_HASH: [u8; 32] = [0x09; 32];
+        /// The wallet birthday that the migration determines.
+        const BIRTHDAY_HEIGHT: u32 = 2_600_000;
+        /// The hash of the block before the wallet birthday, as a chain backend
+        /// reports it.
+        const PRIOR_BLOCK_HASH: [u8; 32] = [0x0b; 32];
+        /// The expiry height of a document transaction that was never mined.
+        const UNMINED_EXPIRY_HEIGHT: u32 = 2_650_000;
+        /// The value sent to a standalone key in a document transaction.
+        const RECEIVED_ZATOSHIS: u64 = COIN;
+        /// The transaction and output index of the transparent output that funds a
+        /// document transaction; the wallet does not know it.
+        const FUNDING_TXID: [u8; 32] = [0x44; 32];
+        const FUNDING_OUTPUT_INDEX: u32 = 0;
+        /// The encoding of an empty script: a zero length prefix.
+        const EMPTY_SCRIPT: [u8; 1] = [0];
+        /// A transparent input's sequence number that opts out of lock-time checks.
+        const FINAL_SEQUENCE: u32 = u32::MAX;
+        /// A lock time of zero leaves the transaction unlocked.
+        const NO_LOCK_TIME: u32 = 0;
+        /// The name of the trigger that makes the insert of a standalone key's account
+        /// fail.
+        const FAILURE_TRIGGER: &str = "fail_sapling_key_account_insert";
+
+        /// Whether the `zcashd` wallet has a unified account (from `z_getnewaccount`),
+        /// and which of its Sapling keys the secret store holds.
+        #[derive(Clone, Copy, Debug)]
+        enum UnifiedAccount {
+            Absent,
+            /// Its Sapling key and that key's change key, as `zcashd` stores them.
+            Present,
+            /// Its change key only.
+            PresentWithChangeKeyOnly,
+        }
+
+        /// Whether the migration runs with a chain backend or with `--no-scan`.
+        #[derive(Clone, Copy, Debug)]
+        enum ChainBackend {
+            NoScan,
+            Available,
+        }
+
+        /// A `zcashd` wallet to migrate, and how the migration is run.
+        struct Scenario {
+            unified_account: UnifiedAccount,
+            /// The Sapling spending keys the wallet holds outside any unified account,
+            /// in the order `zewif-zcashd` lists them in the secret store.
+            standalone_keys: Vec<ExtendedSpendingKey>,
+            chain_backend: ChainBackend,
+            transactions: Vec<zewif::Transaction>,
+        }
+
+        impl Scenario {
+            /// A wallet holding `standalone_keys` and no unified account, migrated
+            /// with `--no-scan`.
+            fn standalone(standalone_keys: &[ExtendedSpendingKey]) -> Self {
+                Self {
+                    unified_account: UnifiedAccount::Absent,
+                    standalone_keys: standalone_keys.to_vec(),
+                    chain_backend: ChainBackend::NoScan,
+                    transactions: vec![],
+                }
+            }
+
+            /// The chain state as of the block before the wallet birthday, and the
+            /// chain tip, as the migration reads them from a chain backend.
+            fn chain(&self) -> Option<(ChainState, BlockHeight)> {
+                match self.chain_backend {
+                    ChainBackend::NoScan => None,
+                    ChainBackend::Available => Some((
+                        ChainState::empty(
+                            BlockHeight::from_u32(BIRTHDAY_HEIGHT).saturating_sub(1),
+                            BlockHash(PRIOR_BLOCK_HASH),
+                        ),
+                        BlockHeight::from_u32(EXPORT_HEIGHT),
+                    )),
+                }
+            }
+
+            /// The document and secret store `zewif-zcashd` builds for the wallet.
+            ///
+            /// Each standalone key is in the secret store, and its default address is
+            /// listed on the legacy account. For a unified account the secret store
+            /// holds what `zcashd` stores: the account's Sapling key and its change key.
+            fn export(&self, db: &Database) -> (zewif::Zewif, zewif::SecretStore) {
+                let mnemonic = phrase(MNEMONIC_ENTROPY);
+                let seed_fp = encoded_seed_fingerprint();
+
+                let mut store = zewif::SecretStore::new();
+                store.add_seed(zewif::SeedEntry::new(
+                    seed_fp.clone(),
+                    zewif::SeedMaterial::Bip39Mnemonic(zewif::Bip39Mnemonic::new(
+                        mnemonic.phrase(),
+                        Some(zewif::MnemonicLanguage::English),
+                    )),
+                ));
+                let mut wallet = zewif::ZewifWallet::new(zewif::Network::Testnet);
+
+                if let UnifiedAccount::Present | UnifiedAccount::PresentWithChangeKeyOnly =
+                    self.unified_account
+                {
+                    let usk = unified_account_key(db, MNEMONIC_ENTROPY);
+                    let mut account = zewif::Account::new(zewif::AccountViewingKey::Ufvk(
+                        zewif::UnifiedFullViewingKey::new(
+                            usk.to_unified_full_viewing_key()
+                                .encode(db.params())
+                                .expect("the viewing key is encodable"),
+                        ),
+                    ));
+                    account.set_name(UNIFIED_ACCOUNT_NAME);
+                    account.set_key_source(zewif::KeySource::Derived(
+                        zewif::DerivedKeySource::new(
+                            seed_fp.clone(),
+                            u32::from(AccountId::ZERO),
+                            None,
+                        ),
+                    ));
+                    account.set_provenance(ZCASHD_MNEMONIC_SOURCE);
+                    account.set_purpose(zewif::AccountPurpose::Spending);
+                    wallet.add_account(account);
+
+                    if let UnifiedAccount::Present = self.unified_account {
+                        store.add_sapling_key(secret_entry(usk.sapling()));
+                    }
+                    store.add_sapling_key(secret_entry(&change_key(usk.sapling())));
+                }
+
+                let mut legacy =
+                    zewif::Account::new(zewif::AccountViewingKey::TransparentAddressSet);
+                legacy.set_name(LEGACY_ACCOUNT_NAME);
+                legacy.set_key_source(zewif::KeySource::Derived(zewif::DerivedKeySource::new(
+                    seed_fp.clone(),
+                    ZCASHD_LEGACY_ACCOUNT_INDEX,
+                    None,
+                )));
+                legacy.set_provenance(ZCASHD_LEGACY_SOURCE);
+                legacy.set_purpose(zewif::AccountPurpose::Spending);
+                for key in &self.standalone_keys {
+                    let mut address = zewif::Address::new(zewif::ProtocolAddress::Sapling(
+                        Box::new(zewif::sapling::Address::new(default_address(db, key))),
+                    ));
+                    address.set_scope(zewif::KeyScope::External);
+                    legacy.add_address(address);
+                    store.add_sapling_key(secret_entry(key));
+                }
+                wallet.add_account(legacy);
+
+                let mut document = zewif::Zewif::new(
+                    zewif::BlockHeight::from_u32(EXPORT_HEIGHT),
+                    zewif::BlockHash::from_bytes(EXPORT_BLOCK_HASH),
+                );
+                document.add_wallet(wallet);
+                for tx in &self.transactions {
+                    document.add_transaction(tx.txid(), tx.clone());
+                }
+                (document, store)
+            }
+
+            /// Runs the wallet through the migration's steps from the exported
+            /// document on: choosing the standalone keys' accounts, enriching the
+            /// document, storing the secrets, the import, and the post-import steps.
+            async fn migrate(
+                &self,
+                db: &Database,
+                keystore: &KeyStore,
+            ) -> Result<ZewifImportReport, MigrateError> {
+                let (document, store) = self.export(db);
+                let accounts = sapling_key_accounts(&db.handle().await?, &document, Some(&store))?;
+                let chain = self.chain();
+                let document = enriched_document(
+                    &document,
+                    Some(store),
+                    Some(&encoded_seed_fingerprint()),
+                    chain
+                        .as_ref()
+                        .map(|(chain_state, _)| to_zewif_chain_state(chain_state))
+                        .as_ref(),
+                    chain.as_ref().map(|(_, tip)| *tip),
+                    chain
+                        .is_none()
+                        .then(|| BlockHeight::from_u32(BIRTHDAY_HEIGHT)),
+                    accounts,
+                );
+
+                let mut sink = KeyStoreSecretSink::new(keystore, NETWORK).await?;
+                if let Some(zewif::Secrets::Plain(store)) = document.secrets() {
+                    for entry in store.seeds() {
+                        sink.store_seed(entry).map_err(MigrateError::SecretSink)?;
+                    }
+                    for entry in store.sapling_keys() {
+                        sink.store_sapling_key(entry)
+                            .map_err(MigrateError::SecretSink)?;
+                    }
+                }
+
+                let mut db_data = db.handle().await?;
+                let report = db_data
+                    .with_mut(|mut wdb| {
+                        zcash_client_sqlite::zewif::import_wallet(
+                            &mut wdb,
+                            &document,
+                            &mut DiscardSecrets,
+                        )
+                    })
+                    .map_err(MigrateError::Import)?;
+                finish_import(
+                    &mut db_data,
+                    &document,
+                    &report,
+                    BlockHeight::from_u32(BIRTHDAY_HEIGHT),
+                    false,
+                )?;
+                Ok(report)
+            }
+        }
+
+        /// The encoded fingerprint of the migrated wallet's mnemonic seed.
+        fn encoded_seed_fingerprint() -> zewif::SeedFingerprint {
+            zewif_zcashd::zcashd_wallet::encode_seed_fingerprint(&seed_fingerprint().to_bytes())
+        }
+
+        fn seed_fingerprint() -> SeedFingerprint {
+            SeedFingerprint::from_seed(&phrase(MNEMONIC_ENTROPY).to_seed(""))
+                .expect("BIP 39 seeds have a valid length")
+        }
+
+        /// The Sapling key that `zcashd` v4.7.0 and later derives for `z_getnewaddress`:
+        /// `m/32'/coin_type'/0x7FFFFFFF'/index'` from the mnemonic seed.
+        fn legacy_child_key(index: u32) -> ExtendedSpendingKey {
+            let master = ExtendedSpendingKey::master(&phrase(MNEMONIC_ENTROPY).to_seed(""))
+                .expect("valid master key");
+            ExtendedSpendingKey::from_path(
+                &master,
+                &[
+                    ChildIndex::hardened(ZIP32_PURPOSE),
+                    ChildIndex::hardened(COIN_TYPE),
+                    ChildIndex::hardened(ZCASHD_LEGACY_ACCOUNT_INDEX),
+                    ChildIndex::hardened(index),
+                ],
+            )
+            .expect("valid child key")
+        }
+
+        /// A Sapling key with no relation to the wallet's seed.
+        fn imported_key() -> ExtendedSpendingKey {
+            ExtendedSpendingKey::master(&IMPORTED_KEY_SEED).expect("valid master key")
+        }
+
+        /// The internal (change) key of `key`, which `zcashd` stores for a unified
+        /// account's Sapling key.
+        fn change_key(key: &ExtendedSpendingKey) -> ExtendedSpendingKey {
+            key.derive_internal().expect("valid change key")
+        }
+
+        /// The spending key of account 0 of the mnemonic with `entropy`.
+        fn unified_account_key(db: &Database, entropy: [u8; 32]) -> UnifiedSpendingKey {
+            UnifiedSpendingKey::from_seed(
+                db.params(),
+                &phrase(entropy).to_seed(""),
+                AccountId::ZERO,
+            )
+            .expect("valid account key")
+        }
+
+        /// The secret-store entry `zewif-zcashd` writes for a Sapling spending key.
+        fn secret_entry(key: &ExtendedSpendingKey) -> zewif::SaplingKeyEntry {
+            #[allow(deprecated)]
+            let extfvk = key.to_extended_full_viewing_key();
+            zewif::SaplingKeyEntry::new(
+                zewif::sapling::SaplingExtendedFullViewingKey::new(
+                    encode_extended_full_viewing_key(
+                        hrp_sapling_extended_full_viewing_key(NETWORK),
+                        &extfvk,
+                    ),
+                ),
+                zewif::sapling::SaplingExtendedSpendingKey::new(encode_extended_spending_key(
+                    hrp_sapling_extended_spending_key(NETWORK),
+                    key,
+                )),
+            )
+        }
+
+        /// The string encoding of the default address of `key`.
+        fn default_address(db: &Database, key: &ExtendedSpendingKey) -> String {
+            let (_, address) = key.default_address();
+            Address::Sapling(Box::new(address)).encode(db.params())
+        }
+
+        /// An account as the wallet records it, for comparing whole account sets.
+        #[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
+        struct AccountRow {
+            name: Option<String>,
+            source: String,
+            birthday: BlockHeight,
+        }
+
+        impl AccountRow {
+            fn new(name: &str, source: AccountSource) -> Self {
+                Self {
+                    name: Some(name.to_owned()),
+                    source: format!("{source:?}"),
+                    birthday: BlockHeight::from_u32(BIRTHDAY_HEIGHT),
+                }
+            }
+
+            /// The account the migration creates for the standalone key `key`.
+            fn sapling_key(db: &Database, key: &ExtendedSpendingKey) -> Self {
+                Self::new(
+                    &format!(
+                        "{SAPLING_KEY_ACCOUNT_NAME_PREFIX}{}",
+                        default_address(db, key)
+                    ),
+                    AccountSource::Imported {
+                        purpose: AccountPurpose::Spending { derivation: None },
+                        key_source: Some(ZCASHD_SAPLING_KEY_SOURCE.to_owned()),
+                    },
+                )
+            }
+
+            fn legacy() -> Self {
+                Self::new(
+                    LEGACY_ACCOUNT_NAME,
+                    AccountSource::Derived {
+                        derivation: Zip32Derivation::new(
+                            seed_fingerprint(),
+                            AccountId::try_from(ZCASHD_LEGACY_ACCOUNT_INDEX)
+                                .expect("valid account index"),
+                            None,
+                        ),
+                        key_source: Some(ZCASHD_LEGACY_SOURCE.to_owned()),
+                    },
+                )
+            }
+
+            fn unified() -> Self {
+                Self::new(
+                    UNIFIED_ACCOUNT_NAME,
+                    AccountSource::Derived {
+                        derivation: Zip32Derivation::new(seed_fingerprint(), AccountId::ZERO, None),
+                        key_source: Some(ZCASHD_MNEMONIC_SOURCE.to_owned()),
+                    },
+                )
+            }
+
+            /// An account imported with `AccountPurpose::Spending` and no key source,
+            /// as `z_importkey` imports one.
+            fn imported(name: &str) -> Self {
+                Self::new(
+                    name,
+                    AccountSource::Imported {
+                        purpose: AccountPurpose::Spending { derivation: None },
+                        key_source: None,
+                    },
+                )
+            }
+        }
+
+        /// Every account in the wallet, sorted.
+        fn account_rows(db_data: &DbHandle) -> Vec<AccountRow> {
+            let mut rows = db_data
+                .get_account_ids()
+                .expect("account ids are readable")
+                .into_iter()
+                .map(|id| {
+                    let account = db_data
+                        .get_account(id)
+                        .expect("account is readable")
+                        .expect("account exists for just-retrieved id");
+                    AccountRow {
+                        name: account.name().map(str::to_owned),
+                        source: format!("{:?}", account.source()),
+                        birthday: db_data
+                            .get_account_birthday(id)
+                            .expect("birthday is readable"),
+                    }
+                })
+                .collect::<Vec<_>>();
+            rows.sort();
+            rows
+        }
+
+        /// Sorts `rows` for comparison with [`account_rows`].
+        fn sorted(mut rows: Vec<AccountRow>) -> Vec<AccountRow> {
+            rows.sort();
+            rows
+        }
+
+        /// The accounts whose viewing key sees the default address of `key`.
+        fn accounts_tracking(db_data: &DbHandle, key: &ExtendedSpendingKey) -> Vec<AccountUuid> {
+            let (_, address) = key.default_address();
+            db_data
+                .get_account_ids()
+                .expect("account ids are readable")
+                .into_iter()
+                .filter(|id| {
+                    db_data
+                        .get_account(*id)
+                        .expect("account is readable")
+                        .expect("account exists for just-retrieved id")
+                        .ufvk()
+                        .and_then(|ufvk| ufvk.sapling())
+                        .is_some_and(|dfvk| dfvk.decrypt_diversifier(&address).is_some())
+                })
+                .collect()
+        }
+
+        /// The account named `name`.
+        fn account_named(db_data: &DbHandle, name: &str) -> AccountUuid {
+            db_data
+                .get_account_ids()
+                .expect("account ids are readable")
+                .into_iter()
+                .find(|id| {
+                    db_data
+                        .get_account(*id)
+                        .expect("account is readable")
+                        .and_then(|account| account.name().map(|n| n == name))
+                        .unwrap_or(false)
+                })
+                .expect("the account exists")
+        }
+
+        /// A transaction that sends [`RECEIVED_ZATOSHIS`] to the default address of
+        /// `key`, as `zcashd` records it in `wallet.dat`: mined at `mined_height`, or
+        /// never mined. It is funded by a transparent output the wallet does not know,
+        /// so its fee is unknown to the wallet rather than negative.
+        fn payment_to(
+            db: &Database,
+            key: &ExtendedSpendingKey,
+            mined_height: Option<u32>,
+        ) -> zewif::Transaction {
+            let height = BlockHeight::from_u32(mined_height.unwrap_or(BIRTHDAY_HEIGHT));
+            let mut builder = Builder::new(
+                Zip212Enforcement::On,
+                BundleType::DEFAULT,
+                Anchor::empty_tree(),
+            );
+            builder
+                .add_output(
+                    None,
+                    key.default_address().1,
+                    NoteValue::from_raw(RECEIVED_ZATOSHIS),
+                    MemoBytes::empty().into_bytes(),
+                )
+                .expect("valid output");
+            let prover = LocalTxProver::bundled();
+            let (bundle, _) = builder
+                .build::<LocalTxProver, LocalTxProver, _, ZatBalance>(&[], UnwrapErr(SysRng))
+                .expect("the bundle builds")
+                .expect("the bundle has an output");
+            // Importing a transaction checks neither its proofs nor its signatures, so
+            // the binding signature is made over an arbitrary sighash.
+            let bundle = bundle
+                .create_proofs(&prover, &prover, UnwrapErr(SysRng), ())
+                .apply_signatures(UnwrapErr(SysRng), [0; 32], &[])
+                .expect("the bundle signs");
+            let funding = transparent::bundle::Bundle {
+                vin: vec![transparent::bundle::TxIn::from_parts(
+                    transparent::bundle::OutPoint::new(FUNDING_TXID, FUNDING_OUTPUT_INDEX),
+                    transparent::address::Script::read(&EMPTY_SCRIPT[..]).expect("an empty script"),
+                    FINAL_SEQUENCE,
+                )],
+                vout: vec![],
+                authorization: transparent::bundle::Authorized,
+            };
+            let expiry_height = BlockHeight::from_u32(UNMINED_EXPIRY_HEIGHT);
+            let tx = TransactionData::<Authorized>::from_parts(
+                TxVersion::V5,
+                BranchId::for_height(db.params(), height),
+                NO_LOCK_TIME,
+                expiry_height,
+                Some(funding),
+                None,
+                Some(bundle),
+                None,
+            )
+            .freeze()
+            .expect("the transaction is valid");
+            let mut raw = vec![];
+            tx.write(&mut raw).expect("the transaction serializes");
+
+            let mut out = zewif::Transaction::new(zewif::TxId::from_bytes(*tx.txid().as_ref()));
+            out.set_tx_data(zewif::TransactionData::Raw(zewif::RawTxData::new(
+                zewif::Data::from_bytes(&raw),
+            )));
+            out.set_expiry_height(zewif::BlockHeight::from_u32(UNMINED_EXPIRY_HEIGHT));
+            if let Some(h) = mined_height {
+                out.set_mined_height(zewif::BlockHeight::from_u32(h));
+            }
+            out
+        }
+
+        /// The names of the accounts that received the Sapling notes of the transaction
+        /// `txid`, and whether the transaction is recorded as mined.
+        fn note_recipients(db_data: &DbHandle, txid: &zewif::TxId) -> (Vec<String>, bool) {
+            db_data.with_raw(|conn, _| {
+                let mut stmt = conn
+                    .prepare(
+                        "SELECT a.name, t.mined_height IS NOT NULL
+                         FROM sapling_received_notes n
+                         JOIN accounts a ON a.id = n.account_id
+                         JOIN transactions t ON t.id_tx = n.transaction_id
+                         WHERE t.txid = ?",
+                    )
+                    .expect("valid query");
+                let rows = stmt
+                    .query_map([txid.as_bytes().as_slice()], |row| {
+                        Ok((row.get::<_, String>(0)?, row.get::<_, bool>(1)?))
+                    })
+                    .expect("the query runs")
+                    .collect::<Result<Vec<_>, _>>()
+                    .expect("the rows are readable");
+                let mined = rows.iter().all(|(_, mined)| *mined);
+                (rows.into_iter().map(|(name, _)| name).collect(), mined)
+            })
+        }
+
+        /// A standalone Sapling key, whether `zcashd` derived it for `z_getnewaddress`
+        /// or was handed it with `z_importkey`, becomes one spend-capable account that
+        /// tracks its address, with the birthday of the wallet's other accounts. The
+        /// wallet has a mnemonic, so this also shows the key's account is not anchored
+        /// to the legacy account's derivation.
+        #[test]
+        fn standalone_keys_become_spending_accounts() {
+            for chain_backend in [ChainBackend::NoScan, ChainBackend::Available] {
+                let datadir = tempdir().unwrap();
+                run_async(|| async {
+                    let (keystore, db) =
+                        keystore_and_database_with_config(&datadir, None, |_| {}).await;
+                    let keys = [legacy_child_key(FIRST_ADDRESS_INDEX), imported_key()];
+                    let scenario = Scenario {
+                        chain_backend,
+                        ..Scenario::standalone(&keys)
+                    };
+
+                    scenario
+                        .migrate(&db, &keystore)
+                        .await
+                        .expect("the migration succeeds");
+
+                    for key in &keys {
+                        assert!(
+                            keystore
+                                .decrypt_standalone_sapling_key(&key.default_address().1)
+                                .await
+                                .unwrap()
+                                .is_some()
+                        );
+                    }
+                    let db_data = db.handle().await.unwrap();
+                    assert_eq!(
+                        account_rows(&db_data),
+                        sorted(vec![
+                            AccountRow::legacy(),
+                            AccountRow::sapling_key(&db, &keys[0]),
+                            AccountRow::sapling_key(&db, &keys[1]),
+                        ]),
+                        "{chain_backend:?}",
+                    );
+                    for key in &keys {
+                        assert_eq!(
+                            accounts_tracking(&db_data, key),
+                            vec![account_named(
+                                &db_data,
+                                AccountRow::sapling_key(&db, key).name.as_deref().unwrap(),
+                            )],
+                        );
+                    }
+                    assert_eq!(
+                        db_data.get_wallet_recover_until().unwrap(),
+                        scenario.chain().map(|(_, tip)| tip),
+                    );
+                });
+            }
+        }
+
+        /// `zcashd` stores a unified account's Sapling key and that key's change key
+        /// as standalone keys. The unified account scans with both, so neither gets an
+        /// account of its own, also when the store holds only the change key.
+        #[test]
+        fn a_unified_accounts_sapling_keys_get_no_account() {
+            for unified_account in [
+                UnifiedAccount::Present,
+                UnifiedAccount::PresentWithChangeKeyOnly,
+            ] {
+                let datadir = tempdir().unwrap();
+                run_async(|| async {
+                    let (keystore, db) =
+                        keystore_and_database_with_config(&datadir, None, |_| {}).await;
+                    let key = legacy_child_key(FIRST_ADDRESS_INDEX);
+                    let scenario = Scenario {
+                        unified_account,
+                        ..Scenario::standalone(std::slice::from_ref(&key))
+                    };
+
+                    scenario
+                        .migrate(&db, &keystore)
+                        .await
+                        .unwrap_or_else(|e| panic!("{unified_account:?}: {e:?}"));
+
+                    let db_data = db.handle().await.unwrap();
+                    assert_eq!(
+                        account_rows(&db_data),
+                        sorted(vec![
+                            AccountRow::unified(),
+                            AccountRow::legacy(),
+                            AccountRow::sapling_key(&db, &key),
+                        ]),
+                        "{unified_account:?}",
+                    );
+                    let usk = unified_account_key(&db, MNEMONIC_ENTROPY);
+                    assert_eq!(
+                        accounts_tracking(&db_data, usk.sapling()),
+                        vec![account_named(&db_data, UNIFIED_ACCOUNT_NAME)],
+                    );
+                });
+            }
+        }
+
+        /// A wallet can hold a key and its change key as two standalone keys: `zcashd`
+        /// exports both for a unified account with `z_exportwallet`, and `z_importwallet`
+        /// stores them in another wallet without the account. The first key's account
+        /// scans with the change key's viewing key, so the change key gets no account.
+        #[test]
+        fn a_stored_keys_change_key_gets_no_account() {
+            let datadir = tempdir().unwrap();
+            run_async(|| async {
+                let (keystore, db) =
+                    keystore_and_database_with_config(&datadir, None, |_| {}).await;
+                let key = imported_key();
+                let change = change_key(&key);
+                Scenario::standalone(&[change.clone(), key.clone()])
+                    .migrate(&db, &keystore)
+                    .await
+                    .expect("the migration succeeds");
+
+                let db_data = db.handle().await.unwrap();
+                assert_eq!(
+                    account_rows(&db_data),
+                    sorted(vec![
+                        AccountRow::legacy(),
+                        AccountRow::sapling_key(&db, &key)
+                    ]),
+                );
+                let ufvk = |key: &ExtendedSpendingKey| {
+                    sapling_key_ufvk(db.params(), secret_entry(key).fvk()).unwrap()
+                };
+                assert_eq!(
+                    ufvk(&key).sapling().unwrap().to_ivk(Scope::Internal),
+                    ufvk(&change).sapling().unwrap().to_ivk(Scope::External),
+                    "the key's account scans with the change key's viewing key",
+                );
+            });
+        }
+
+        /// A key that an account in the wallet already scans with gets no account, and
+        /// the import does not fail on it: one `z_importkey` imported before the
+        /// migration, and the change key of an account the wallet already has. A key
+        /// listed twice gets one account.
+        #[test]
+        fn keys_an_account_already_scans_get_no_account() {
+            let datadir = tempdir().unwrap();
+            run_async(|| async {
+                let (keystore, db) =
+                    keystore_and_database_with_config(&datadir, None, |_| {}).await;
+                let new_key = legacy_child_key(FIRST_ADDRESS_INDEX);
+                let imported = imported_key();
+                let other_account = unified_account_key(&db, OTHER_MNEMONIC_ENTROPY);
+                let birthday = zcash_client_backend::data_api::AccountBirthday::from_parts(
+                    ChainState::empty(
+                        BlockHeight::from_u32(BIRTHDAY_HEIGHT).saturating_sub(1),
+                        BlockHash([0; 32]),
+                    ),
+                    None,
+                );
+                db.handle()
+                    .await
+                    .unwrap()
+                    .with_mut(|mut wdb| {
+                        wdb.import_account_ufvk(
+                            EXISTING_KEY_ACCOUNT_NAME,
+                            &sapling_key_ufvk(db.params(), secret_entry(&imported).fvk())?,
+                            &birthday,
+                            AccountPurpose::Spending { derivation: None },
+                            None,
+                        )?;
+                        wdb.import_account_ufvk(
+                            EXISTING_UNIFIED_ACCOUNT_NAME,
+                            &other_account.to_unified_full_viewing_key(),
+                            &birthday,
+                            AccountPurpose::Spending { derivation: None },
+                            None,
+                        )?;
+                        Ok::<_, MigrateError>(())
+                    })
+                    .expect("the accounts are imported");
+
+                Scenario::standalone(&[
+                    new_key.clone(),
+                    new_key.clone(),
+                    imported,
+                    change_key(other_account.sapling()),
+                ])
+                .migrate(&db, &keystore)
+                .await
+                .expect("the migration succeeds");
+
+                let db_data = db.handle().await.unwrap();
+                assert_eq!(
+                    account_rows(&db_data),
+                    sorted(vec![
+                        AccountRow::imported(EXISTING_KEY_ACCOUNT_NAME),
+                        AccountRow::imported(EXISTING_UNIFIED_ACCOUNT_NAME),
+                        AccountRow::legacy(),
+                        AccountRow::sapling_key(&db, &new_key),
+                    ]),
+                );
+            });
+        }
+
+        /// The document's transactions to a standalone key's address are kept and
+        /// credited to the key's account, a transaction that was never mined included.
+        #[test]
+        fn document_payments_to_a_key_are_credited_to_its_account() {
+            let datadir = tempdir().unwrap();
+            run_async(|| async {
+                let (keystore, db) =
+                    keystore_and_database_with_config(&datadir, None, |_| {}).await;
+                let key = legacy_child_key(SECOND_ADDRESS_INDEX);
+                let mined = payment_to(&db, &key, Some(BIRTHDAY_HEIGHT));
+                let unmined = payment_to(&db, &key, None);
+                let scenario = Scenario {
+                    transactions: vec![mined.clone(), unmined.clone()],
+                    ..Scenario::standalone(std::slice::from_ref(&key))
+                };
+
+                let report = scenario
+                    .migrate(&db, &keystore)
+                    .await
+                    .expect("the migration succeeds");
+
+                let db_data = db.handle().await.unwrap();
+                let account = AccountRow::sapling_key(&db, &key).name.unwrap();
+                assert_eq!(report.transactions_stored, 2);
+                assert_eq!(
+                    note_recipients(&db_data, &mined.txid()),
+                    (vec![account.clone()], true)
+                );
+                assert_eq!(
+                    note_recipients(&db_data, &unmined.txid()),
+                    (vec![account], false)
+                );
+            });
+        }
+
+        /// The standalone keys' accounts are written in the importer's transaction: if
+        /// one of them cannot be written, the import fails and leaves no account, and
+        /// running the migration again succeeds.
+        #[test]
+        fn a_failed_import_leaves_no_account_and_can_be_retried() {
+            let datadir = tempdir().unwrap();
+            run_async(|| async {
+                let (keystore, db) =
+                    keystore_and_database_with_config(&datadir, None, |_| {}).await;
+                let keys = [legacy_child_key(FIRST_ADDRESS_INDEX), imported_key()];
+                let scenario = Scenario::standalone(&keys);
+
+                db.handle()
+                    .await
+                    .unwrap()
+                    .with_raw_mut(|conn, _| {
+                        conn.execute_batch(&format!(
+                            "CREATE TRIGGER {FAILURE_TRIGGER} BEFORE INSERT ON accounts
+                             WHEN NEW.key_source = '{ZCASHD_SAPLING_KEY_SOURCE}'
+                             BEGIN SELECT RAISE(ABORT, '{FAILURE_TRIGGER}'); END"
+                        ))
+                    })
+                    .expect("the trigger is created");
+                assert!(matches!(
+                    scenario.migrate(&db, &keystore).await,
+                    Err(MigrateError::Import(_)),
+                ));
+                assert_eq!(account_rows(&db.handle().await.unwrap()), vec![]);
+
+                db.handle()
+                    .await
+                    .unwrap()
+                    .with_raw_mut(|conn, _| {
+                        conn.execute_batch(&format!("DROP TRIGGER {FAILURE_TRIGGER}"))
+                    })
+                    .expect("the trigger is dropped");
+                scenario
+                    .migrate(&db, &keystore)
+                    .await
+                    .expect("the migration succeeds once the failure is gone");
+                assert_eq!(
+                    account_rows(&db.handle().await.unwrap()),
+                    sorted(vec![
+                        AccountRow::legacy(),
+                        AccountRow::sapling_key(&db, &keys[0]),
+                        AccountRow::sapling_key(&db, &keys[1]),
+                    ]),
+                );
+            });
+        }
     }
 }
