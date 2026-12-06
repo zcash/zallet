@@ -5,16 +5,15 @@ This directory contains Zallet's `zallet-zinder` native backend process. When
 sibling executable. It reads `[zinder].wallet_query_endpoint` from Zallet
 configuration, fails before network access when the field is absent, and
 connects only through the typed native wallet-query client from the released
-Zinder 0.32.0 client package.
+Zinder 0.34.0 client package.
 
-The backend targets Zinder 0.32.0, which serves native contract revision 17.
-Construction's `ServerInfo` request fails against an endpoint below revision 8,
-so upgrade this backend and its Zinder deployment together. The client checks
-a minimum revision of 8; this backend targets the release named above.
+The backend targets Zinder 0.34.0, which serves native contract revision 17.
+Construction's `ServerInfo` request fails against an endpoint below revision
+17, so upgrade this backend and its Zinder deployment together.
 
 ## Dependency graph
 
-The backend uses Rust 1.100 because the released Zinder 0.32.0 crates declare that MSRV.
+The backend uses Rust 1.100 because the released Zinder 0.34.0 crates declare that MSRV.
 This does not require a root Zallet toolchain change: backend crates are
 independent workspaces, and the current Zallet core still compiles under the
 newer toolchain.
@@ -23,11 +22,11 @@ The backend workspace resolves the wallet-critical librustzcash crates to the
 same released versions as the root and Zebra lockfiles, and
 `utils/check-lockstep.sh` enforces this: every backend opens the same wallet
 database, so a drifted crate could apply different schema migrations. The
-Zinder boundary itself is exact: `zinder-client = 0.32.0` and the test-only
-`zinder-core = 0.32.0`; those are the released Zinder 0.32.0 packages, not a
+Zinder boundary itself is exact: `zinder-client = 0.34.0` and the test-only
+`zinder-core = 0.34.0`; those are the released Zinder 0.34.0 packages, not a
 compatibility alias for an earlier release.
 
-`zinder-core` 0.32.0 depends on `zcash_address` 0.14 and `zcash_protocol` 0.11,
+`zinder-core` 0.34.0 depends on `zcash_address` 0.14 and `zcash_protocol` 0.11,
 the same releases the wallet uses. No Zinder type crosses the backend
 boundary: the backend exchanges hashes, heights, and raw block and transaction
 bytes with Zinder and decodes them with the wallet's librustzcash crates.
@@ -58,8 +57,9 @@ not set equality.
 - mempool events.
 
 If either full-block capability is absent, preflight directs the operator to
-set `raw_blob_policy=all` for Zinder ingest and query. Existing canonical data
-must be rebuilt under that retention policy and deployed with a blue-green
+a Zinder deployment that retains full blocks, such as the `wallet` preset with
+`storage.full_blocks = true` (`zinder serve --full-blocks`). Existing canonical
+data must be rebuilt with full blocks and deployed with a blue-green
 replacement; retention cannot be upgraded safely in place.
 
 The implementation maps Zallet's half-open ranges to Zinder's inclusive
@@ -130,7 +130,7 @@ certify the P2a process, transaction, or mempool behavior.
 Running the retained seam now requires:
 
 1. Start a Zinder composition that advertises the required wallet-runtime set
-   and retains raw blocks. Additional truthful
+   and retains full blocks. Additional truthful
    capabilities are allowed.
 2. Construct the backend against that endpoint and the matching Zallet network.
 3. Through an explicit P1 consumer-test seam, run Zallet's subtree-root update,

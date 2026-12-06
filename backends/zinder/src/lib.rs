@@ -7,7 +7,7 @@
 #![forbid(unsafe_code)]
 
 use zinder_client::{
-    Capability, EndpointBackedIndex, IndexerError, Network, RemoteChainIndex, RemoteOpenOptions,
+    Capability, ChainIndex, IndexerError, Network, RemoteChainIndex, RemoteOpenOptions,
 };
 
 mod chain;

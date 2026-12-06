@@ -5933,9 +5933,9 @@ dependencies = [
 
 [[package]]
 name = "zinder-client"
-version = "0.32.0"
+version = "0.34.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "01100c2af41a8cacc7c6c5ebccb57012cbd5aa2cbc027386ee15df06bcfed81e"
+checksum = "12c5404af84b889a1a179eb4c311491c9ac22de8db3aed5fa613f183fad1148b"
 dependencies = [
  "arc-swap",
  "async-trait",
@@ -5960,9 +5960,9 @@ dependencies = [
 
 [[package]]
 name = "zinder-core"
-version = "0.32.0"
+version = "0.34.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2ba715f8bcf748425aa27ee001f9a0788f8f5815467f7d56f8b2796e4fce1d00"
+checksum = "e5be8628361dd90ca7270ee582a2143f55ff9bad0d6bda2874883de3f406f247"
 dependencies = [
  "base16ct 1.0.0",
  "blake2b_simd",
@@ -5977,9 +5977,9 @@ dependencies = [
 
 [[package]]
 name = "zinder-proto"
-version = "0.32.0"
+version = "0.34.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7d2a71b5c00de7d5933663d239ec5242e1aaee1372cce647a50de0ffeba8f904"
+checksum = "ab390a4575fd20bd880c280b55e47ba542d5e950f842998b1a053d5d8027681f"
 dependencies = [
  "http-body",
  "prost",

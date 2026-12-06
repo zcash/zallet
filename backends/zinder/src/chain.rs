@@ -54,11 +54,11 @@ use zcash_script::script::Evaluable as _;
 use zinder_client::{
     BlockBlobArtifact, BlockHash as ZinderBlockHash, BlockHeight as ZinderBlockHeight,
     BlockHeightRange as ZinderBlockHeightRange, BlockId as ZinderBlockId, BlockSelector,
-    Capability, ChainEpochId, ChainEventStream, ChainIndex, EndpointBackedIndex, EventStreamStart,
-    IndexStream, IndexerError, MAX_SUBTREE_ROOTS_PER_REQUEST, MempoolEntry, MempoolEvent,
-    MempoolEventStream, MempoolSnapshotRequest, MempoolSnapshotView, Network as ZinderNetwork,
-    OwnedChainSnapshot, RawTransactionBytes, RemoteChainIndex, RetryPolicy, ShieldedProtocol,
-    SubtreeRootArtifact, SubtreeRootIndex, SubtreeRootRange, TransactionBroadcastOutcome,
+    Capability, ChainEpochId, ChainEventStream, ChainIndex, EventStreamStart, IndexStream,
+    IndexerError, MAX_SUBTREE_ROOTS_PER_REQUEST, MempoolEntry, MempoolEvent, MempoolEventStream,
+    MempoolSnapshotRequest, MempoolSnapshotView, Network as ZinderNetwork, OwnedChainSnapshot,
+    RawTransactionBytes, RemoteChainIndex, RetryPolicy, ShieldedProtocol, SubtreeRootArtifact,
+    SubtreeRootIndex, SubtreeRootRange, TransactionBroadcastOutcome,
     TransactionId as ZinderTransactionId, TransparentAddressScriptHash,
     TransparentAddressTransactionChunk, TransparentAddressTxIdsQuery,
     TransparentAddressTxIdsStream, TransparentAddressUnspentOutputsStream, TreeStateArtifact,
@@ -1469,9 +1469,10 @@ fn wallet_runtime_preflight_message(missing: &[Capability]) -> String {
         )
     }) {
         preflight_error.push_str(
-            "; full-block reads require raw_blob_policy=all for Zinder ingest and query; \
-             rebuild the canonical store under that policy and cut over with a blue-green \
-             replacement because retention cannot be upgraded in place",
+            "; full-block reads require a Zinder deployment that retains full blocks, such as \
+             the `wallet` preset with `storage.full_blocks = true` (`--full-blocks`); rebuild \
+             the canonical store with full blocks and cut over with a blue-green replacement \
+             because retention cannot be upgraded in place",
         );
     }
 
@@ -3637,7 +3638,7 @@ mod tests {
         let message =
             wallet_runtime_preflight_message(&[Capability::FullBlock, Capability::FullBlockRange]);
 
-        assert!(message.contains("raw_blob_policy=all"));
+        assert!(message.contains("storage.full_blocks = true"));
         assert!(message.contains("rebuild the canonical store"));
         assert!(message.contains("blue-green replacement"));
     }
@@ -3646,7 +3647,7 @@ mod tests {
     fn non_retention_capability_failure_omits_store_rebuild_guidance() {
         let message = wallet_runtime_preflight_message(&[Capability::NetworkUpgradeActivations]);
 
-        assert!(!message.contains("raw_blob_policy"));
+        assert!(!message.contains("full_blocks"));
         assert!(!message.contains("blue-green"));
     }
 
