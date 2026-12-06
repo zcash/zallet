@@ -94,6 +94,8 @@ be considered breaking changes.
 - `signmessage` reports "Private key not available" for a transparent pubkey
   or address imported without its private key, instead of
   "Error: Query returned no rows". P2SH addresses remain unsupported.
+- Address-based transparent-history recovery now fails before advancing its
+  scan watermark when the selected chain view omits a referenced transaction.
 
 ## [0.1.0-beta.4] - 2026-11-01
 
