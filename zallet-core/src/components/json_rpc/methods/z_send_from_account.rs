@@ -6,6 +6,7 @@
 //! methods expose — create, prove, sign, extract — so this method differs from
 //! that flow only in doing it in one call and broadcasting the result.
 
+use abscissa_core::Application;
 use jsonrpsee::core::{JsonValue, RpcResult};
 use secrecy::ExposeSecret;
 use zcash_client_backend::data_api::{Account, WalletRead};
@@ -31,6 +32,7 @@ use crate::{
         keystore::KeyStore,
     },
     fl,
+    prelude::APP,
 };
 
 /// Response to a `z_sendfromaccount` RPC request.
@@ -101,6 +103,7 @@ pub(crate) async fn call<C: Chain>(
             request,
             privacy_policy,
             confirmations_policy,
+            APP.config().builder.tx_expiry_delta(),
         )?;
 
         (account, privacy_policy, pczt, proposal)
