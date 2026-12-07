@@ -34,6 +34,14 @@ be considered breaking changes.
   and CLI work is never starved by the connections the sync engine retains.
   Setting it at or below that number starves wallet operations, so it is
   intended mainly for regression testing, not production use.
+- `z_getmultisigkeyinfo` returns this wallet's ZIP 48 cosigner key for an
+  account, as a BIP 388 `KEY_INFO` expression.
+- `z_getmultisigaccountinfo` takes a set of cosigner `KEY_INFO` expressions and
+  a threshold, and returns the account they describe: descriptor template,
+  cosigner count, first address, and this wallet's index among the cosigners
+  (`null` if none of its seeds derives one of the keys). Registering such an
+  account and deriving its addresses is not implemented yet, so this and
+  `z_getmultisigkeyinfo` currently only support the out-of-band key exchange.
 
 ### Changed
 
@@ -41,6 +49,10 @@ be considered breaking changes.
   Windows, matching the owner-only mode `0600` it already used on Unix
   (previously it inherited the data directory's access control there). An
   existing database file is still tightened on Unix only.
+- `z_exportviewingkey`, `z_sendfromaccount`, `z_sendmany`, and
+  `z_shieldcoinbase` report a wallet that locked mid-call with the same message
+  as the other methods ("Error: Please enter the wallet passphrase with
+  walletpassphrase first.") instead of "Wallet is locked".
 
 ### Fixed
 
