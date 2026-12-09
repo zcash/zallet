@@ -53,7 +53,7 @@ use crate::{
     prelude::*,
 };
 
-#[cfg(feature = "zcashd-import")]
+#[cfg(feature = "transparent-key-import")]
 use crate::components::json_rpc::utils::{
     decrypt_standalone_transparent_keys, standalone_transparent_receivers,
 };
@@ -324,7 +324,7 @@ pub(crate) async fn call<C: Chain>(
         // Read which of the account's receivers are standalone imports while the staged
         // connection is still held; the matching keys are decrypted below, after it is
         // released.
-        #[cfg(feature = "zcashd-import")]
+        #[cfg(feature = "transparent-key-import")]
         let standalone_pubkeys = standalone_transparent_receivers(handle.as_ref(), account_id)?;
 
         (
@@ -332,13 +332,13 @@ pub(crate) async fn call<C: Chain>(
             account,
             proposal,
             preflight,
-            #[cfg(feature = "zcashd-import")]
+            #[cfg(feature = "transparent-key-import")]
             standalone_pubkeys,
         )
     };
-    #[cfg(feature = "zcashd-import")]
+    #[cfg(feature = "transparent-key-import")]
     let (account_id, account, proposal, preflight, standalone_pubkeys) = staged;
-    #[cfg(not(feature = "zcashd-import"))]
+    #[cfg(not(feature = "transparent-key-import"))]
     let (account_id, account, proposal, preflight) = staged;
 
     // Derive the spending key for the source account.
@@ -361,7 +361,7 @@ pub(crate) async fn call<C: Chain>(
         UnifiedSpendingKey::from_seed(&params, seed.expose_secret(), derivation.account_index())
             .map_err(|e| LegacyCode::InvalidAddressOrKey.with_message(e.to_string()))?;
 
-    #[cfg(feature = "zcashd-import")]
+    #[cfg(feature = "transparent-key-import")]
     let standalone_keys =
         decrypt_standalone_transparent_keys(&keystore, &standalone_pubkeys, &proposal).await?;
 
@@ -381,9 +381,9 @@ pub(crate) async fn call<C: Chain>(
             account_id,
             usk.to_unified_full_viewing_key(),
             proposal,
-            #[cfg(feature = "zcashd-import")]
+            #[cfg(feature = "transparent-key-import")]
             SpendingKeys::new(usk, standalone_keys),
-            #[cfg(not(feature = "zcashd-import"))]
+            #[cfg(not(feature = "transparent-key-import"))]
             SpendingKeys::from_unified_spending_key(usk),
         ),
     ))

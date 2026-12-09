@@ -29,7 +29,7 @@ use {
     zip32::fingerprint::SeedFingerprint,
 };
 
-#[cfg(all(zallet_build = "wallet", feature = "zcashd-import"))]
+#[cfg(all(zallet_build = "wallet", feature = "transparent-key-import"))]
 use {
     crate::components::database::DbConnection,
     crate::error::ErrorKind,
@@ -105,11 +105,11 @@ pub(super) async fn ensure_seed_is_backed_up(
 /// keystore, and so must not run while the caller still holds one; see
 /// [`Database::handle`]).
 ///
-/// Gated on `zcashd-import` because its only callers (`z_send_many` and
-/// `z_shieldcoinbase`) sign for standalone keys under that feature, and on the
-/// `wallet` build because those callers are wallet-only and the
+/// Gated on `transparent-key-import` because that is the feature under which the keystore
+/// decrypts standalone keys and `SpendingKeys` accepts them, and on the `wallet` build
+/// because its callers (`z_send_many` and `z_shieldcoinbase`) are wallet-only and the
 /// `DbConnection`/`KeyStore` types it uses are only imported in that build.
-#[cfg(all(zallet_build = "wallet", feature = "zcashd-import"))]
+#[cfg(all(zallet_build = "wallet", feature = "transparent-key-import"))]
 pub(super) fn standalone_transparent_receivers(
     wallet: &DbConnection,
     account_id: AccountUuid,
@@ -132,7 +132,7 @@ pub(super) fn standalone_transparent_receivers(
 /// Keys the keystore does not hold are omitted; whether the available keys reach the
 /// signature threshold is determined when the proposal is signed. HD-derived receivers
 /// are signed for using the account's unified spending key and are absent from the result.
-#[cfg(all(zallet_build = "wallet", feature = "zcashd-import"))]
+#[cfg(all(zallet_build = "wallet", feature = "transparent-key-import"))]
 pub(super) async fn decrypt_standalone_transparent_keys<NoteRef>(
     keystore: &KeyStore,
     standalone_pubkeys: &HashMap<TransparentAddress, Vec<secp256k1::PublicKey>>,
@@ -174,7 +174,7 @@ pub(super) async fn decrypt_standalone_transparent_keys<NoteRef>(
 
 /// Returns the public keys whose keystore entries can spend from an address with the given
 /// source, or `None` if the source carries no standalone key material.
-#[cfg(all(zallet_build = "wallet", feature = "zcashd-import"))]
+#[cfg(all(zallet_build = "wallet", feature = "transparent-key-import"))]
 fn standalone_address_pubkeys(
     source: &TransparentAddressSource,
 ) -> Option<Vec<secp256k1::PublicKey>> {
@@ -190,7 +190,7 @@ fn standalone_address_pubkeys(
 
 /// Returns the member public keys of a multisig redeem script, or an empty list if the
 /// script is not multisig.
-#[cfg(all(zallet_build = "wallet", feature = "zcashd-import"))]
+#[cfg(all(zallet_build = "wallet", feature = "transparent-key-import"))]
 fn multisig_pubkeys(redeem: &script::Redeem) -> Vec<secp256k1::PublicKey> {
     match solver::standard(redeem) {
         Some(ScriptKind::MultiSig { pubkeys, .. }) => pubkeys
@@ -916,7 +916,7 @@ mod tests {
     /// A standalone P2PKH import supplies its own public key, and a P2SH import supplies
     /// the members of its multisig redeem script. A source without key material supplies
     /// none.
-    #[cfg(all(zallet_build = "wallet", feature = "zcashd-import"))]
+    #[cfg(all(zallet_build = "wallet", feature = "transparent-key-import"))]
     #[test]
     fn standalone_address_pubkeys_covers_every_key_source() {
         use transparent::keys::{NonHardenedChildIndex, TransparentKeyScope};
@@ -974,10 +974,10 @@ mod tests {
     /// public keys fit within the 520-byte redeem-script limit. Scripts with more than seven
     /// uncompressed members exceed that limit; `multisig_pubkeys` does not check it, so the
     /// property draws both encodings from the same range.
-    #[cfg(all(zallet_build = "wallet", feature = "zcashd-import"))]
+    #[cfg(all(zallet_build = "wallet", feature = "transparent-key-import"))]
     const MAX_COMPRESSED_P2SH_MEMBERS: usize = 15;
 
-    #[cfg(all(zallet_build = "wallet", feature = "zcashd-import"))]
+    #[cfg(all(zallet_build = "wallet", feature = "transparent-key-import"))]
     proptest::proptest! {
         #[test]
         fn multisig_members_preserve_order_and_normalize_encoding(

@@ -94,6 +94,10 @@ be considered breaking changes.
 - `signmessage` reports "Private key not available" for a transparent pubkey
   or address imported without its private key, instead of
   "Error: Query returned no rows". P2SH addresses remain unsupported.
+- A build with the `transparent-key-import` feature and without `zcashd-import`
+  signs `z_sendmany` and `z_shieldcoinbase` spends with the standalone
+  transparent keys the keystore holds, as `signmessage` already did (#1001).
+  Such a build previously could not spend from an imported transparent address.
 
 ## [0.1.0-beta.4] - 2026-11-01
 
