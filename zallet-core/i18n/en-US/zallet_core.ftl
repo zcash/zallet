@@ -674,6 +674,7 @@ err-rpc-cli-param-read-failed = Failed to read parameter from {$path}: {$error}
 err-rpc-cli-no-server = No JSON-RPC port is available.
 err-rpc-cli-request-failed = JSON-RPC request failed: {$error}
 err-rpc-cli-wrong-param-count = Wrong number of parameters for '{$method}': expected {$minimum} to {$maximum}, received {$provided}.
+err-rpc-cli-wrong-exact-param-count = Wrong number of parameters for '{$method}': expected {$expected}, received {$provided}.
 
 ## zallet manpage
 
