@@ -44,7 +44,11 @@ be considered breaking changes.
 - `zallet rpc` now accepts bare values for known string parameters, preserves
   JSON-quoted strings, and validates known methods' positional argument counts
   locally. Methods unknown to this Zallet binary retain JSON-only parameter
-  parsing without a local count check.
+  parsing without a local count check. A method Zallet also implements uses
+  Zallet's parameters even when the server is `zcashd`, so a `zcashd` call
+  with a number of arguments Zallet does not accept (for example
+  `z_getnewaccount` without an account name) is now rejected before it is
+  sent; use `zcash-cli` for those calls.
 
 ### Fixed
 
