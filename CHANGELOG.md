@@ -48,6 +48,30 @@ be considered breaking changes.
 
 ### Fixed
 
+- `z_listtransactions` no longer fails with `Data DB is corrupted: Invalid memo
+  data` for an account whose history contains an output with a memo that is
+  not valid UTF-8 text (#794). Any sender can attach such a memo, and it made
+  the whole history of both the receiving and the sending account unreadable,
+  including after a restart. Such an output is now listed with its `memo` as
+  the hex of the full 512-byte memo, as `z_viewtransaction` reports it.
+  Arbitrary (`0xff`-type) memos are now rendered the same way; they were
+  previously rendered as 511 bytes of hex without the leading type byte.
+- `z_getnewaccount` on a synced wallet no longer makes `getwalletstatus` lose
+  its `wallet_tip` and `fully_synced_height`, hide every shielded balance, and
+  fail spends with an insufficient-balance error until the next block arrives
+  (#941). The new account's birthday is now the block after the wallet's tip
+  rather than the tip itself, so creating it no longer rewinds the wallet's
+  already-scanned tip block. If wallet sync scans that block before the account
+  is created, the birthday is chosen again; if the node's chain view stays
+  behind the wallet, the call fails with the in-warmup error instead of
+  rewinding the wallet to the view's tip.
+- `z_sendmany`, `z_sendfromaccount` and `pczt_create` now reject a payment of
+  less than 54 zatoshis to a transparent address (P2PKH, P2SH or TEX) as an
+  invalid parameter, instead of building, signing and recording a transaction
+  that the node then refuses as non-standard (#942). The rejected transaction
+  was kept in the wallet as pending, so the account's balance was reduced and
+  the notes it spent stayed unavailable until it expired, about 40 blocks
+  later. The threshold is the dust rule zcashd and zebra apply when relaying.
 - Wallet JSON-RPC methods no longer risk waiting forever for a database
   connection while wallet sync is running (#708). Methods that use both the
   database and stored key material (`z_getnewaccount`, `z_recoveraccounts`,
@@ -63,6 +87,17 @@ be considered breaking changes.
   CPU quotas, so a container limited to one or two CPUs was the most common
   way to hit this. The connection pool is now also always sized with headroom
   above the connections sync retains.
+- `z_sendmany` and `z_shieldcoinbase` can spend transparent outputs held by a
+  P2SH address imported from a multisig redeem script when the wallet holds
+  enough member keys to meet its signature threshold (#797). These spends
+  previously failed with "Error: Query returned no rows". If too few keys are
+  available, transaction construction reports "Missing signing key" instead.
+- `z_sendmany` and `z_shieldcoinbase` report "Missing signing key" when spending
+  from a transparent pubkey imported without its private key, instead of
+  "Error: Query returned no rows".
+- `signmessage` reports "Private key not available" for a transparent pubkey
+  or address imported without its private key, instead of
+  "Error: Query returned no rows". P2SH addresses remain unsupported.
 
 ## [0.1.0-beta.4] - 2026-11-01
 
