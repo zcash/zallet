@@ -295,6 +295,18 @@ pub(crate) trait Rpc {
     /// Returns `isvalid: false` for a string that is not a Zcash address. Returns an
     /// error for a valid address that belongs to a different network than this node.
     ///
+    /// For a valid address, `ismine` is `true` only if the wallet holds the keys to
+    /// spend funds received by the address, whether or not the wallet is currently
+    /// unlocked. An address of an account imported from a viewing key, or a transparent
+    /// address imported without enough private keys to sign for it, has `iswatchonly`
+    /// set to `true` instead. Both are `false` for a Sprout address.
+    ///
+    /// A Unified Address belongs to the wallet only if every one of its receivers is
+    /// derived by the same account at the same diversifier index. A Sapling address or
+    /// a Unified Address with a shielded receiver is recognised whether or not the
+    /// wallet has issued it. A transparent address or a TEX address is recognised only
+    /// once the wallet has issued or imported it.
+    ///
     /// # Arguments
     /// - `address` (string, required): The address to validate.
     #[method(name = "z_validateaddress")]
@@ -1209,7 +1221,13 @@ impl<C: Chain> RpcServer for RpcImpl<C> {
     }
 
     async fn z_validate_address(&self, address: &str) -> z_validate_address::Response {
-        z_validate_address::call(self.wallet.params(), address)
+        z_validate_address::call(
+            &self.wallet,
+            #[cfg(all(zallet_build = "wallet", feature = "transparent-key-import"))]
+            &self.keystore,
+            address,
+        )
+        .await
     }
 
     async fn verify_message(

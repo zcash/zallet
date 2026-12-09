@@ -42,6 +42,8 @@ be considered breaking changes.
   Unified Address `revision`. A valid address for another network is an error
   rather than `isvalid: false`. A Unified Address carrying expiry metadata
   currently returns an error instead of being evaluated.
+- `z_validateaddress` reports whether the wallet can spend from a valid address
+  (`ismine`) or only tracks it (`iswatchonly`) (#972).
 
 ### Changed
 
