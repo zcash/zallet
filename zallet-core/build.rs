@@ -306,6 +306,7 @@ struct ParsedRpcParameter {
 enum RpcCliConversion {
     String,
     NullableString,
+    JsonOrString,
     Json,
 }
 
@@ -404,6 +405,7 @@ fn parse_rpc_method(method: &syn::TraitItemFn) -> Option<ParsedRpcMethod<'_>> {
                             RpcCliConversion::String
                         }
                         (true, "String" | "& str") => RpcCliConversion::NullableString,
+                        (_, "JsonValue") => RpcCliConversion::JsonOrString,
                         _ => RpcCliConversion::Json,
                     };
 
@@ -466,6 +468,7 @@ fn append_rpc_cli_methods(contents: &mut String, rpc_trait: &syn::ItemTrait) {
             contents.push_str(match conversion {
                 RpcCliConversion::String => "String",
                 RpcCliConversion::NullableString => "NullableString",
+                RpcCliConversion::JsonOrString => "JsonOrString",
                 RpcCliConversion::Json => "Json",
             });
             contents.push_str("),\n");

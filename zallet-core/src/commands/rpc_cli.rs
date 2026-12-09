@@ -160,6 +160,15 @@ fn convert_direct_param(
         rpc_cli::Conversion::NullableString => Ok(Value::String(
             serde_json::from_str::<String>(raw).unwrap_or_else(|_| raw.to_owned()),
         )),
+        rpc_cli::Conversion::JsonOrString => match serde_json::from_str(raw) {
+            Ok(value) => Ok(value),
+            // Malformed JSON stays an error rather than silently becoming a string.
+            Err(_) if starts_json_structure(raw) => Err(RpcCliError::InvalidJsonParameter {
+                position,
+                name: parameter.map(rpc_cli::Parameter::name),
+            }),
+            Err(_) => Ok(Value::String(raw.to_owned())),
+        },
         rpc_cli::Conversion::Json => {
             serde_json::from_str(raw).map_err(|_| RpcCliError::InvalidJsonParameter {
                 position,
@@ -167,6 +176,12 @@ fn convert_direct_param(
             })
         }
     }
+}
+
+/// Returns whether `raw` opens a JSON string, array or object, so that a parse
+/// failure is a malformed JSON value rather than a bare string.
+fn starts_json_structure(raw: &str) -> bool {
+    raw.trim_start().starts_with(['"', '[', '{'])
 }
 
 fn convert_params(command: &str, raw_params: &[String]) -> Result<Vec<Value>, RpcCliError> {

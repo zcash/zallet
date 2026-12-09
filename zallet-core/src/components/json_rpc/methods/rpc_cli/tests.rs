@@ -39,6 +39,29 @@ fn generates_wallet_optional_metadata() {
     );
 }
 
+#[test]
+fn any_json_values_accept_bare_strings() {
+    assert_eq!(
+        get("z_getaddressforaccount")
+            .expect("generated method")
+            .params(),
+        &[
+            Parameter::new("account", true, Conversion::JsonOrString),
+            Parameter::new("receiver_types", false, Conversion::Json),
+            Parameter::new("diversifier_index", false, Conversion::Json),
+        ],
+    );
+}
+
+#[cfg(zallet_build = "wallet")]
+#[test]
+fn optional_any_json_values_accept_bare_strings() {
+    assert_eq!(
+        get("z_sendmany").expect("generated method").params()[3],
+        Parameter::new("fee", false, Conversion::JsonOrString),
+    );
+}
+
 #[cfg(zallet_build = "merchant_terminal")]
 #[test]
 fn omits_wallet_only_metadata() {
@@ -53,8 +76,8 @@ fn minimum_count_uses_the_last_required_position() {
     assert_eq!(
         method.params(),
         &[
-            Parameter::new("account", true, Conversion::Json),
-            Parameter::new("fund_source", true, Conversion::Json),
+            Parameter::new("account", true, Conversion::JsonOrString),
+            Parameter::new("fund_source", true, Conversion::JsonOrString),
             Parameter::new("recipients", true, Conversion::Json),
             Parameter::new("minconf", false, Conversion::Json),
             Parameter::new("privacy_policy", true, Conversion::String),

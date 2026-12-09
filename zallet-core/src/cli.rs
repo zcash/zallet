@@ -392,8 +392,10 @@ pub(crate) struct RpcCliCmd {
     /// Any parameters for the command.
     ///
     /// For methods known to this Zallet binary, string parameters accept bare
-    /// or JSON-quoted values, while non-string parameters use JSON. Methods
-    /// unknown to this binary retain JSON-only parameter parsing.
+    /// or JSON-quoted values, while non-string parameters use JSON. Parameters
+    /// that take any JSON value, such as an account UUID or index, also accept
+    /// a bare string. Methods unknown to this binary retain JSON-only parameter
+    /// parsing.
     ///
     /// A parameter of the form `@PATH` is read from the first line of `PATH`
     /// instead, and always passed as a JSON string. Use this for secrets such as

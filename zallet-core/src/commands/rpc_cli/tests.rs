@@ -77,8 +77,12 @@ fn nullable_strings_distinguish_null_from_the_string_null() {
 fn known_json_parameters_remain_strict_json() {
     for raw in ["null", "true", "42", "[]", "{}", r#""alice""#] {
         assert_eq!(
-            convert_params("z_getaddressforaccount", &args(&[raw])).expect("valid JSON parameter"),
-            vec![serde_json::from_str::<Value>(raw).expect("test JSON")],
+            convert_params("z_getaddressforaccount", &args(&["0", raw]))
+                .expect("valid JSON parameter"),
+            vec![
+                json!(0),
+                serde_json::from_str::<Value>(raw).expect("test JSON")
+            ],
         );
     }
 }
@@ -88,22 +92,62 @@ fn invalid_json_names_the_position_without_echoing_contents() {
     crate::i18n::load_languages(&[]);
 
     let sensitive = "not-json-sensitive-address";
-    let error = convert_params("z_getaddressforaccount", &args(&[sensitive]))
+    let error = convert_params("z_getaddressforaccount", &args(&["0", sensitive]))
         .expect_err("JSON parameter must stay strict");
 
     assert_eq!(
         error,
         RpcCliError::InvalidJsonParameter {
-            position: 1,
-            name: Some("account"),
+            position: 2,
+            name: Some("receiver_types"),
         },
     );
     let message = error.to_string();
     assert_eq!(
         without_fluent_isolation_marks(&message),
-        "Parameter 1 (account) must be valid JSON.",
+        "Parameter 2 (receiver_types) must be valid JSON.",
     );
     assert!(!message.contains(sensitive));
+}
+
+#[test]
+fn any_json_positions_accept_bare_strings() {
+    let uuid = "0f3c8a4e-6b1d-4e2a-9c7f-2d5b8e1a3c90";
+    for raw in [uuid.to_owned(), format!("\"{uuid}\"")] {
+        assert_eq!(
+            convert_params("z_getaddressforaccount", &args(&[raw.as_str()])),
+            Ok(vec![json!(uuid)]),
+        );
+    }
+
+    // Arguments that are JSON keep their JSON meaning, such as a legacy account index.
+    for (raw, expected) in [("0", json!(0)), ("null", Value::Null), ("[1]", json!([1]))] {
+        assert_eq!(
+            convert_params("z_getaddressforaccount", &args(&[raw])),
+            Ok(vec![expected]),
+        );
+    }
+}
+
+#[test]
+fn any_json_positions_reject_malformed_json_structures() {
+    crate::i18n::load_languages(&[]);
+
+    for raw in [r#""unterminated"#, "[1,", r#"{"key": "#, r#"  {"key"}"#] {
+        let error = convert_params("z_getaddressforaccount", &args(&[raw]))
+            .expect_err("malformed JSON must not become a string");
+        assert_eq!(
+            error,
+            RpcCliError::InvalidJsonParameter {
+                position: 1,
+                name: Some("account"),
+            },
+        );
+        assert_eq!(
+            without_fluent_isolation_marks(&error.to_string()),
+            "Parameter 1 (account) must be valid JSON.",
+        );
+    }
 }
 
 #[test]

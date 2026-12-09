@@ -1,7 +1,15 @@
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Conversion {
+    /// A string, given bare or JSON-quoted.
     String,
+    /// As [`Conversion::String`], except that a bare `null` is JSON `null`.
     NullableString,
+    /// A JSON value; a bare argument that is not JSON is taken as a string.
+    ///
+    /// Used for positions typed as an arbitrary JSON value, such as an account given
+    /// either as a UUID string or as a legacy numeric index.
+    JsonOrString,
+    /// A JSON value.
     Json,
 }
 
