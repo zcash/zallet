@@ -147,6 +147,31 @@ migrate-warn-rpcport =
     node, so the '{$option}' setting is not being migrated. If you want to change
     the default {-zallet} port, set '{$port}' in the {$rpc} section of the {-zallet}
     config file.
+migrate-warn-rpcauth-reserved =
+    A {-zcashd} '{$option}' entry uses the username '{$user}', which {-zallet}
+    reserves for the cookie credential it generates at startup, so that entry
+    is not being migrated.
+migrate-warn-rpcpassword-duplicate =
+    The {-zcashd} option '{$password}' is set without '{$option}', and an
+    '{$rpcauth}' entry also has an empty username, but {-zallet} keeps one
+    password per username, so the '{$password}' credential is not being
+    migrated. To add it to {-zallet} under a username, use
+    '{-zallet-add-rpc-user}'.
+migrate-warn-rpcuser-colon =
+    The {-zcashd} option '{$option}' contains ':', which {-zallet} does not
+    support in a username, so the '{$option}' and '{$password}' credential is
+    not being migrated. To add a password credential to {-zallet}, use
+    '{-zallet-add-rpc-user}'.
+migrate-warn-rpcuser-duplicate =
+    The {-zcashd} options '{$option}' and '{$rpcauth}' both configure the
+    username '{$user}', but {-zallet} keeps one password per username, so the
+    '{$option}' and '{$password}' credential is not being migrated. To add it
+    to {-zallet} under another username, use '{-zallet-add-rpc-user}'.
+migrate-warn-rpcuser-reserved =
+    The {-zcashd} option '{$option}' is set to '{$user}', which {-zallet}
+    reserves for the cookie credential it generates at startup, so the
+    '{$option}' and '{$password}' credential is not being migrated. To add it
+    to {-zallet} under another username, use '{-zallet-add-rpc-user}'.
 migrate-warn-sprout-migration =
     {-zallet} does not support Sprout, so the Sprout-to-Sapling migration option
     '{$option}' will not be migrated over.

@@ -1,0 +1,14 @@
+bin.name = "zallet-zebra"
+args = "migrate-zcash-conf --zcashd-datadir ./ -o - --this-is-beta-code-and-you-will-need-to-redo-the-migration-later"
+stdin = ""
+status.code = 1
+stdout = """
+Some zcashd options are not supported by zallet:
+
+The zcashd options 'rpcuser' and 'rpcauth' both configure the
+username 'foobar', but zallet keeps one password per username, so the
+'rpcuser' and 'rpcpassword' credential is not being migrated. To add it
+to zallet under another username, use 'zallet add-rpc-user'.
+
+"""
+stderr = "..."

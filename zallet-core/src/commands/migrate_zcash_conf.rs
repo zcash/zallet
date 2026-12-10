@@ -5,6 +5,7 @@ use std::iter;
 use std::path::PathBuf;
 
 use abscissa_core::Runnable;
+use secrecy::{ExposeSecret, SecretString};
 use tokio::{
     fs::File,
     io::{AsyncBufReadExt, BufReader},
@@ -13,6 +14,7 @@ use tokio::{
 use crate::{
     cli::MigrateZcashConfCmd,
     commands::{AsyncRunnable, overwrite_allowed, resolve_output_target, write_config_output},
+    components::json_rpc::server::{authorization::PasswordHash, cookie},
     config::{RpcAuthSection, ZalletConfig},
     error::{Error, ErrorKind},
     fl,
@@ -43,6 +45,7 @@ impl AsyncRunnable for MigrateZcashConfCmd {
 
         let actions = build_actions();
         let mut config = ZalletConfig::default();
+        let mut rpc_credential = RpcCredential::default();
         let mut observed = HashSet::new();
         let mut related = HashMap::<String, String>::new();
         let mut warnings = vec![];
@@ -100,6 +103,18 @@ impl AsyncRunnable for MigrateZcashConfCmd {
                     }
                 }
                 Some(Action::MapMulti(f)) => f(&mut config, value)?,
+                Some(Action::CollectRpcCredential(f)) => {
+                    if !observed.insert(option.to_owned()) {
+                        return Err(ErrorKind::Generic
+                            .context(fl!(
+                                "err-migrate-duplicate-zcashd-option",
+                                option = option,
+                                conf = conf.display().to_string(),
+                            ))
+                            .into());
+                    }
+                    f(&mut rpc_credential, value);
+                }
                 Some(Action::Ignore) => (),
                 Some(Action::Warn(f)) => {
                     if let Some(warning) = f(value) {
@@ -112,6 +127,26 @@ impl AsyncRunnable for MigrateZcashConfCmd {
                         .into());
                 }
             }
+        }
+
+        // Zallet refuses to start with the cookie username configured.
+        let rpcauth_entries = config.rpc.auth.len();
+        config
+            .rpc
+            .auth
+            .retain(|auth| auth.user != cookie::COOKIE_USER);
+        if config.rpc.auth.len() != rpcauth_entries {
+            warnings.push(fl!(
+                "migrate-warn-rpcauth-reserved",
+                option = "rpcauth",
+                user = cookie::COOKIE_USER,
+            ));
+        }
+
+        match resolve_rpc_credential(rpc_credential, &config.rpc.auth) {
+            RpcCredentialOutcome::Migrate(auth) => config.rpc.auth.push(auth),
+            RpcCredentialOutcome::Warn(warning) => warnings.push(warning),
+            RpcCredentialOutcome::Nothing => (),
         }
 
         // Inform the user of any warnings.
@@ -196,7 +231,94 @@ pub(crate) fn zcashd_default_data_dir() -> Option<PathBuf> {
     }
 }
 
+/// The `rpcuser` and `rpcpassword` options, which together form one Zallet
+/// `[[rpc.auth]]` entry and so can only be migrated once both have been read.
+#[derive(Default)]
+struct RpcCredential {
+    user: Option<String>,
+    password: Option<SecretString>,
+}
+
+/// What to do with the `rpcuser` / `rpcpassword` credential of a `zcashd` config.
+enum RpcCredentialOutcome {
+    /// Adds the credential to the Zallet config.
+    Migrate(RpcAuthSection),
+    /// Warns the user that the credential cannot be migrated.
+    Warn(String),
+    /// `zcashd` was not using a password credential.
+    Nothing,
+}
+
+/// The characters `zcashd` trims from both ends of a `zcash.conf` value (the set used
+/// by the config file parser of Boost.Program_options).
+const ZCASHD_CONF_WHITESPACE: [char; 4] = [' ', '\t', '\r', '\n'];
+
+/// Decides how the `rpcuser` / `rpcpassword` credential is migrated, given the
+/// `rpcauth` entries that have already been migrated.
+fn resolve_rpc_credential(
+    credential: RpcCredential,
+    migrated_auth: &[RpcAuthSection],
+) -> RpcCredentialOutcome {
+    // Without a password, `zcashd` ignores `rpcuser` and uses cookie authentication,
+    // which is also Zallet's default.
+    // `zcashd` trims both ends of a value, and the end is already trimmed when the line
+    // is read; a leading space kept here would be hashed into the migrated password.
+    let password = credential
+        .password
+        .as_ref()
+        .map(|password| {
+            password
+                .expose_secret()
+                .trim_start_matches(ZCASHD_CONF_WHITESPACE)
+        })
+        .filter(|password| !password.is_empty());
+    let Some(password) = password else {
+        return RpcCredentialOutcome::Nothing;
+    };
+    // `zcashd` accepts a password without a username.
+    let user = credential.user.as_deref().map_or_else(String::new, |user| {
+        user.trim_start_matches(ZCASHD_CONF_WHITESPACE).to_owned()
+    });
+
+    if user.contains(':') {
+        RpcCredentialOutcome::Warn(fl!(
+            "migrate-warn-rpcuser-colon",
+            option = "rpcuser",
+            password = "rpcpassword",
+        ))
+    } else if user == cookie::COOKIE_USER {
+        RpcCredentialOutcome::Warn(fl!(
+            "migrate-warn-rpcuser-reserved",
+            option = "rpcuser",
+            password = "rpcpassword",
+            user = user,
+        ))
+    } else if migrated_auth.iter().any(|auth| auth.user == user) && credential.user.is_none() {
+        RpcCredentialOutcome::Warn(fl!(
+            "migrate-warn-rpcpassword-duplicate",
+            option = "rpcuser",
+            password = "rpcpassword",
+            rpcauth = "rpcauth",
+        ))
+    } else if migrated_auth.iter().any(|auth| auth.user == user) {
+        RpcCredentialOutcome::Warn(fl!(
+            "migrate-warn-rpcuser-duplicate",
+            option = "rpcuser",
+            password = "rpcpassword",
+            rpcauth = "rpcauth",
+            user = user,
+        ))
+    } else {
+        RpcCredentialOutcome::Migrate(RpcAuthSection {
+            user,
+            password: None,
+            pwhash: Some(PasswordHash::from_bare(password).to_string()),
+        })
+    }
+}
+
 type MapAction = Box<dyn Fn(&mut ZalletConfig, &str) -> Result<(), Error>>;
+type CollectRpcCredentialAction = Box<dyn Fn(&mut RpcCredential, &str)>;
 type WarnMessage = Box<dyn Fn(&str) -> Option<String>>;
 
 /// The action to take when a specific `zcashd` option is encountered.
@@ -209,6 +331,9 @@ enum Action {
     },
     /// Maps the multi-valued option to its equivalent Zallet config option.
     MapMulti(MapAction),
+    /// Records one of the options that together form the `rpcuser` / `rpcpassword`
+    /// credential, which is migrated after the whole file has been read.
+    CollectRpcCredential(CollectRpcCredentialAction),
     /// Silently ignores the option.
     Ignore,
     /// Warns the user that the option is not supported in Zallet.
@@ -290,6 +415,13 @@ impl Action {
                 Ok(())
             })),
         ))
+    }
+
+    fn collect_rpc_credential(
+        option: &'static str,
+        f: impl Fn(&mut RpcCredential, &str) + 'static,
+    ) -> Option<(&'static str, Self)> {
+        Some((option, Self::CollectRpcCredential(Box::new(f))))
     }
 
     fn ignore(option: &'static str) -> Option<(&'static str, Self)> {
@@ -519,6 +651,14 @@ fn build_actions() -> HashMap<&'static str, Action> {
                 })
             },
         ))
+        .chain(Action::collect_rpc_credential(
+            "rpcuser",
+            |credential, value| credential.user = Some(value.into()),
+        ))
+        .chain(Action::collect_rpc_credential(
+            "rpcpassword",
+            |credential, value| credential.password = Some(SecretString::new(value.into())),
+        ))
         // TODO: Need to check how this interacts with `rpcport`; we may instead need a
         // warning here and no migration.
         .chain(Action::map_multi(
@@ -660,8 +800,6 @@ fn build_actions() -> HashMap<&'static str, Action> {
         "rest",
         "rpcclienttimeout",
         "rpcconnect",
-        "rpcpassword",
-        "rpcuser",
         "rpcwait",
         "seednode",
         "sendalert",
@@ -701,4 +839,191 @@ fn build_actions() -> HashMap<&'static str, Action> {
                 .filter_map(Action::ignore),
         )
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use secrecy::SecretString;
+
+    use super::{RpcCredential, RpcCredentialOutcome, resolve_rpc_credential};
+    use crate::{
+        components::json_rpc::server::{authorization::PasswordHash, cookie},
+        config::RpcAuthSection,
+        fl,
+    };
+
+    const PASSWORD: &str = "Correct Horse";
+
+    fn credential(user: Option<&str>, password: Option<&str>) -> RpcCredential {
+        RpcCredential {
+            user: user.map(Into::into),
+            password: password.map(|password| SecretString::new(password.into())),
+        }
+    }
+
+    /// The parts of a migrated entry that can be compared: its user, whether it holds
+    /// a clear-text password, and whether its hash verifies `expected_password`.
+    fn migrated(outcome: RpcCredentialOutcome, expected_password: &str) -> (String, bool, bool) {
+        match outcome {
+            RpcCredentialOutcome::Migrate(RpcAuthSection {
+                user,
+                password,
+                pwhash,
+            }) => (
+                user,
+                password.is_some(),
+                pwhash
+                    .and_then(|pwhash| pwhash.parse::<PasswordHash>().ok())
+                    .is_some_and(|pwhash| pwhash.check(expected_password)),
+            ),
+            RpcCredentialOutcome::Warn(warning) => panic!("unexpected warning: {warning}"),
+            RpcCredentialOutcome::Nothing => panic!("credential was not migrated"),
+        }
+    }
+
+    fn warning(outcome: RpcCredentialOutcome) -> String {
+        match outcome {
+            RpcCredentialOutcome::Warn(warning) => warning,
+            RpcCredentialOutcome::Migrate(auth) => panic!("unexpected migration: {auth:?}"),
+            RpcCredentialOutcome::Nothing => panic!("no warning was produced"),
+        }
+    }
+
+    #[test]
+    fn rpcuser_without_rpcpassword_is_not_migrated() {
+        assert!(matches!(
+            resolve_rpc_credential(credential(Some("alice"), None), &[]),
+            RpcCredentialOutcome::Nothing,
+        ));
+    }
+
+    #[test]
+    fn empty_rpcpassword_is_not_migrated() {
+        assert!(matches!(
+            resolve_rpc_credential(credential(Some("alice"), Some("")), &[]),
+            RpcCredentialOutcome::Nothing,
+        ));
+    }
+
+    #[test]
+    fn rpcuser_and_rpcpassword_migrate_to_a_pwhash_of_the_password() {
+        assert_eq!(
+            migrated(
+                resolve_rpc_credential(credential(Some("alice"), Some(PASSWORD)), &[]),
+                PASSWORD,
+            ),
+            ("alice".to_owned(), false, true),
+        );
+    }
+
+    #[test]
+    fn rpcpassword_without_rpcuser_migrates_with_an_empty_user() {
+        assert_eq!(
+            migrated(
+                resolve_rpc_credential(credential(None, Some(PASSWORD)), &[]),
+                PASSWORD,
+            ),
+            (String::new(), false, true),
+        );
+    }
+
+    #[test]
+    fn leading_whitespace_is_trimmed_from_rpcuser_and_rpcpassword() {
+        assert_eq!(
+            migrated(
+                resolve_rpc_credential(
+                    credential(Some(" \talice"), Some(&format!(" \t{PASSWORD}"))),
+                    &[],
+                ),
+                PASSWORD,
+            ),
+            ("alice".to_owned(), false, true),
+        );
+    }
+
+    #[test]
+    fn leading_whitespace_that_zcashd_keeps_is_not_trimmed() {
+        let password = format!("\u{a0}{PASSWORD}");
+        assert_eq!(
+            migrated(
+                resolve_rpc_credential(credential(Some("\u{a0}alice"), Some(&password)), &[]),
+                &password,
+            ),
+            ("\u{a0}alice".to_owned(), false, true),
+        );
+    }
+
+    #[test]
+    fn rpcuser_containing_a_colon_warns() {
+        assert_eq!(
+            warning(resolve_rpc_credential(
+                credential(Some("alice:carol"), Some(PASSWORD)),
+                &[],
+            )),
+            fl!(
+                "migrate-warn-rpcuser-colon",
+                option = "rpcuser",
+                password = "rpcpassword",
+            ),
+        );
+    }
+
+    #[test]
+    fn reserved_rpcuser_warns() {
+        assert_eq!(
+            warning(resolve_rpc_credential(
+                credential(Some(cookie::COOKIE_USER), Some(PASSWORD)),
+                &[],
+            )),
+            fl!(
+                "migrate-warn-rpcuser-reserved",
+                option = "rpcuser",
+                password = "rpcpassword",
+                user = cookie::COOKIE_USER,
+            ),
+        );
+    }
+
+    #[test]
+    fn rpcpassword_without_rpcuser_matching_an_rpcauth_entry_with_an_empty_user_warns() {
+        let rpcauth = RpcAuthSection {
+            user: String::new(),
+            password: None,
+            pwhash: Some(PasswordHash::from_bare("carol").to_string()),
+        };
+        assert_eq!(
+            warning(resolve_rpc_credential(
+                credential(None, Some(PASSWORD)),
+                &[rpcauth],
+            )),
+            fl!(
+                "migrate-warn-rpcpassword-duplicate",
+                option = "rpcuser",
+                password = "rpcpassword",
+                rpcauth = "rpcauth",
+            ),
+        );
+    }
+
+    #[test]
+    fn rpcuser_matching_a_migrated_rpcauth_user_warns() {
+        let rpcauth = RpcAuthSection {
+            user: "alice".into(),
+            password: None,
+            pwhash: Some(PasswordHash::from_bare("carol").to_string()),
+        };
+        assert_eq!(
+            warning(resolve_rpc_credential(
+                credential(Some("alice"), Some(PASSWORD)),
+                &[rpcauth],
+            )),
+            fl!(
+                "migrate-warn-rpcuser-duplicate",
+                option = "rpcuser",
+                password = "rpcpassword",
+                rpcauth = "rpcauth",
+                user = "alice",
+            ),
+        );
+    }
 }
