@@ -66,7 +66,8 @@ Every option `zcashd` accepts falls into one of three groups.
 | `exportdir` | `external.export_dir` | Migrated, but not yet implemented: `zallet start` warns and ignores it ([#773]) |
 | `walletrequirebackup` | `keystore.require_backup` | `0` / `1` become `false` / `true` |
 | `rpcservertimeout` | `rpc.timeout` | |
-| `rpcauth` | `[[rpc.auth]]` (`user` and `pwhash`) | May be repeated; each entry becomes one `[[rpc.auth]]` table |
+| `rpcauth` | `[[rpc.auth]]` (`user` and `pwhash`) | May be repeated; each entry becomes one `[[rpc.auth]]` table, except one for `__cookie__` (see below) |
+| `rpcuser`, `rpcpassword` | `[[rpc.auth]]` (`user` and `pwhash`) | Together they become one `[[rpc.auth]]` table. The password is stored as a salted hash, never in the clear. Without `rpcpassword`, `zcashd` used cookie authentication and nothing is migrated; without `rpcuser`, `user` is empty, since `zcashd` accepted an empty username with that password |
 | `rpcbind` | `rpc.bind` | May be repeated. Each address has Zallet's default port `8234` appended; `rpcport` is **not** applied (see below) |
 | `nuparams` | `consensus.regtest_nuparams` | May be repeated |
 | `testnet=1` | `consensus.network = "test"` | |
@@ -89,6 +90,10 @@ carried across. Each prints a warning naming the option, and the command aborts 
 | `rescan`, `salvagewallet`, `zapwallettxes` | always | Not supported as config entries. The warning refers to `zallet start` flags (`--rescan`, `--salvage-wallet`, `--zap-txes=MODE`) that do not currently exist; see [`zallet repair`](repair/README.md) for the rescan and repair tooling Zallet does provide |
 | `flushwallet` | value is not `1` | No equivalent; the value is dropped |
 | `preferredtxversion` | always | No equivalent; the value is dropped |
+| `rpcuser` | contains `:` | Zallet does not support `:` in a username; the credential is not migrated. Add one with [`zallet add-rpc-user`](add-rpc-user.md) |
+| `rpcuser` | value is `__cookie__` | Zallet reserves that username for its cookie credential; the credential is not migrated |
+| `rpcuser` | same username as an `rpcauth` entry | Zallet keeps one password per username; the `rpcauth` entry is migrated and the `rpcuser` / `rpcpassword` credential is not |
+| `rpcauth` | username is `__cookie__` | Zallet reserves that username for its cookie credential; that entry is not migrated |
 | `rpcport` | always | `zcashd` served node and wallet RPC on one port; Zallet has its own. To change Zallet's port, set it in `rpc.bind` in `zallet.toml` |
 
 ### Ignored
@@ -96,10 +101,6 @@ carried across. Each prints a warning naming the option, and the command aborts 
 Everything else that `zcashd` accepts is dropped **without** a warning. Two groups
 deserve attention:
 
-- **`rpcuser` and `rpcpassword` are dropped.** Only `rpcauth` entries are migrated.
-  Zallet uses [cookie authentication](rpc.md#authentication) by default; to add a
-  password credential, use [`zallet add-rpc-user`](add-rpc-user.md), which prints an
-  `[[rpc.auth]]` entry to paste into `zallet.toml`.
 - **Wallet options with no Zallet equivalent**: `anchorconfirmations`, `dblogsize`,
   `developerencryptwallet`, `genproclimit`, `keypool`, `maxtxfee`, `mineraddress`,
   `mintxfee`, `paymentdisclosure`, `privdb`, `regtestwalletsetbestchaineveryblock`,
@@ -135,12 +136,11 @@ wallet and are dropped silently:
 `optimize-getheaders`, `par`, `paramsdir`, `peerbloomfilters`, `permitbaremultisig`,
 `pid`, `port`, `printalert`, `printpriority`, `printtoconsole`, `prometheusport`,
 `proxy`, `proxyrandomize`, `prune`, `regtestshieldcoinbase`, `reindex`,
-`reindex-chainstate`, `rest`, `rpcclienttimeout`, `rpcconnect`, `rpcpassword`,
-`rpcuser`, `rpcwait`, `seednode`, `sendalert`, `server`, `showmetrics`,
-`shrinkdebugfile`, `socks`, `stdin`, `stopafterblockimport`, `sysperms`,
-`testsafemode`, `timeout`, `tor`, `torcontrol`, `torpassword`, `txexpirynotify`,
-`txindex`, `txunpaidactionlimit`, `uacomment`, `version`, `whitebind`, `whitelist`,
-`whitelistforcerelay`, `whitelistrelay`.
+`reindex-chainstate`, `rest`, `rpcclienttimeout`, `rpcconnect`, `rpcwait`, `seednode`,
+`sendalert`, `server`, `showmetrics`, `shrinkdebugfile`, `socks`, `stdin`,
+`stopafterblockimport`, `sysperms`, `testsafemode`, `timeout`, `tor`, `torcontrol`,
+`torpassword`, `txexpirynotify`, `txindex`, `txunpaidactionlimit`, `uacomment`,
+`version`, `whitebind`, `whitelist`, `whitelistforcerelay`, `whitelistrelay`.
 
 </details>
 
@@ -196,12 +196,18 @@ bind = [
 pwhash = "50bb6ea2ab224071ecc3ef195a3a8$9090d8985b8d9969aa2062d134ebb2d568cd585a383ed76931ac34c7d4c8ebf5"
 user = "foobar"
 
+[[rpc.auth]]
+pwhash = "3f95bea64037071e4e646af86e208579$0c6f96ec66757b0f05f32b2826988399a2c8576ceed1030e8b9074c3e7b31c0e"
+user = "alice"
+
 [sync]
 ```
 
 Note what happened: the two `rpcbind` addresses gained port `8234`, the `rpcauth`
-entry became an `[[rpc.auth]]` table, `rpcuser` / `rpcpassword` and every node-only
-option vanished without comment, and the `[indexer]` section is empty.
+entry became an `[[rpc.auth]]` table, `rpcuser` / `rpcpassword` became a second one
+holding a hash of the password (the salt is random, so the `pwhash` differs on every
+run), every node-only option vanished without comment, and the `[indexer]` section is
+empty.
 
 [`zcashd`]: https://github.com/zcash/zcash
 [configuration file]: example-config.md
