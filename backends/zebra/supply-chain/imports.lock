@@ -30,8 +30,8 @@ user-login = "str4d"
 user-name = "Jack Grigg"
 
 [[publisher.bls12_381]]
-version = "0.9.0"
-when = "2026-09-15"
+version = "0.9.2"
+when = "2026-11-11"
 user-id = 6289
 user-login = "str4d"
 user-name = "Jack Grigg"
@@ -57,20 +57,6 @@ user-id = 3788
 user-login = "emilio"
 user-name = "Emilio Cobos Álvarez"
 
-[[publisher.equihash]]
-version = "0.3.0"
-when = "2026-04-24"
-user-id = 169181
-user-login = "nuttycom"
-user-name = "Kris Nuttycombe"
-
-[[publisher.f4jumble]]
-version = "0.1.2"
-when = "2026-10-06"
-user-id = 169181
-user-login = "nuttycom"
-user-name = "Kris Nuttycombe"
-
 [[publisher.ff]]
 version = "0.14.0"
 when = "2026-05-30"
@@ -93,8 +79,8 @@ user-login = "str4d"
 user-name = "Jack Grigg"
 
 [[publisher.groth16]]
-version = "0.2.0"
-when = "2026-09-26"
+version = "0.2.2"
+when = "2026-11-14"
 user-id = 6289
 user-login = "str4d"
 user-name = "Jack Grigg"
@@ -128,15 +114,15 @@ user-login = "str4d"
 user-name = "Jack Grigg"
 
 [[publisher.halo2_proofs]]
-version = "0.4.0"
-when = "2026-09-29"
+version = "0.4.2"
+when = "2026-11-26"
 user-id = 6289
 user-login = "str4d"
 user-name = "Jack Grigg"
 
 [[publisher.incrementalmerkletree]]
-version = "0.9.0"
-when = "2026-09-30"
+version = "0.9.2"
+when = "2026-12-08"
 user-id = 169181
 user-login = "nuttycom"
 user-name = "Kris Nuttycombe"
@@ -155,23 +141,23 @@ user-id = 169181
 user-login = "nuttycom"
 user-name = "Kris Nuttycombe"
 
+[[publisher.orchard]]
+version = "0.17.0-pre.0"
+when = "2026-12-09"
+user-id = 169181
+user-login = "nuttycom"
+user-name = "Kris Nuttycombe"
+
 [[publisher.pairing]]
-version = "0.24.0"
-when = "2026-09-15"
+version = "0.24.2"
+when = "2026-11-11"
 user-id = 6289
 user-login = "str4d"
 user-name = "Jack Grigg"
 
 [[publisher.pasta_curves]]
-version = "0.6.0"
-when = "2026-09-25"
-user-id = 6289
-user-login = "str4d"
-user-name = "Jack Grigg"
-
-[[publisher.pczt]]
-version = "0.10.0"
-when = "2026-10-21"
+version = "0.6.4"
+when = "2026-11-25"
 user-id = 6289
 user-login = "str4d"
 user-name = "Jack Grigg"
@@ -204,6 +190,13 @@ user-id = 169181
 user-login = "nuttycom"
 user-name = "Kris Nuttycombe"
 
+[[publisher.sapling-crypto]]
+version = "0.10.0-pre.0"
+when = "2026-12-09"
+user-id = 169181
+user-login = "nuttycom"
+user-name = "Kris Nuttycombe"
+
 [[publisher.schemerz]]
 version = "0.3.0"
 when = "2026-10-15"
@@ -219,32 +212,28 @@ user-login = "nuttycom"
 user-name = "Kris Nuttycombe"
 
 [[publisher.shardtree]]
-version = "0.8.0"
-when = "2026-09-30"
+version = "0.8.2"
+when = "2026-12-08"
 user-id = 169181
 user-login = "nuttycom"
 user-name = "Kris Nuttycombe"
 
 [[publisher.sinsemilla]]
-version = "0.2.0"
-when = "2026-09-25"
+version = "0.2.1"
+when = "2026-11-26"
 user-id = 6289
 user-login = "str4d"
 user-name = "Jack Grigg"
 
 [[publisher.tower-batch-control]]
-version = "1.1.1"
-when = "2026-07-17"
-user-id = 235397
-user-login = "upbqdn"
-user-name = "Marek"
+version = "2.1.0"
+when = "2026-12-10"
+trusted-publisher = "github:ZcashFoundation/zebra"
 
 [[publisher.tower-fallback]]
-version = "0.2.43"
-when = "2026-07-17"
-user-id = 235397
-user-login = "upbqdn"
-user-name = "Marek"
+version = "0.2.45"
+when = "2026-12-10"
+trusted-publisher = "github:ZcashFoundation/zebra"
 
 [[publisher.unicode-normalization]]
 version = "0.1.25"
@@ -489,29 +478,8 @@ user-id = 6289
 user-login = "str4d"
 user-name = "Jack Grigg"
 
-[[publisher.zcash_client_backend]]
-version = "0.25.0"
-when = "2026-10-21"
-user-id = 6289
-user-login = "str4d"
-user-name = "Jack Grigg"
-
-[[publisher.zcash_client_sqlite]]
-version = "0.23.0"
-when = "2026-10-21"
-user-id = 6289
-user-login = "str4d"
-user-name = "Jack Grigg"
-
 [[publisher.zcash_encoding]]
 version = "0.5.0"
-when = "2026-07-24"
-user-id = 169181
-user-login = "nuttycom"
-user-name = "Kris Nuttycombe"
-
-[[publisher.zcash_history]]
-version = "0.6.0"
 when = "2026-07-24"
 user-id = 169181
 user-login = "nuttycom"
@@ -531,21 +499,7 @@ user-id = 169181
 user-login = "nuttycom"
 user-name = "Kris Nuttycombe"
 
-[[publisher.zcash_pool_migration]]
-version = "0.2.0"
-when = "2026-10-21"
-user-id = 6289
-user-login = "str4d"
-user-name = "Jack Grigg"
-
 [[publisher.zcash_primitives]]
-version = "0.31.0"
-when = "2026-10-21"
-user-id = 6289
-user-login = "str4d"
-user-name = "Jack Grigg"
-
-[[publisher.zcash_proofs]]
 version = "0.31.0"
 when = "2026-10-21"
 user-id = 6289
@@ -566,6 +520,13 @@ user-id = 169181
 user-login = "nuttycom"
 user-name = "Kris Nuttycombe"
 
+[[publisher.zcash_script]]
+version = "0.7.0-pre.0"
+when = "2026-12-09"
+user-id = 228785
+user-login = "oxarbitrage"
+user-name = "Alfredo Garcia"
+
 [[publisher.zcash_spec]]
 version = "0.2.1"
 when = "2025-02-20"
@@ -581,38 +542,38 @@ user-login = "str4d"
 user-name = "Jack Grigg"
 
 [[publisher.zebra-chain]]
-version = "15.0.0"
-when = "2026-10-22"
+version = "19.0.0"
+when = "2026-12-11"
 trusted-publisher = "github:ZcashFoundation/zebra"
 
 [[publisher.zebra-consensus]]
-version = "18.0.0"
-when = "2026-10-22"
+version = "23.0.0"
+when = "2026-12-11"
 trusted-publisher = "github:ZcashFoundation/zebra"
 
 [[publisher.zebra-network]]
-version = "15.0.0"
-when = "2026-10-22"
+version = "20.0.0"
+when = "2026-12-11"
 trusted-publisher = "github:ZcashFoundation/zebra"
 
 [[publisher.zebra-node-services]]
-version = "13.0.0"
-when = "2026-10-22"
+version = "18.0.0"
+when = "2026-12-11"
 trusted-publisher = "github:ZcashFoundation/zebra"
 
 [[publisher.zebra-rpc]]
-version = "19.0.0"
-when = "2026-10-22"
+version = "24.0.0"
+when = "2026-12-11"
 trusted-publisher = "github:ZcashFoundation/zebra"
 
 [[publisher.zebra-script]]
-version = "14.0.0"
-when = "2026-10-22"
+version = "19.0.0"
+when = "2026-12-11"
 trusted-publisher = "github:ZcashFoundation/zebra"
 
 [[publisher.zebra-state]]
-version = "16.0.0"
-when = "2026-10-22"
+version = "21.0.0"
+when = "2026-12-11"
 trusted-publisher = "github:ZcashFoundation/zebra"
 
 [[publisher.zewif]]
@@ -636,26 +597,19 @@ user-id = 169181
 user-login = "nuttycom"
 user-name = "Kris Nuttycombe"
 
-[[publisher.zip321]]
-version = "0.10.0"
-when = "2026-10-21"
-user-id = 6289
-user-login = "str4d"
-user-name = "Jack Grigg"
-
 [[audits.bytecode-alliance.wildcard-audits.bumpalo]]
 who = "Nick Fitzgerald <fitzgen@gmail.com>"
 criteria = "safe-to-deploy"
 user-id = 696 # Nick Fitzgerald (fitzgen)
 start = "2019-03-16"
-end = "2026-08-21"
+end = "2027-12-09"
 
 [[audits.bytecode-alliance.wildcard-audits.wasip2]]
 who = "Alex Crichton <alex@alexcrichton.com>"
 criteria = "safe-to-deploy"
 user-id = 1 # Alex Crichton (alexcrichton)
 start = "2025-08-10"
-end = "2026-08-21"
+end = "2027-12-09"
 notes = """
 This is a Bytecode Alliance authored crate.
 """
@@ -665,7 +619,7 @@ who = "Alex Crichton <alex@alexcrichton.com>"
 criteria = "safe-to-deploy"
 trusted-publisher = "github:bytecodealliance/wit-bindgen"
 start = "2025-08-13"
-end = "2027-01-08"
+end = "2027-12-09"
 notes = "The Bytecode Alliance is the author of this crate"
 
 [[audits.bytecode-alliance.audits.addr2line]]
@@ -2278,12 +2232,12 @@ notes = "All code written or reviewed by Manish"
 aggregated-from = "https://raw.githubusercontent.com/mozilla-firefox/firefox/main/supply-chain/audits.toml"
 
 [[audits.mozilla.wildcard-audits.utf8_iter]]
-who = "Makoto Kato <m_kato@ga2.so-net.ne.jp>"
+who = "Henri Sivonen <hsivonen@hsivonen.fi>"
 criteria = "safe-to-deploy"
 user-id = 4484 # Henri Sivonen (hsivonen)
 start = "2022-04-19"
-end = "2024-06-16"
-notes = "Maintained by Henri Sivonen who works at Mozilla."
+end = "2027-10-30"
+notes = "I wrote this crate."
 aggregated-from = "https://raw.githubusercontent.com/mozilla-firefox/firefox/main/supply-chain/audits.toml"
 
 [[audits.mozilla.audits.adler2]]

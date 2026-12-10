@@ -6,12 +6,12 @@ use jsonrpsee::{
 };
 use schemars::JsonSchema;
 use serde::Serialize;
-use transparent::keys::TransparentKeyScope;
 use zcash_address::unified;
 use zcash_client_backend::data_api::{
     Account as _, AccountPurpose, AccountSource, WalletRead, Zip32Derivation,
 };
 use zcash_keys::address::Address;
+use zcash_keys::keys::transparent::TransparentKeyScope;
 use zcash_protocol::consensus::NetworkConstants;
 
 use crate::components::{

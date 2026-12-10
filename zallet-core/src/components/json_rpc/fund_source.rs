@@ -149,7 +149,7 @@ mod tests {
             .to_unified_full_viewing_key()
             .default_address(UnifiedAddressRequest::ALLOW_ALL)
             .ok()?;
-        ua.transparent().copied()
+        ua.transparent().and_then(|r| r.legacy()).copied()
     }
 
     #[test]

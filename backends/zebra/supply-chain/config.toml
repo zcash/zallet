@@ -25,7 +25,52 @@ url = "https://raw.githubusercontent.com/zcash/rust-ecosystem/main/supply-chain/
 [imports.zebra]
 url = "https://raw.githubusercontent.com/ZcashFoundation/zebra/main/supply-chain/audits.toml"
 
+[policy."equihash:0.3.1@git:acac696a0261ae7810003e3200897fdb37e3cace"]
+audit-as-crates-io = false
+
+[policy."f4jumble:0.1.2@git:acac696a0261ae7810003e3200897fdb37e3cace"]
+audit-as-crates-io = false
+
 [policy.librocksdb-sys]
+audit-as-crates-io = false
+
+[policy."pczt:0.10.0@git:acac696a0261ae7810003e3200897fdb37e3cace"]
+audit-as-crates-io = false
+
+[policy."zcash_address:0.15.0-pre.1@git:acac696a0261ae7810003e3200897fdb37e3cace"]
+audit-as-crates-io = false
+
+[policy."zcash_client_backend:0.25.0@git:acac696a0261ae7810003e3200897fdb37e3cace"]
+audit-as-crates-io = false
+
+[policy."zcash_client_sqlite:0.23.0@git:acac696a0261ae7810003e3200897fdb37e3cace"]
+audit-as-crates-io = false
+
+[policy."zcash_encoding:0.6.0-pre.0@git:acac696a0261ae7810003e3200897fdb37e3cace"]
+audit-as-crates-io = false
+
+[policy."zcash_history:0.6.0@git:acac696a0261ae7810003e3200897fdb37e3cace"]
+audit-as-crates-io = false
+
+[policy."zcash_keys:0.18.0-pre.1@git:acac696a0261ae7810003e3200897fdb37e3cace"]
+audit-as-crates-io = false
+
+[policy."zcash_pool_migration:0.2.0@git:acac696a0261ae7810003e3200897fdb37e3cace"]
+audit-as-crates-io = false
+
+[policy."zcash_primitives:0.32.0-pre.1@git:acac696a0261ae7810003e3200897fdb37e3cace"]
+audit-as-crates-io = false
+
+[policy."zcash_proofs:0.32.0-pre.0@git:acac696a0261ae7810003e3200897fdb37e3cace"]
+audit-as-crates-io = false
+
+[policy."zcash_protocol:0.12.0-pre.1@git:acac696a0261ae7810003e3200897fdb37e3cace"]
+audit-as-crates-io = false
+
+[policy."zcash_transparent:0.13.0-pre.1@git:acac696a0261ae7810003e3200897fdb37e3cace"]
+audit-as-crates-io = false
+
+[policy."zip321:0.10.0@git:acac696a0261ae7810003e3200897fdb37e3cace"]
 audit-as-crates-io = false
 
 [[exemptions.abscissa_core]]
@@ -86,6 +131,10 @@ criteria = "safe-to-deploy"
 
 [[exemptions.arc-swap]]
 version = "1.9.2"
+criteria = "safe-to-deploy"
+
+[[exemptions.archery]]
+version = "1.2.3"
 criteria = "safe-to-deploy"
 
 [[exemptions.arrayvec]]
@@ -156,6 +205,10 @@ criteria = "safe-to-deploy"
 version = "1.1.1"
 criteria = "safe-to-deploy"
 
+[[exemptions.blake2]]
+version = "0.10.6"
+criteria = "safe-to-deploy"
+
 [[exemptions.blake2b_simd]]
 version = "1.0.4"
 criteria = "safe-to-deploy"
@@ -182,6 +235,10 @@ criteria = "safe-to-run"
 
 [[exemptions.byte-slice-cast]]
 version = "1.2.3"
+criteria = "safe-to-deploy"
+
+[[exemptions.bytemuck]]
+version = "1.25.2"
 criteria = "safe-to-deploy"
 
 [[exemptions.bytes]]
@@ -716,6 +773,14 @@ criteria = "safe-to-deploy"
 version = "1.2.2"
 criteria = "safe-to-deploy"
 
+[[exemptions.imbl]]
+version = "7.0.2"
+criteria = "safe-to-deploy"
+
+[[exemptions.imbl-sized-chunks]]
+version = "0.2.0"
+criteria = "safe-to-deploy"
+
 [[exemptions.impl-codec]]
 version = "0.6.0"
 criteria = "safe-to-deploy"
@@ -1164,6 +1229,10 @@ criteria = "safe-to-deploy"
 version = "0.9.5"
 criteria = "safe-to-deploy"
 
+[[exemptions.rand_xoshiro]]
+version = "0.7.0"
+criteria = "safe-to-deploy"
+
 [[exemptions.rapidhash]]
 version = "4.5.0"
 criteria = "safe-to-deploy"
@@ -1218,6 +1287,10 @@ criteria = "safe-to-deploy"
 
 [[exemptions.rlimit]]
 version = "0.10.2"
+criteria = "safe-to-deploy"
+
+[[exemptions.rlimit]]
+version = "0.11.0"
 criteria = "safe-to-deploy"
 
 [[exemptions.rocksdb]]
@@ -1290,6 +1363,10 @@ criteria = "safe-to-deploy"
 
 [[exemptions.ryu]]
 version = "1.0.23"
+criteria = "safe-to-deploy"
+
+[[exemptions.safe_arch]]
+version = "0.7.4"
 criteria = "safe-to-deploy"
 
 [[exemptions.salsa20]]
@@ -1668,6 +1745,10 @@ criteria = "safe-to-deploy"
 version = "8.0.4"
 criteria = "safe-to-deploy"
 
+[[exemptions.wide]]
+version = "0.7.33"
+criteria = "safe-to-deploy"
+
 [[exemptions.winapi-util]]
 version = "0.1.9"
 criteria = "safe-to-deploy"
@@ -1766,4 +1847,8 @@ criteria = "safe-to-deploy"
 
 [[exemptions.zerovec-derive]]
 version = "0.11.3"
+criteria = "safe-to-deploy"
+
+[[exemptions.zpq-blake2-160]]
+version = "0.4.0-rc.2"
 criteria = "safe-to-deploy"

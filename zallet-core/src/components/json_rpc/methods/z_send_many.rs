@@ -409,7 +409,7 @@ mod tests {
             account in arb_account(),
         ) {
             let Some(ua) = ua_from(&seed, account) else { return Ok(()) };
-            let Some(&taddr) = ua.transparent() else { return Ok(()) };
+            let Some(&taddr) = ua.transparent().and_then(|r| r.legacy()) else { return Ok(()) };
 
             let policy = spend_policy_for(&Address::Transparent(taddr));
 
@@ -513,7 +513,7 @@ mod tests {
             // The transparent receiver's presence must make no difference to the
             // permitted pools, so the property quantifies over it.
             let transparent = include_transparent
-                .then(|| ua.transparent().copied())
+                .then(|| ua.transparent().and_then(|r| r.legacy()).copied())
                 .flatten();
 
             let orchard_pools = BTreeSet::from([ShieldedPool::Orchard, ShieldedPool::Ironwood]);
@@ -566,7 +566,7 @@ mod tests {
             account in arb_account(),
         ) {
             let Some(ua) = ua_from(&seed, account) else { return Ok(()) };
-            let Some(&taddr) = ua.transparent() else { return Ok(()) };
+            let Some(&taddr) = ua.transparent().and_then(|r| r.legacy()) else { return Ok(()) };
 
             let transparent_source = spend_policy_for(&Address::Transparent(taddr));
             prop_assert_eq!(

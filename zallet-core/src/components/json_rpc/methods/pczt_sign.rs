@@ -10,8 +10,8 @@ use rand::{rand_core::UnwrapErr, rngs::SysRng};
 use schemars::JsonSchema;
 use secrecy::ExposeSecret;
 use serde::Serialize;
-use transparent::keys::{NonHardenedChildIndex, TransparentKeyScope};
 use zcash_keys::keys::UnifiedSpendingKey;
+use zcash_keys::keys::transparent::{NonHardenedChildIndex, TransparentKeyScope};
 
 use super::pczt_common::{
     PROP_ADDRESS_INDEX, PROP_PRIVACY_POLICY, PROP_SCOPE, decode_key_scope, decode_pczt_base64,
@@ -262,10 +262,14 @@ pub(crate) async fn call(
     // Ironwood notes are Orchard-shaped, so both pools sign under the same
     // spend authorizing key. Both keys are absent exactly when the wallet does
     // not hold the seed the PCZT names.
-    let sapling_ask = usk.as_ref().map(|usk| usk.sapling().expsk().ask());
+    let sapling_ask = usk
+        .as_ref()
+        .and_then(|usk| usk.sapling())
+        .map(|sk| sk.expsk().ask());
     let orchard_ask = usk
         .as_ref()
-        .map(|usk| orchard::keys::SpendAuthorizingKey::from(usk.orchard()));
+        .and_then(|usk| usk.orchard())
+        .map(orchard::keys::SpendAuthorizingKey::from);
 
     // Sign transparent inputs. An input we lack derivation info for, or whose
     // key derivation or signature fails, is recorded as unsigned: it may belong
@@ -275,11 +279,15 @@ pub(crate) async fn call(
         let mut signed = 0;
         let mut unsigned = Vec::new();
         for (i, derivation_info) in transparent_derivation_info.iter().enumerate() {
-            let Some((usk, (scope, addr_idx))) = usk.as_ref().zip(derivation_info.as_ref()) else {
+            let Some((tsk, (scope, addr_idx))) = usk
+                .as_ref()
+                .and_then(|usk| usk.transparent())
+                .zip(derivation_info.as_ref())
+            else {
                 unsigned.push(i);
                 continue;
             };
-            match usk.transparent().derive_secret_key(*scope, *addr_idx) {
+            match tsk.derive_secret_key(*scope, *addr_idx) {
                 Ok(sk) => match signer.sign_transparent(i, &sk) {
                     Ok(()) => signed += 1,
                     Err(e) => {

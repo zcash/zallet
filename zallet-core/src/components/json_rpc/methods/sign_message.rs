@@ -5,13 +5,14 @@ use schemars::JsonSchema;
 use secp256k1::{Message, ecdsa::RecoverableSignature};
 use secrecy::ExposeSecret;
 use serde::Serialize;
-use transparent::{address::TransparentAddress, keys::TransparentKeyScope};
+use transparent::address::TransparentAddress;
 use zcash_client_backend::{
     data_api::{Account as _, WalletRead},
     keys::UnifiedSpendingKey,
     wallet::TransparentAddressSource,
 };
 use zcash_keys::encoding::AddressCodec;
+use zcash_keys::keys::transparent::TransparentKeyScope;
 
 use super::verify_message;
 use crate::{
@@ -126,6 +127,7 @@ async fn get_transparent_secret_key(
             .map_err(|e| LegacyCode::Wallet.with_message(e.to_string()))?;
 
             usk.transparent()
+                .ok_or_else(|| LegacyCode::Wallet.with_static("Private key not available"))?
                 .derive_secret_key(*scope, *address_index)
                 .map_err(|e| LegacyCode::Wallet.with_message(e.to_string()))
         }
@@ -144,6 +146,10 @@ async fn get_transparent_secret_key(
         #[cfg(feature = "transparent-key-import")]
         TransparentAddressSource::StandaloneScript(_)
         | TransparentAddressSource::StandaloneAddress => {
+            Err(LegacyCode::Wallet.with_static("Private key not available"))
+        }
+        // A ZIP 48 P2SH multisig address has no single signing key.
+        TransparentAddressSource::Zip48 { .. } => {
             Err(LegacyCode::Wallet.with_static("Private key not available"))
         }
     }

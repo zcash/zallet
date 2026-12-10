@@ -1,7 +1,7 @@
 use std::fmt;
 
 use shardtree::error::ShardTreeError;
-use zcash_client_backend::scanning::ScanError;
+use zcash_client_backend::{data_api::PutBlocksError, scanning::ScanError};
 use zcash_client_sqlite::error::SqliteClientError;
 use zcash_protocol::consensus::BlockHeight;
 
@@ -76,5 +76,26 @@ impl From<ShardTreeError<zcash_client_sqlite::wallet::commitment_tree::Error>> f
 impl From<SqliteClientError> for SyncError {
     fn from(e: SqliteClientError) -> Self {
         Self::Other(Box::new(e))
+    }
+}
+
+/// `put_blocks` reports a batch that conflicts with stored chain state as a continuity
+/// error, where it used to report a [`SqliteClientError`]. A block hash mismatch is mapped
+/// back to [`SqliteClientError::BlockConflict`], so that it reaches the same fork-point
+/// search as before; a note commitment tree conflict is kept as a scan error, which
+/// `is_tree_divergence` routes to tree recovery.
+impl From<PutBlocksError<SqliteClientError>> for SyncError {
+    fn from(e: PutBlocksError<SqliteClientError>) -> Self {
+        match e {
+            PutBlocksError::Continuity(ScanError::BlockHashMismatch { at_height, .. }) => {
+                SqliteClientError::BlockConflict(at_height).into()
+            }
+            PutBlocksError::Continuity(e) => Self::Scan(e),
+            PutBlocksError::Wallet(e) => e.into(),
+            // `PutBlocksError` is non-exhaustive.
+            e => Self::Other(Box::new(SqliteClientError::Io(std::io::Error::other(
+                e.to_string(),
+            )))),
+        }
     }
 }

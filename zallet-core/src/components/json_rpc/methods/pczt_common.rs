@@ -9,7 +9,7 @@ use orchard::circuit::{OrchardCircuitVersion, ProvingKey, VerifyingKey};
 use pczt::Pczt;
 use sapling::circuit::{OutputVerifyingKey, SpendVerifyingKey};
 use tokio::sync::Semaphore;
-use transparent::keys::TransparentKeyScope;
+use zcash_keys::keys::transparent::TransparentKeyScope;
 use zcash_proofs::prover::LocalTxProver;
 use zcash_protocol::consensus::{BranchId, OrchardProtocolRevision};
 use zip32::{AccountId, fingerprint::SeedFingerprint};

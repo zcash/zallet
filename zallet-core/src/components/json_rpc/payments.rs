@@ -5,7 +5,7 @@ use jsonrpsee::core::JsonValue;
 use jsonrpsee::{core::RpcResult, types::ErrorObjectOwned};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use transparent::{address::TransparentAddress, keys::AccountPubKey};
+use transparent::address::TransparentAddress;
 use zcash_address::{ZcashAddress, unified};
 use zcash_client_backend::{
     data_api::{
@@ -25,6 +25,7 @@ use zcash_client_backend::{
     zip321::{Payment, TransactionRequest},
 };
 use zcash_client_sqlite::{AccountUuid, ReceivedNoteId, wallet::Account};
+use zcash_keys::keys::transparent::AccountPubKey;
 use zcash_keys::{address::Address, keys::UnifiedFullViewingKey};
 use zcash_primitives::transaction::Transaction;
 use zcash_protocol::{
@@ -1245,7 +1246,6 @@ pub(super) enum TransparentOutputError<E> {
     UnknownAddress(TransparentAddress),
     /// The wallet's record for the output's address does not claim derivation from the
     /// account key.
-    #[cfg(feature = "transparent-key-import")]
     NotDerived(TransparentAddress),
     /// Re-derivation at the recorded derivation path does not reproduce the output's
     /// address.
@@ -1304,6 +1304,11 @@ pub(super) fn check_transparent_outputs<E>(
                     return Err(TransparentOutputError::DerivationMismatch(addr));
                 }
             }
+            // A ZIP 48 P2SH multisig address is not derived from the account's single
+            // transparent key, so it cannot be tied to that key either.
+            Some(TransparentAddressSource::Zip48 { .. }) => {
+                return Err(TransparentOutputError::NotDerived(addr));
+            }
             // Sources without derivation information (standalone imported keys) cannot be
             // tied to the account key. Change and ephemeral outputs are always derived, so
             // fail closed.
@@ -1357,12 +1362,15 @@ fn proposed_transparent_payments<FeeRuleT, NoteRef>(
                     ) {
                         Ok(Address::Transparent(addr)) => addr,
                         Ok(Address::Tex(data)) => TransparentAddress::PublicKeyHash(data),
-                        Ok(Address::Unified(ua)) => *ua.transparent().ok_or_else(|| {
-                            LegacyCode::Wallet.with_static(
-                                "Internal error: transparent-pool payment to a unified address \
-                                 without a transparent receiver.",
-                            )
-                        })?,
+                        Ok(Address::Unified(ua)) => *ua
+                            .transparent()
+                            .and_then(|receiver| receiver.legacy())
+                            .ok_or_else(|| {
+                                LegacyCode::Wallet.with_static(
+                                    "Internal error: transparent-pool payment to a unified \
+                                     address without a P2PKH or P2SH receiver.",
+                                )
+                            })?,
                         Ok(Address::Sapling(_)) | Err(_) => {
                             return Err(LegacyCode::Wallet.with_static(
                                 "Internal error: transparent-pool payment to a non-transparent \
@@ -1422,7 +1430,7 @@ pub(super) fn verify_transactions<FeeRuleT, NoteRef>(
             .transparent_bundle()
             .map(|bundle| {
                 bundle
-                    .vout
+                    .vout()
                     .iter()
                     .map(|txout| (txout.recipient_address(), txout.value()))
                     .collect::<Vec<_>>()
@@ -1454,7 +1462,6 @@ pub(super) fn verify_transactions<FeeRuleT, NoteRef>(
                     output = Address::Transparent(addr).encode(&params),
                 ))
             }
-            #[cfg(feature = "transparent-key-import")]
             TransparentOutputError::NotDerived(addr) => LegacyCode::Wallet.with_message(fl!(
                 "err-transparent-output-not-wallet-derived",
                 output = Address::Transparent(addr).encode(&params),
@@ -1577,12 +1584,12 @@ mod transparent_output_tests {
     use std::convert::Infallible;
 
     use proptest::prelude::*;
-    use transparent::{
-        address::TransparentAddress,
-        keys::{AccountPubKey, NonHardenedChildIndex, TransparentKeyScope},
-    };
+    use transparent::address::TransparentAddress;
     use zcash_client_backend::wallet::TransparentAddressSource;
     use zcash_keys::keys::UnifiedSpendingKey;
+    use zcash_keys::keys::transparent::{
+        AccountPubKey, NonHardenedChildIndex, TransparentKeyScope,
+    };
     use zcash_protocol::{
         consensus,
         value::{MAX_MONEY, Zatoshis},

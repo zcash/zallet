@@ -53,10 +53,14 @@ pub(crate) fn call(wallet: &DbConnection, unified_address: &str) -> Response {
         }
     };
 
-    let transparent = address.transparent().map(|taddr| match taddr {
-        TransparentAddress::PublicKeyHash(_) => (Some(taddr.encode(wallet.params())), None),
-        TransparentAddress::ScriptHash(_) => (None, Some(taddr.encode(wallet.params()))),
-    });
+    // A post-quantum P2SH receiver has no P2PKH or P2SH encoding to report.
+    let transparent = address
+        .transparent()
+        .and_then(|receiver| receiver.legacy())
+        .map(|taddr| match taddr {
+            TransparentAddress::PublicKeyHash(_) => (Some(taddr.encode(wallet.params())), None),
+            TransparentAddress::ScriptHash(_) => (None, Some(taddr.encode(wallet.params()))),
+        });
 
     let (p2pkh, p2sh) = transparent.unwrap_or((None, None));
 

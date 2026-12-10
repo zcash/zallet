@@ -8,7 +8,6 @@ use jsonrpsee::{
 use schemars::JsonSchema;
 use serde::Serialize;
 
-use transparent::keys::TransparentKeyScope;
 use zcash_client_backend::{
     address::UnifiedAddress,
     data_api::{
@@ -21,8 +20,9 @@ use zcash_client_backend::{
 };
 use zcash_client_sqlite::error::SqliteClientError;
 use zcash_keys::address::Address;
+use zcash_keys::keys::transparent::TransparentKeyScope;
 use zcash_protocol::{
-    ShieldedPool,
+    ShieldedPool, TxId,
     consensus::{BlockHeight, COINBASE_MATURITY_BLOCKS},
     memo::Memo,
     value::Zatoshis,
@@ -293,7 +293,7 @@ pub(crate) fn call(
                 .is_some_and(|m| m.scope() == Some(TransparentKeyScope::INTERNAL));
 
             unspent_outputs.push(transparent_unspent_output(
-                utxo.outpoint().txid().to_string(),
+                TxId::from_bytes(*utxo.outpoint().hash()).to_string(),
                 utxo.outpoint().n(),
                 confirmations,
                 is_watch_only,
