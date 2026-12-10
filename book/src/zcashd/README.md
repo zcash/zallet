@@ -37,10 +37,10 @@ you need.
 
    Wallet-relevant options are translated to their `zallet.toml` equivalents; options
    that only affect the node are ignored, and wallet options that cannot be migrated
-   produce warnings. Note that `rpcuser` / `rpcpassword` are **not** migrated: Zallet's
-   JSON-RPC interface uses [cookie authentication](../cli/rpc.md#authentication) by
-   default, and you can add password credentials with
-   [`zallet add-rpc-user`](../cli/add-rpc-user.md).
+   produce warnings. `rpcuser` / `rpcpassword` are migrated to an `[[rpc.auth]]` entry
+   that stores a hash of the password. Without a password credential, Zallet's
+   JSON-RPC interface uses [cookie authentication](../cli/rpc.md#authentication), and
+   you can add password credentials with [`zallet add-rpc-user`](../cli/add-rpc-user.md).
 
    > [Reference](../cli/migrate-zcash-conf.md)
 
