@@ -94,6 +94,11 @@ be considered breaking changes.
 - `signmessage` reports "Private key not available" for a transparent pubkey
   or address imported without its private key, instead of
   "Error: Query returned no rows". P2SH addresses remain unsupported.
+- `z_listtransactions` no longer reads the wallet's whole output history once
+  for every row it returns (#984), which made a call slow in proportion to both
+  the number of rows returned and the size of the history. The outputs of a
+  page are now looked up together, at most 500 transactions per query, so long
+  histories list much faster. The returned rows and outputs are unchanged.
 
 ## [0.1.0-beta.4] - 2026-11-01
 
