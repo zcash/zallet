@@ -103,7 +103,7 @@ impl PasswordHash {
         Self { salt, hash }
     }
 
-    fn check(&self, password: &str) -> bool {
+    pub(crate) fn check(&self, password: &str) -> bool {
         hash_password(password, &self.salt) == self.hash
     }
 }
@@ -260,9 +260,10 @@ mod tests {
     use std::collections::HashMap;
 
     use hyper::header::HeaderValue;
+    use tower::Layer;
 
     use super::{Authorization, AuthorizationLayer, PasswordHash};
-    use crate::components::json_rpc::server::cookie;
+    use crate::{components::json_rpc::server::cookie, config::RpcAuthSection};
 
     /// Constructs an `Authorization` with the given users and a dummy service.
     fn auth_with_users(users: HashMap<String, PasswordHash>) -> Authorization<()> {
@@ -408,6 +409,19 @@ mod tests {
             },
         ];
         assert!(AuthorizationLayer::new(auth, None).is_err());
+    }
+
+    /// `zcashd` accepts `rpcpassword` without `rpcuser`, so `migrate-zcash-conf` emits
+    /// an entry with an empty username; it must authorize `:password`.
+    #[test]
+    fn pwhash_entry_with_empty_user_is_authorized() {
+        let auth = vec![RpcAuthSection {
+            user: String::new(),
+            password: None,
+            pwhash: Some(PasswordHash::from_bare("mypassword").to_string()),
+        }];
+        let authorization = AuthorizationLayer::new(auth, None).unwrap().layer(());
+        assert!(authorization.is_authorized(&basic_auth_header("", "mypassword")));
     }
 
     #[cfg(feature = "rpc-cli")]

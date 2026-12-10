@@ -45,6 +45,16 @@ be considered breaking changes.
   JSON-quoted strings, and validates known methods' positional argument counts
   locally. Methods unknown to this Zallet binary retain JSON-only parameter
   parsing without a local count check.
+- `zallet migrate-zcash-conf` now migrates the `rpcuser` / `rpcpassword`
+  credential of a `zcash.conf` to an `[[rpc.auth]]` entry holding a salted hash
+  of the password (#306). Both options were previously dropped without a
+  warning, so the migrated wallet did not accept that credential. The command
+  now warns, and migrates no credential, when `rpcuser` contains `:`, is the
+  reserved `__cookie__`, or repeats the username of an `rpcauth` entry. An
+  `rpcpassword` with a missing or empty `rpcuser` is migrated with an empty
+  username, with a warning. The command also warns about, and no longer
+  migrates, an `rpcauth` entry for `__cookie__`, which produced a
+  configuration that Zallet refused to start with.
 
 ### Fixed
 

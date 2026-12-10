@@ -1,0 +1,42 @@
+bin.name = "zallet-zebra"
+args = "migrate-zcash-conf --zcashd-datadir ./ -o - --allow-warnings --this-is-beta-code-and-you-will-need-to-redo-the-migration-later"
+stdin = ""
+stdout = """
+Some zcashd options are not supported by zallet:
+
+The zcashd option 'rpcuser' is set to '__cookie__', which zallet
+reserves for the cookie credential it generates at startup, so the
+'rpcuser' and 'rpcpassword' credential is not being migrated. To add it
+to zallet under another username, use 'zallet add-rpc-user'.
+
+# Zallet configuration file
+# Migrated from ./zcash.conf
+
+[builder.limits]
+
+[consensus]
+network = "main"
+
+[database]
+
+[external]
+
+[features]
+as_of_version = "0.1.0-beta.4"
+
+[features.deprecated]
+
+[features.experimental]
+
+[indexer]
+
+[keystore]
+
+[note_management]
+
+[rpc]
+
+[sync]
+
+"""
+stderr = "..."
