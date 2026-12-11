@@ -78,7 +78,12 @@ before reading any indirect parameters. Known string positions accept either a b
 such as `string` or the backwards-compatible JSON-quoted shell argument `'"string"'`.
 A nullable string treats bare `null` as JSON null and `'"null"'` as the string `null`.
 
-Known non-string positions still require valid JSON. Arrays and objects therefore need
+A position that takes any JSON value, such as the `account` of `z_getaddressforaccount`
+(an account UUID or a legacy numeric index), is parsed as JSON first; a bare argument that
+is not JSON, such as an unquoted UUID, is passed as a string. An argument that starts like a
+JSON string, array or object but does not parse is still rejected.
+
+Other known non-string positions still require valid JSON. Arrays and objects therefore need
 shell protection so their JSON syntax reaches Zallet unchanged. An `@PATH` parameter is
 read only after count validation and always produces a JSON string, regardless of the
 position's normal conversion.
