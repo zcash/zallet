@@ -48,6 +48,9 @@ be considered breaking changes.
 
 ### Fixed
 
+- #970 JSON-RPC methods accept JSON escape sequences in string parameters, including
+  Unicode escapes in account names.
+
 - `z_listtransactions` no longer fails with `Data DB is corrupted: Invalid memo
   data` for an account whose history contains an output with a memo that is
   not valid UTF-8 text (#794). Any sender can attach such a memo, and it made
