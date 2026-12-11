@@ -21,6 +21,14 @@ should be considered breaking changes.
 
 ## [Unreleased]
 
+### Fixed
+
+- A backend that enables `transparent-key-import` without `zcashd-import` now
+  gets `z_sendmany` and `z_shieldcoinbase` spends signed with the standalone
+  transparent keys in the keystore, matching `signmessage` (#1001). Such a
+  build previously could not spend from an imported transparent address.
+  Backends that enable `zcashd-import` are unaffected.
+
 ## [0.1.0-beta.4] - 2026-11-01
 
 ### Changed
