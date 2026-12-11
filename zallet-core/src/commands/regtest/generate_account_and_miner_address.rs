@@ -1,7 +1,7 @@
 use abscissa_core::Runnable;
-use transparent::keys::IncomingViewingKey;
 use zcash_client_backend::data_api::{AccountBirthday, WalletRead, WalletWrite, chain::ChainState};
 use zcash_keys::encoding::AddressCodec;
+use zcash_keys::keys::transparent::IncomingViewingKey;
 use zcash_primitives::block::BlockHash;
 use zcash_protocol::consensus::BlockHeight;
 
@@ -85,6 +85,10 @@ impl AsyncRunnable for GenerateAccountAndMinerAddressCmd {
 
                 let (addr, _) = usk
                     .transparent()
+                    .ok_or_else(|| {
+                        ErrorKind::Generic
+                            .context("Failed to generate miner address: no transparent key")
+                    })?
                     .to_account_pubkey()
                     .derive_internal_ivk()
                     .map_err(|e| {

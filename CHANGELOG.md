@@ -28,6 +28,16 @@ be considered breaking changes.
 
 ### Added
 
+- Support for the NU8 testnet. Zallet follows NU8 on Testnet from height
+  4,726,000 (NU8 has no Mainnet activation height yet), and `regtest_nuparams`
+  accepts the NU8 consensus branch ID, so a regtest chain can schedule NU8.
+- `getrawtransaction` and `decoderawtransaction` report the coinbase bundle of
+  a v7 coinbase transaction as a `coinbase` object, with the fields
+  `blockHeight`, `blockSubsidy`, `blockSubsidyZat`, `lockboxDeposits`,
+  `coinbaseData` and, if the miner answered a poll, `minerPoll`. A v7 coinbase
+  transaction has no transparent input, so its `vin` is empty and has no
+  `coinbase` entry: detect it by the `coinbase` object instead.
+
 - A `database.max_connections` configuration option overrides the wallet
   database connection pool size. When unset (the default), Zallet sizes the
   pool automatically from the CPU count, floored so that foreground JSON-RPC
@@ -37,6 +47,13 @@ be considered breaking changes.
 
 ### Changed
 
+- Opening the wallet database now applies the schema migrations of the NU8
+  pre-release wallet crates. Zallet 0.1.0-beta.4 and earlier cannot open it
+  afterwards, so back it up before upgrading if you may need to roll back.
+- `z_listunifiedreceivers` reports a unified address's transparent receiver only
+  when it is a P2PKH or P2SH receiver; a post-quantum P2SH receiver is omitted.
+- `getrawtransaction` and `decoderawtransaction` return an error, rather than
+  panicking, when a transaction's authorizing data commitment cannot be computed.
 - The wallet database file is now created with a protected owner-only ACL on
   Windows, matching the owner-only mode `0600` it already used on Unix
   (previously it inherited the data directory's access control there). An

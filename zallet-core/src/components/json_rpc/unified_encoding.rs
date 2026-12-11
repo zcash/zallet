@@ -112,7 +112,7 @@ mod tests {
         let ua = UnifiedAddress::from_receivers(
             ua.orchard().copied(),
             ua.sapling().copied(),
-            ua.transparent().copied(),
+            ua.transparent().and_then(|r| r.legacy()).copied(),
             Some(BlockHeight::from_u32(EXPIRY_HEIGHT)),
             None,
         )

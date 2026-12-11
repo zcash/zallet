@@ -250,6 +250,12 @@ fn map_address_generation_error(
                 "An error occurred in BIP 32 address derivation: {e}"
             ))
         }
+        AddressGenerationError::PqP2shIndexOutOfRange(diversifier_index) => {
+            LegacyCode::Wallet.with_message(format!(
+                "Error: diversifier index {} has no post-quantum P2SH receiver in account {account}'s viewing key.",
+                u128::from(diversifier_index),
+            ))
+        }
     }
 }
 

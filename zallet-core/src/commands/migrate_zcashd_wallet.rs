@@ -648,25 +648,31 @@ fn finish_import(
 ///
 /// The `LocalNetwork` carries every activation the wallet database's own
 /// parameters define, through NU7.
+///
+/// zewif-zcashd takes the `LocalNetwork` of the `zcash_protocol` version it is
+/// built on, which predates NU8. zcashd never supported NU8, so a schedule read
+/// from a zcashd wallet has no NU8 activation to carry.
 fn derive_regtest_activations(params: &impl Parameters) -> zewif_zcashd::RegtestActivations {
     let height = |nu: NetworkUpgrade| {
         params
             .activation_height(nu)
-            .map(|h| BlockHeight::from_u32(u32::from(h)))
+            .map(|h| zewif_zcashd_zcash_protocol::consensus::BlockHeight::from_u32(u32::from(h)))
     };
-    zewif_zcashd::RegtestActivations::Local(zcash_protocol::local_consensus::LocalNetwork {
-        overwinter: height(NetworkUpgrade::Overwinter),
-        sapling: height(NetworkUpgrade::Sapling),
-        blossom: height(NetworkUpgrade::Blossom),
-        heartwood: height(NetworkUpgrade::Heartwood),
-        canopy: height(NetworkUpgrade::Canopy),
-        nu5: height(NetworkUpgrade::Nu5),
-        nu6: height(NetworkUpgrade::Nu6),
-        nu6_1: height(NetworkUpgrade::Nu6_1),
-        nu6_2: height(NetworkUpgrade::Nu6_2),
-        nu6_3: height(NetworkUpgrade::Nu6_3),
-        nu7: height(NetworkUpgrade::Nu7),
-    })
+    zewif_zcashd::RegtestActivations::Local(
+        zewif_zcashd_zcash_protocol::local_consensus::LocalNetwork {
+            overwinter: height(NetworkUpgrade::Overwinter),
+            sapling: height(NetworkUpgrade::Sapling),
+            blossom: height(NetworkUpgrade::Blossom),
+            heartwood: height(NetworkUpgrade::Heartwood),
+            canopy: height(NetworkUpgrade::Canopy),
+            nu5: height(NetworkUpgrade::Nu5),
+            nu6: height(NetworkUpgrade::Nu6),
+            nu6_1: height(NetworkUpgrade::Nu6_1),
+            nu6_2: height(NetworkUpgrade::Nu6_2),
+            nu6_3: height(NetworkUpgrade::Nu6_3),
+            nu7: height(NetworkUpgrade::Nu7),
+        },
+    )
 }
 
 /// Collects the derived transparent receivers of every imported account.
@@ -1948,11 +1954,9 @@ mod tests {
     /// receiver map.
     #[test]
     fn unexposed_script_addresses_selects_only_unexposed_p2sh() {
-        use transparent::{
-            address::TransparentAddress,
-            keys::{NonHardenedChildIndex, TransparentKeyScope},
-        };
+        use transparent::address::TransparentAddress;
         use zcash_client_backend::wallet::{Exposure, GapMetadata, TransparentAddressMetadata};
+        use zcash_keys::keys::transparent::{NonHardenedChildIndex, TransparentKeyScope};
         use zcash_script::script::{Code, Redeem};
 
         // A P2PKH-shaped redeem script, with its hash varied per address so that no
@@ -2218,16 +2222,18 @@ mod tests {
             nu6_2: None,
             nu6_3: None,
             nu7: None,
+            nu8: None,
         };
 
-        let expected = zcash_protocol::local_consensus::LocalNetwork {
-            overwinter: Some(BlockHeight::from_u32(1)),
-            sapling: Some(BlockHeight::from_u32(2)),
-            blossom: Some(BlockHeight::from_u32(3)),
-            heartwood: Some(BlockHeight::from_u32(4)),
-            canopy: Some(BlockHeight::from_u32(5)),
-            nu5: Some(BlockHeight::from_u32(6)),
-            nu6: Some(BlockHeight::from_u32(7)),
+        use zewif_zcashd_zcash_protocol::consensus::BlockHeight as ZewifHeight;
+        let expected = zewif_zcashd_zcash_protocol::local_consensus::LocalNetwork {
+            overwinter: Some(ZewifHeight::from_u32(1)),
+            sapling: Some(ZewifHeight::from_u32(2)),
+            blossom: Some(ZewifHeight::from_u32(3)),
+            heartwood: Some(ZewifHeight::from_u32(4)),
+            canopy: Some(ZewifHeight::from_u32(5)),
+            nu5: Some(ZewifHeight::from_u32(6)),
+            nu6: Some(ZewifHeight::from_u32(7)),
             nu6_1: None,
             nu6_2: None,
             nu6_3: None,

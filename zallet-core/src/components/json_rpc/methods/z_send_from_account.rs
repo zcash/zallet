@@ -157,7 +157,7 @@ pub(crate) async fn call<C: Chain>(
     // The user-facing txid string is byte-reversed hex, per Bitcoin convention.
     let txid = ReverseHex::decode(&extracted.txid)
         .map(TxId::from_bytes)
-        .ok_or_else(|| LegacyCode::Misc.with_static("Failed to decode txid"))?;
+        .map_err(|_| LegacyCode::Misc.with_static("Failed to decode txid"))?;
 
     // Verify the built transaction on a connection scoped to this block, released
     // before the broadcast: a slow or unresponsive node must not pin a pooled

@@ -184,7 +184,7 @@ fn standalone_address_pubkeys(
         // No key material exists for an address-only import, so there is no standalone key
         // to collect; spends from it are rejected upstream.
         TransparentAddressSource::StandaloneAddress => None,
-        TransparentAddressSource::Derived { .. } => None,
+        TransparentAddressSource::Derived { .. } | TransparentAddressSource::Zip48 { .. } => None,
     }
 }
 
@@ -256,7 +256,7 @@ pub(super) async fn fetch_account_birthday<V: ChainView>(
 pub(crate) fn parse_txid(txid_str: &str) -> RpcResult<TxId> {
     ReverseHex::decode(txid_str)
         .map(TxId::from_bytes)
-        .ok_or_else(|| LegacyCode::InvalidParameter.with_static("invalid txid"))
+        .map_err(|_| LegacyCode::InvalidParameter.with_static("invalid txid"))
 }
 
 /// Parses the `seedfp` parameter present in many wallet RPCs.
@@ -919,8 +919,8 @@ mod tests {
     #[cfg(all(zallet_build = "wallet", feature = "zcashd-import"))]
     #[test]
     fn standalone_address_pubkeys_covers_every_key_source() {
-        use transparent::keys::{NonHardenedChildIndex, TransparentKeyScope};
         use zcash_client_backend::wallet::TransparentAddressSource;
+        use zcash_keys::keys::transparent::{NonHardenedChildIndex, TransparentKeyScope};
         use zcash_script::{Opcode, pattern::check_multisig, pv, script::Component};
 
         use super::standalone_address_pubkeys;
@@ -1070,8 +1070,10 @@ mod tests {
         let serialized = pubkeys.map(|pk| pk.serialize());
         let redeem =
             Component(check_multisig(2, &serialized.each_ref().map(|pk| &pk[..]), false).unwrap());
-        let p2sh = TransparentAddress::from_script_pubkey(&Component(pay_to_script_hash(&redeem)))
-            .unwrap();
+        let p2sh = TransparentAddress::from_script_pubkey(&Component(
+            pay_to_script_hash(&redeem).expect("a standard redeem script"),
+        ))
+        .unwrap();
         let p2pkh = TransparentAddress::from_pubkey(&pubkeys[0]);
         let recipient = TransparentAddress::from_pubkey(
             &secp256k1::SecretKey::from_secret_bytes([4; 32])
@@ -1125,6 +1127,7 @@ mod tests {
                         } => Some((
                             address,
                             usk.transparent()
+                                .expect("a seed-derived key holds a transparent key")
                                 .derive_secret_key(*scope, *address_index)
                                 .expect("derivation succeeds for a wallet-derived address")
                                 .public_key(),
