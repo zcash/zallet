@@ -115,6 +115,14 @@ be considered breaking changes.
 - `signmessage` reports "Private key not available" for a transparent pubkey
   or address imported without its private key, instead of
   "Error: Query returned no rows". P2SH addresses remain unsupported.
+- `migrate-zcashd-wallet` now creates an account for each Sapling spending key
+  that `zcashd` held outside a unified account (keys from `z_getnewaddress`,
+  `z_importkey` and `z_importwallet`), so funds sent to those addresses are
+  detected and shown, including the transactions recorded in `wallet.dat`
+  (#838). Each such account is named `zcashd Sapling key <address>` and gets
+  its birthday the same way as the wallet's other accounts. Zallet cannot spend
+  from these accounts yet (#582); `z_exportkey` returns their keys. A wallet
+  that was migrated before this fix is not changed by it.
 
 ## [0.1.0-beta.4] - 2026-11-01
 
