@@ -66,7 +66,7 @@ Statuses:
 | `z_getoperationstatus` | Implemented | |
 | `z_gettotalbalance` | Implemented (deprecated) | `include_watchonly = false` is not yet honored; use the account-scoped `z_getbalanceforaccount` / `z_getbalances` instead ([#324](https://github.com/zcash/zallet/issues/324)) |
 | `z_importkey` | Implemented (altered) | Sapling extended spending keys only |
-| `z_importviewingkey` | Implemented (altered) | Sapling extended full viewing keys only |
+| `z_importviewingkey` | Implemented (altered) | Unified full viewing keys and Sapling extended full viewing keys; no Sprout or unified incoming viewing keys |
 | `z_importwallet` | Omitted | Use `z_importkey` per key, or [`zallet migrate-zcashd-wallet`](../cli/migrate-zcashd-wallet.md); reconsideration tracked in [#81](https://github.com/zcash/zallet/issues/81) |
 | `z_listaccounts` | Implemented (altered) | [Changes](json_rpc.md#z_listaccounts) |
 | `z_listaddresses` | Omitted | Use `listaddresses` |

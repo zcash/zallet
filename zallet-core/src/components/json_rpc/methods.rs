@@ -548,15 +548,27 @@ pub(crate) trait WalletRpc {
         rescan: Option<bool>,
     ) -> z_import_address::Response;
 
-    /// Imports a Sapling viewing key into the wallet.
+    /// Imports a viewing key into the wallet.
     ///
-    /// Only Sapling extended full viewing keys are supported. The wallet will track
-    /// incoming and outgoing transactions for addresses derived from this key, but
-    /// will not have spending authority.
+    /// Unified full viewing keys and Sapling extended full viewing keys are supported;
+    /// unified incoming viewing keys are not. The wallet will track incoming and
+    /// outgoing transactions for addresses derived from this key, but will not have
+    /// spending authority.
+    ///
+    /// A unified full viewing key is imported as a single view-only account covering
+    /// every component of the key. It cannot be imported when the wallet already
+    /// tracks only some of its components as an account (for example, its Sapling
+    /// extended full viewing key imported earlier), and unified full viewing keys
+    /// carrying expiry metadata are rejected.
+    ///
+    /// The result reports the default address of the imported key: `address_type` is
+    /// "unified" for a unified full viewing key, or "sapling" for a Sapling extended
+    /// full viewing key.
     ///
     /// # Arguments
     ///
-    /// - `vkey` (string, required) The viewing key (see `z_exportviewingkey`).
+    /// - `vkey` (string, required) The viewing key: a unified full viewing key, or a
+    ///   Sapling extended full viewing key (see `z_exportviewingkey`).
     /// - `rescan` (string, optional, default="whenkeyisnew") Whether to rescan the
     ///   blockchain for transactions ("yes", "no", or "whenkeyisnew"). When rescan is
     ///   enabled, the wallet's background sync engine will scan for historical

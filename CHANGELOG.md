@@ -34,6 +34,11 @@ be considered breaking changes.
   and CLI work is never starved by the connections the sync engine retains.
   Setting it at or below that number starves wallet operations, so it is
   intended mainly for regression testing, not production use.
+- `z_importviewingkey` now accepts a unified full viewing key, imported as one
+  view-only account covering every component of the key. The result then
+  reports `"address_type": "unified"` and the key's default unified address.
+  Unified incoming viewing keys, and unified full viewing keys carrying expiry
+  metadata, are rejected (#971).
 
 ### Changed
 
