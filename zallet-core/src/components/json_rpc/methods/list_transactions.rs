@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use documented::Documented;
 use jsonrpsee::core::RpcResult;
 use rusqlite::named_params;
@@ -229,6 +231,75 @@ impl WalletTx {
     }
 }
 
+/// Upper bound on the txids bound into one `v_tx_outputs` lookup. Kept well below SQLite's
+/// host-parameter limit (`SQLITE_MAX_VARIABLE_NUMBER`, 32766 by default since SQLite 3.32).
+const OUTPUT_LOOKUP_CHUNK: usize = 500;
+
+/// Loads the outputs of the given transactions from `v_tx_outputs`, a chunk of txids per
+/// query instead of one query per transaction (#984).
+///
+/// Txids may repeat; each distinct txid is looked up once. A txid with no outputs is absent
+/// from the result. Within one txid, outputs are in the order the view returns them, as
+/// with the per-transaction query this replaces; neither query specifies that order.
+fn query_outputs(
+    conn: &rusqlite::Connection,
+    txids: &[Vec<u8>],
+) -> Result<HashMap<Vec<u8>, Vec<WalletTxOutput>>, SqliteClientError> {
+    let mut distinct = txids.to_vec();
+    distinct.sort_unstable();
+    distinct.dedup();
+
+    let mut outputs: HashMap<Vec<u8>, Vec<WalletTxOutput>> = HashMap::new();
+    for chunk in distinct.chunks(OUTPUT_LOOKUP_CHUNK) {
+        let mut stmt = conn.prepare(&format!(
+            "SELECT
+                txid,
+                output_pool,
+                output_index,
+                from_account_uuid,
+                to_account_uuid,
+                to_address,
+                value,
+                is_change,
+                memo
+             FROM v_tx_outputs
+             WHERE txid IN ({})",
+            vec!["?"; chunk.len()].join(", ")
+        ))?;
+        let mut rows = stmt.query(rusqlite::params_from_iter(chunk))?;
+        while let Some(out_row) = rows.next()? {
+            let txid = out_row.get::<_, Vec<u8>>("txid")?;
+            if let Some(output) = WalletTxOutput::new(
+                out_row.get("output_pool")?,
+                out_row.get("output_index")?,
+                out_row.get("from_account_uuid")?,
+                out_row.get("to_account_uuid")?,
+                out_row.get("to_address")?,
+                out_row.get("value")?,
+                out_row.get("is_change")?,
+                out_row.get("memo")?,
+            )? {
+                outputs.entry(txid).or_default().push(output);
+            }
+        }
+    }
+    Ok(outputs)
+}
+
+/// One row of the `v_transactions` page, before its outputs are attached.
+struct PageRow {
+    account_uuid: Vec<u8>,
+    mined_height: Option<u32>,
+    txid: Vec<u8>,
+    expiry_height: Option<u32>,
+    account_balance_delta: i64,
+    fee_paid: Option<u64>,
+    sent_note_count: usize,
+    received_note_count: usize,
+    block_time: Option<i64>,
+    expired_unmined: bool,
+}
+
 fn query_transactions(
     conn: &rusqlite::Transaction<'_>,
     account_uuid: Option<Uuid>,
@@ -279,21 +350,7 @@ fn query_transactions(
             OFFSET :offset",
     )?;
 
-    let mut stmt_outputs = conn.prepare(
-        "SELECT
-                output_pool,
-                output_index,
-                from_account_uuid,
-                to_account_uuid,
-                to_address,
-                value,
-                is_change,
-                memo
-             FROM v_tx_outputs
-             WHERE txid = :txid",
-    )?;
-
-    stmt_txs
+    let page = stmt_txs
         .query_and_then::<_, SqliteClientError, _, _>(
             named_params! {
                 ":account_uuid": account_uuid,
@@ -303,47 +360,45 @@ fn query_transactions(
                 ":offset": offset.unwrap_or(0)
             },
             |row| {
-                let txid = row
-                    .get::<_, Vec<u8>>("txid")
-                    .map_err(|e| SqliteClientError::CorruptedData(format!("{e}")))?;
-
-                let tx_outputs = stmt_outputs
-                    .query_and_then::<_, SqliteClientError, _, _>(
-                        named_params![":txid": txid],
-                        |out_row| {
-                            WalletTxOutput::new(
-                                out_row.get("output_pool")?,
-                                out_row.get("output_index")?,
-                                out_row.get("from_account_uuid")?,
-                                out_row.get("to_account_uuid")?,
-                                out_row.get("to_address")?,
-                                out_row.get("value")?,
-                                out_row.get("is_change")?,
-                                out_row.get("memo")?,
-                            )
-                        },
-                    )?
-                    .collect::<Result<Vec<_>, _>>()?
-                    .into_iter()
-                    .flatten()
-                    .collect::<Vec<_>>();
-
-                WalletTx::from_parts(
-                    row.get("account_uuid")?,
-                    row.get("mined_height")?,
-                    txid,
-                    row.get("expiry_height")?,
-                    row.get("account_balance_delta")?,
-                    row.get("fee_paid")?,
-                    row.get("sent_note_count")?,
-                    row.get("received_note_count")?,
-                    row.get("block_time")?,
-                    row.get("expired_unmined")?,
-                    tx_outputs,
-                )
+                Ok(PageRow {
+                    account_uuid: row.get("account_uuid")?,
+                    mined_height: row.get("mined_height")?,
+                    txid: row
+                        .get::<_, Vec<u8>>("txid")
+                        .map_err(|e| SqliteClientError::CorruptedData(format!("{e}")))?,
+                    expiry_height: row.get("expiry_height")?,
+                    account_balance_delta: row.get("account_balance_delta")?,
+                    fee_paid: row.get("fee_paid")?,
+                    sent_note_count: row.get("sent_note_count")?,
+                    received_note_count: row.get("received_note_count")?,
+                    block_time: row.get("block_time")?,
+                    expired_unmined: row.get("expired_unmined")?,
+                })
             },
         )?
-        .collect::<Result<Vec<WalletTx>, _>>()
+        .collect::<Result<Vec<PageRow>, _>>()?;
+
+    let txids = page.iter().map(|r| r.txid.clone()).collect::<Vec<_>>();
+    let outputs = query_outputs(conn, &txids)?;
+
+    page.into_iter()
+        .map(|r| {
+            let tx_outputs = outputs.get(&r.txid).cloned().unwrap_or_default();
+            WalletTx::from_parts(
+                r.account_uuid,
+                r.mined_height,
+                r.txid,
+                r.expiry_height,
+                r.account_balance_delta,
+                r.fee_paid,
+                r.sent_note_count,
+                r.received_note_count,
+                r.block_time,
+                r.expired_unmined,
+                tx_outputs,
+            )
+        })
+        .collect()
 }
 
 pub(crate) async fn call(
@@ -385,7 +440,7 @@ pub(crate) async fn call(
 mod tests {
     use zcash_protocol::memo::{Memo, MemoBytes};
 
-    use super::{POOL_IRONWOOD, WalletTxOutput, render_memo};
+    use super::{OUTPUT_LOOKUP_CHUNK, POOL_IRONWOOD, WalletTxOutput, query_outputs, render_memo};
 
     /// The `v_tx_outputs` pool code for Ironwood (see `WalletTxOutput::parse_pool_code`).
     const IRONWOOD_POOL_CODE: i64 = 4;
@@ -477,5 +532,93 @@ mod tests {
         assert_eq!(output.pool, POOL_IRONWOOD);
         assert_eq!(output.memo, Some(full_memo_hex(&INVALID_UTF8_MEMO)));
         assert_eq!(output.value, OUTPUT_VALUE as u64);
+    }
+
+    /// An in-memory stand-in for the `v_tx_outputs` view with the columns the lookup reads.
+    fn outputs_table(txs: usize) -> (rusqlite::Connection, Vec<Vec<u8>>) {
+        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE v_tx_outputs (
+                txid BLOB, output_pool INTEGER, output_index INTEGER,
+                from_account_uuid BLOB, to_account_uuid BLOB, to_address TEXT,
+                value INTEGER, is_change INTEGER, memo BLOB)",
+        )
+        .unwrap();
+        let txids = (0..txs)
+            .map(|i| (i as u64).to_le_bytes().repeat(4))
+            .collect::<Vec<_>>();
+        for (i, txid) in txids.iter().enumerate() {
+            // 0, 1 or 2 outputs per transaction, across two pools.
+            for j in 0..(i % 3) {
+                conn.execute(
+                    "INSERT INTO v_tx_outputs VALUES (?1, ?2, ?3, NULL, NULL, NULL, ?4, ?5, NULL)",
+                    rusqlite::params![txid, 2 + j as i64, j as i64, (i * 10 + j) as i64, j == 1],
+                )
+                .unwrap();
+            }
+        }
+        (conn, txids)
+    }
+
+    /// The per-transaction lookup the batched one replaces, as the reference.
+    fn outputs_one_by_one(
+        conn: &rusqlite::Connection,
+        txids: &[Vec<u8>],
+    ) -> std::collections::BTreeMap<Vec<u8>, String> {
+        let mut stmt = conn
+            .prepare(
+                "SELECT output_pool, output_index, from_account_uuid, to_account_uuid,
+                        to_address, value, is_change, memo
+                 FROM v_tx_outputs WHERE txid = ?1",
+            )
+            .unwrap();
+        txids
+            .iter()
+            .map(|txid| {
+                let outs = stmt
+                    .query_map([txid], |r| {
+                        Ok(WalletTxOutput::new(
+                            r.get(0)?,
+                            r.get(1)?,
+                            r.get(2)?,
+                            r.get(3)?,
+                            r.get(4)?,
+                            r.get(5)?,
+                            r.get(6)?,
+                            r.get(7)?,
+                        )
+                        .unwrap()
+                        .unwrap())
+                    })
+                    .unwrap()
+                    .collect::<Result<Vec<_>, _>>()
+                    .unwrap();
+                (txid.clone(), serde_json::to_string(&outs).unwrap())
+            })
+            .filter(|(_, outs)| outs != "[]")
+            .collect()
+    }
+
+    #[test]
+    fn batched_output_lookup_matches_per_transaction_lookup() {
+        // More than two chunks, so chunk boundaries are crossed.
+        let (conn, txids) = outputs_table(2 * OUTPUT_LOOKUP_CHUNK + 7);
+        // Repeated txids (a transaction listed once per account) and an unknown txid.
+        let mut requested = txids.clone();
+        requested.extend_from_slice(&txids[..5]);
+        requested.push(vec![0xee; 32]);
+
+        let batched = query_outputs(&conn, &requested)
+            .unwrap()
+            .into_iter()
+            .map(|(txid, outs)| (txid, serde_json::to_string(&outs).unwrap()))
+            .collect::<std::collections::BTreeMap<_, _>>();
+        assert_eq!(batched, outputs_one_by_one(&conn, &requested));
+    }
+
+    #[test]
+    fn batched_output_lookup_of_no_transactions_is_empty() {
+        let (conn, _) = outputs_table(3);
+        assert!(query_outputs(&conn, &[]).unwrap().is_empty());
     }
 }
