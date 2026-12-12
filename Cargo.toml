@@ -168,11 +168,7 @@ bip32 = "0.2"
 
 # Zcashd wallet migration
 zewif = { version = "=1.0.0-rc.3" }
-zewif-zcashd = { version = "=0.1.0-rc.6" }
-# zewif-zcashd is still built on the zcash_protocol 0.11 stack, and takes a regtest
-# activation schedule of that version's `LocalNetwork` type. Remove this once
-# zewif-zcashd migrates to the NU8 librustzcash releases.
-zewif-zcashd-zcash_protocol = { package = "zcash_protocol", version = "0.11", features = ["local-consensus"] }
+zewif-zcashd = { version = "=0.1.0-rc.7" }
 which = "8.0"
 anyhow = "1.0"
 
@@ -202,6 +198,10 @@ zcash_proofs = { git = "https://github.com/zcash/librustzcash", rev = "acac696a0
 zcash_protocol = { git = "https://github.com/zcash/librustzcash", rev = "acac696a0261ae7810003e3200897fdb37e3cace" }
 zcash_transparent = { git = "https://github.com/zcash/librustzcash", rev = "acac696a0261ae7810003e3200897fdb37e3cace" }
 zip321 = { git = "https://github.com/zcash/librustzcash", rev = "acac696a0261ae7810003e3200897fdb37e3cace" }
+# zewif-zcashd 0.1.0-rc.7 is on the NU8 librustzcash pre-releases, but is not yet
+# published. Build it from the commit that merged zcash/zewif-zcashd#57, and
+# remove this once 0.1.0-rc.7 is on crates.io.
+zewif-zcashd = { git = "https://github.com/zcash/zewif-zcashd", rev = "d536e89bb107b1a446ed373a50f285994a41cad7" }
 
 [profile.release]
 debug = "line-tables-only"

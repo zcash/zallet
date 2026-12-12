@@ -21,7 +21,7 @@ use zcash_client_sqlite::zewif::{
 };
 use zcash_keys::encoding::AddressCodec;
 use zcash_primitives::block::BlockHash;
-use zcash_protocol::consensus::{BlockHeight, H0, NetworkType, NetworkUpgrade, Parameters};
+use zcash_protocol::consensus::{BlockHeight, H0, NetworkType, Parameters, UPGRADES_IN_ORDER};
 use zewif_zcashd::{
     BDBDump, EncryptedKeyPolicy, ParseOptions, ZcashdDump, ZcashdParser, ZcashdWallet,
 };
@@ -646,33 +646,19 @@ fn finish_import(
 /// construction, which the importer's `verify_regtest_activations` cross-check
 /// then confirms.
 ///
-/// The `LocalNetwork` carries every activation the wallet database's own
-/// parameters define, through NU7.
-///
-/// zewif-zcashd takes the `LocalNetwork` of the `zcash_protocol` version it is
-/// built on, which predates NU8. zcashd never supported NU8, so a schedule read
-/// from a zcashd wallet has no NU8 activation to carry.
+/// The schedule carries every activation the wallet database's own parameters
+/// define.
 fn derive_regtest_activations(params: &impl Parameters) -> zewif_zcashd::RegtestActivations {
-    let height = |nu: NetworkUpgrade| {
-        params
-            .activation_height(nu)
-            .map(|h| zewif_zcashd_zcash_protocol::consensus::BlockHeight::from_u32(u32::from(h)))
-    };
-    zewif_zcashd::RegtestActivations::Local(
-        zewif_zcashd_zcash_protocol::local_consensus::LocalNetwork {
-            overwinter: height(NetworkUpgrade::Overwinter),
-            sapling: height(NetworkUpgrade::Sapling),
-            blossom: height(NetworkUpgrade::Blossom),
-            heartwood: height(NetworkUpgrade::Heartwood),
-            canopy: height(NetworkUpgrade::Canopy),
-            nu5: height(NetworkUpgrade::Nu5),
-            nu6: height(NetworkUpgrade::Nu6),
-            nu6_1: height(NetworkUpgrade::Nu6_1),
-            nu6_2: height(NetworkUpgrade::Nu6_2),
-            nu6_3: height(NetworkUpgrade::Nu6_3),
-            nu7: height(NetworkUpgrade::Nu7),
-        },
-    )
+    zewif_zcashd::RegtestActivations::Schedule(zewif::RegtestParams::new(
+        UPGRADES_IN_ORDER
+            .iter()
+            .filter_map(|nu| {
+                params
+                    .activation_height(*nu)
+                    .map(|height| (u32::from(nu.branch_id()), u32::from(height)))
+            })
+            .collect(),
+    ))
 }
 
 /// Collects the derived transparent receivers of every imported account.
@@ -2225,23 +2211,26 @@ mod tests {
             nu8: None,
         };
 
-        use zewif_zcashd_zcash_protocol::consensus::BlockHeight as ZewifHeight;
-        let expected = zewif_zcashd_zcash_protocol::local_consensus::LocalNetwork {
-            overwinter: Some(ZewifHeight::from_u32(1)),
-            sapling: Some(ZewifHeight::from_u32(2)),
-            blossom: Some(ZewifHeight::from_u32(3)),
-            heartwood: Some(ZewifHeight::from_u32(4)),
-            canopy: Some(ZewifHeight::from_u32(5)),
-            nu5: Some(ZewifHeight::from_u32(6)),
-            nu6: Some(ZewifHeight::from_u32(7)),
-            nu6_1: None,
-            nu6_2: None,
-            nu6_3: None,
-            nu7: None,
-        };
+        use zcash_protocol::consensus::BranchId;
+        let expected = zewif::RegtestParams::new(
+            [
+                (BranchId::Overwinter, 1),
+                (BranchId::Sapling, 2),
+                (BranchId::Blossom, 3),
+                (BranchId::Heartwood, 4),
+                (BranchId::Canopy, 5),
+                (BranchId::Nu5, 6),
+                (BranchId::Nu6, 7),
+            ]
+            .into_iter()
+            .map(|(branch_id, height)| (u32::from(branch_id), height))
+            .collect(),
+        );
         match derive_regtest_activations(&params) {
-            zewif_zcashd::RegtestActivations::Local(local) => assert_eq!(local, expected),
-            _ => panic!("expected a local activation schedule"),
+            zewif_zcashd::RegtestActivations::Schedule(schedule) => {
+                assert_eq!(schedule, expected)
+            }
+            _ => panic!("expected an activation schedule"),
         }
     }
 
