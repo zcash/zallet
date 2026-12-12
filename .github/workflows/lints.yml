@@ -36,6 +36,29 @@ jobs:
             --all-targets
           args: >
             -D warnings
+      # `zcashd-import` enables `transparent-key-import`, so the step above
+      # compiles code that uses an item its own gate does not enable. The next two
+      # steps build the configurations where that is an error. They cannot tell
+      # that a gate is narrower than it needs to be.
+      - name: Run clippy (zallet-core, no features)
+        uses: auguwu/clippy-action@94a9ff2f6920180b89e5c03d121d0af04a9d3e03 # 1.4.0
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          check-args: >
+            --package zallet-core
+            --all-targets
+          args: >
+            -D warnings
+      - name: Run clippy (zallet-core, transparent-key-import alone)
+        uses: auguwu/clippy-action@94a9ff2f6920180b89e5c03d121d0af04a9d3e03 # 1.4.0
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          check-args: >
+            --package zallet-core
+            --features transparent-key-import
+            --all-targets
+          args: >
+            -D warnings
       - name: Run clippy (zebra-state backend)
         uses: auguwu/clippy-action@94a9ff2f6920180b89e5c03d121d0af04a9d3e03 # 1.4.0
         with:
