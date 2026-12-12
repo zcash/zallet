@@ -235,6 +235,8 @@ Stop the running zallet process.
 
 Validate a transparent Zcash address, returning information about it.
 
+DEPRECATED: use `z_validateaddress`, which validates every kind of Zcash address.
+
 #### Arguments
 - `address` (string, required): The transparent address to validate.
 
@@ -804,6 +806,29 @@ An object matching `zcashd`'s `z_shieldcoinbase` shape:
   shielded by this operation.
 - `shieldingValue` (numeric, ZEC): Total value being shielded.
 - `opid` (string): Operation id.
+
+## `z_validateaddress`
+
+Validate a Zcash address of any kind: transparent, TEX, Sprout, Sapling, or
+Unified (ZIP 316 Revision 0 or 2).
+
+Returns `isvalid: false` for a string that is not a Zcash address. Returns an
+error for a valid address that belongs to a different network than this node.
+
+For a valid address, `ismine` is `true` only if the wallet holds the keys to
+spend funds received by the address, whether or not the wallet is currently
+unlocked. An address of an account imported from a viewing key, or a transparent
+address imported without enough private keys to sign for it, has `iswatchonly`
+set to `true` instead. Both are `false` for a Sprout address.
+
+A Unified Address belongs to the wallet only if every one of its receivers is
+derived by the same account at the same diversifier index. A Sapling address or
+a Unified Address with a shielded receiver is recognised whether or not the
+wallet has issued it. A transparent address or a TEX address is recognised only
+once the wallet has issued or imported it.
+
+#### Arguments
+- `address` (string, required): The address to validate.
 
 ## `z_viewtransaction`
 

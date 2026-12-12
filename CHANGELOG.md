@@ -45,6 +45,16 @@ be considered breaking changes.
   Setting it at or below that number starves wallet operations, so it is
   intended mainly for regression testing, not production use.
 
+- A `z_validateaddress` JSON-RPC method validates every kind of Zcash address:
+  transparent, TEX, Sprout, Sapling, and Unified Addresses at ZIP 316 Revision
+  0 or 2 (#985). It reports `isvalid`, and for a valid address the
+  `address` as given, its `address_type`, the `pools` that can pay it (none for Sprout), and the
+  Unified Address `revision`. A valid address for another network is an error
+  rather than `isvalid: false`. A Unified Address carrying expiry metadata
+  currently returns an error instead of being evaluated.
+- `z_validateaddress` reports whether the wallet can spend from a valid address
+  (`ismine`) or only tracks it (`iswatchonly`) (#972).
+
 ### Changed
 
 - Opening the wallet database now applies the schema migrations of the NU8
@@ -62,6 +72,11 @@ be considered breaking changes.
   JSON-quoted strings, and validates known methods' positional argument counts
   locally. Methods unknown to this Zallet binary retain JSON-only parameter
   parsing without a local count check.
+
+### Deprecated
+
+- `validateaddress`, which accepts transparent addresses only. Use
+  `z_validateaddress`.
 
 ### Fixed
 
