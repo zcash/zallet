@@ -463,6 +463,12 @@ err-pczt-invalid-recorded-policy =
 ## Transaction proposal errors
 
 err-propose-transaction-failed = Failed to propose transaction: {$error}
+# “Sapling”, “Orchard” and “NU8” are protocol names, and ZIP 219 is a specification;
+# none of them is translated.
+err-sapling-pool-deposit =
+    This transaction would have Sapling outputs together with inputs from outside the
+    Sapling pool, which ZIP 219 forbids wallets from creating from NU8 activation. Pay an
+    address with an Orchard receiver instead, or fund the payment from Sapling only.
 err-invalid-from-address =
     Invalid from address: should be a taddr, zaddr, or UA.
 err-from-address-no-payment-source =

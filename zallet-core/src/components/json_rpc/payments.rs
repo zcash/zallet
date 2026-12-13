@@ -30,6 +30,7 @@ use zcash_keys::{address::Address, keys::UnifiedFullViewingKey};
 use zcash_primitives::transaction::Transaction;
 use zcash_protocol::{
     PoolType, ShieldedPool, TxId,
+    consensus::{self, NetworkUpgrade},
     memo::MemoBytes,
     value::{MAX_MONEY, Zatoshis},
 };
@@ -419,6 +420,7 @@ pub(super) fn propose_and_check(
             .with_message(fl!("err-propose-transaction-failed", error = e.to_string()))
     })?;
 
+    check_sapling_pool_deposit(params, &proposal)?;
     enforce_privacy_policy(&proposal, privacy_policy)?;
 
     let actions_limit = APP.config().builder.limits.orchard_actions().into();
@@ -757,6 +759,94 @@ pub(super) fn required_privacy_policy<FeeRuleT, NoteRef>(
                     }),
             )
         })
+}
+
+/// A proposal step that would create a Sapling output while spending value from outside the
+/// Sapling pool, which [ZIP 219] forbids a wallet from constructing once NU8 is active.
+///
+/// [ZIP 219]: https://zips.z.cash/zip-0219
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct SaplingPoolDeposit;
+
+impl From<SaplingPoolDeposit> for ErrorObjectOwned {
+    fn from(_: SaplingPoolDeposit) -> Self {
+        LegacyCode::InvalidParameter.with_message(fl!("err-sapling-pool-deposit"))
+    }
+}
+
+/// Checks that no step of the proposal would have the wallet add value to the Sapling pool
+/// once NU8 is active at the proposal's target height.
+///
+/// [ZIP 219] makes the Sapling pool withdrawal-only from NU8: from activation a wallet must
+/// not construct a transaction that adds value to the Sapling pool. Rather than compare
+/// values, this enforces the shape that rule reduces to for a wallet-built transaction — a
+/// step is rejected when it both creates a Sapling output and draws on an input from outside
+/// the Sapling pool:
+///
+/// - A **Sapling output** is any payment routed to the Sapling pool or any change returned
+///   to it, whatever its value: a zero-value memo-only payment to a Sapling receiver still
+///   creates one, so this does not filter on amount.
+/// - An **outside input** is a transparent input, a shielded input note in another pool, or
+///   an output carried in from a prior step.
+///
+/// A step that spends only Sapling notes into Sapling outputs is a pure Sapling-to-Sapling
+/// transfer and stays valid, as does any step with no Sapling output at all (a withdrawal,
+/// or a transaction that does not touch Sapling). Note that this is stricter than the
+/// consensus value rule: a step whose Sapling spends would cover its Sapling outputs is
+/// still rejected if it also spends from another pool.
+///
+/// The transaction builder enforces the consensus rule itself, but only after the caller has
+/// been handed an operation and the proofs are underway, and its error does not say what to
+/// change. This rejects the proposal up front with an error naming the rule and the fix.
+///
+/// [ZIP 219]: https://zips.z.cash/zip-0219
+pub(super) fn check_sapling_pool_deposit<P, FeeRuleT, NoteRef>(
+    params: &P,
+    proposal: &Proposal<FeeRuleT, NoteRef>,
+) -> Result<(), SaplingPoolDeposit>
+where
+    P: consensus::Parameters,
+{
+    if !params.is_nu_active(NetworkUpgrade::Nu8, proposal.min_target_height().into()) {
+        return Ok(());
+    }
+
+    let sapling = PoolType::Shielded(ShieldedPool::Sapling);
+
+    for step in proposal.steps() {
+        // A Sapling output: any payment routed to the Sapling pool, or any change returned
+        // to it. Value is deliberately not consulted, so a zero-value memo-only payment to a
+        // Sapling receiver counts.
+        let creates_sapling_output = step.payment_pools().values().any(|pool| *pool == sapling)
+            || step
+                .balance()
+                .proposed_change()
+                .iter()
+                .any(|change| change.output_pool() == sapling);
+
+        if !creates_sapling_output {
+            continue;
+        }
+
+        // An input from outside the Sapling pool: a transparent input, a shielded input note
+        // in another pool, or an output carried over from a prior step. A prior step's output
+        // is treated as outside-Sapling unconditionally: Zallet's send path rejects
+        // multi-step proposals before this check, so the case does not arise in practice, and
+        // this stays correct without relying on that.
+        let spends_outside_sapling = !step.transparent_inputs().is_empty()
+            || !step.prior_step_inputs().is_empty()
+            || step
+                .shielded_inputs()
+                .iter()
+                .flat_map(|inputs| inputs.notes())
+                .any(|note| note.note().pool() != ShieldedPool::Sapling);
+
+        if spends_outside_sapling {
+            return Err(SaplingPoolDeposit);
+        }
+    }
+
+    Ok(())
 }
 
 /// A shielded pool in which a proposal step exceeds the per-pool action limit.
@@ -2287,7 +2377,8 @@ mod privacy_policy_tests {
 #[cfg(test)]
 mod proposal_policy_tests {
     //! Tests for the pure proposal checks — [`enforce_privacy_policy`],
-    //! [`required_privacy_policy`], and [`check_shielded_action_limits`] — over
+    //! [`required_privacy_policy`], [`check_shielded_action_limits`], and
+    //! [`check_sapling_pool_deposit`] — over
     //! in-memory proposals built from dummy notes. Note contents beyond pool and value
     //! are irrelevant to the code under test, so fixed keys and randomness suffice.
 
@@ -2295,11 +2386,15 @@ mod proposal_policy_tests {
 
     use incrementalmerkletree::Position;
     use nonempty::NonEmpty;
+    use transparent::{
+        address::TransparentAddress,
+        bundle::{OutPoint, TxOut},
+    };
     use zcash_client_backend::{
         data_api::wallet::{ConfirmationsPolicy, TargetHeight},
         fees::{ChangeValue, TransactionBalance},
         proposal::ShieldedInputs,
-        wallet::{Note, ReceivedNote},
+        wallet::{Note, ReceivedNote, WalletTransparentOutput},
     };
     use zcash_protocol::consensus::BlockHeight;
 
@@ -2403,7 +2498,7 @@ mod proposal_policy_tests {
             BlockHeight::from_u32(100),
             TransactionBalance::new(change, Zatoshis::const_from_u64(fee)).expect("valid balance"),
             (),
-            TargetHeight::from(BlockHeight::from_u32(101)),
+            TargetHeight::from(BlockHeight::from_u32(TARGET_HEIGHT)),
             ConfirmationsPolicy::default(),
             false,
             false,
@@ -2427,6 +2522,62 @@ mod proposal_policy_tests {
 
     fn change(pool: ShieldedPool, value: u64) -> ChangeValue {
         ChangeValue::shielded(pool, Zatoshis::const_from_u64(value), None)
+    }
+
+    /// A single-step proposal funded by one transparent input worth `input_value`, paying
+    /// `request` (whose payments are placed in `payment_pools`) and returning `change`; the
+    /// value not consumed by payments or change becomes the fee, keeping the step balanced.
+    ///
+    /// A P2PKH outpoint stands in for the transparent input; its script only has to parse
+    /// back to an address so that the proposal reports a transparent input.
+    fn transparent_funded_proposal(
+        input_value: u64,
+        request: TransactionRequest,
+        payment_pools: BTreeMap<usize, PoolType>,
+        change: Vec<ChangeValue>,
+    ) -> Proposal<(), u32> {
+        let payments_total = u64::from(
+            request
+                .total()
+                .expect("no overflow")
+                .expect("all payments carry amounts"),
+        );
+        let change_total = change.iter().map(|c| u64::from(c.value())).sum::<u64>();
+        let fee = input_value
+            .checked_sub(payments_total + change_total)
+            .expect("input covers outputs");
+
+        let utxo = {
+            let address = TransparentAddress::PublicKeyHash([0; 20]);
+            let txout = TxOut::new(
+                Zatoshis::const_from_u64(input_value),
+                address.script().into(),
+            );
+            WalletTransparentOutput::<()>::from_parts(
+                OutPoint::new([0; 32], 0),
+                txout,
+                Some(BlockHeight::from_u32(100)),
+                None,
+                None,
+                None,
+            )
+            .expect("a P2PKH output has a recipient address")
+        };
+
+        Proposal::single_step(
+            request,
+            payment_pools,
+            vec![utxo],
+            None,
+            BlockHeight::from_u32(100),
+            TransactionBalance::new(change, Zatoshis::const_from_u64(fee)).expect("valid balance"),
+            (),
+            TargetHeight::from(BlockHeight::from_u32(TARGET_HEIGHT)),
+            ConfirmationsPolicy::default(),
+            false,
+            false,
+        )
+        .expect("valid proposal")
     }
 
     /// A step that keeps value within a single shielded pool reveals nothing, whichever
@@ -2587,5 +2738,209 @@ mod proposal_policy_tests {
             vec![],
         );
         assert_eq!(check_shielded_action_limits(&proposal, 2), Ok(()));
+    }
+
+    /// The height every proposal built by [`build_proposal`] targets.
+    const TARGET_HEIGHT: u32 = 101;
+
+    /// A regtest network on which every upgrade before NU8 is active from height 1, and
+    /// NU8 activates at `nu8`.
+    fn regtest_with_nu8(nu8: Option<u32>) -> Network {
+        let active = Some(BlockHeight::from_u32(1));
+        Network::RegTest(zcash_protocol::local_consensus::LocalNetwork {
+            overwinter: active,
+            sapling: active,
+            blossom: active,
+            heartwood: active,
+            canopy: active,
+            nu5: active,
+            nu6: active,
+            nu6_1: active,
+            nu6_2: active,
+            nu6_3: active,
+            nu7: active,
+            nu8: nu8.map(BlockHeight::from_u32),
+        })
+    }
+
+    /// A request paying `value` zatoshis to a Sapling address.
+    fn sapling_payment(value: u64) -> TransactionRequest {
+        TransactionRequest::new(vec![
+            Payment::new(
+                arb::SAPLING_ADDR.parse::<ZcashAddress>().expect("valid"),
+                Some(Zatoshis::const_from_u64(value)),
+                None,
+                None,
+                None,
+                vec![],
+            )
+            .expect("valid payment"),
+        ])
+        .expect("valid request")
+    }
+
+    fn sapling_payment_pools() -> BTreeMap<usize, PoolType> {
+        [(0, PoolType::SAPLING)].into_iter().collect()
+    }
+
+    /// From NU8, a payment into Sapling funded from another shielded pool is rejected: it
+    /// creates a Sapling output while spending from outside the Sapling pool.
+    #[test]
+    fn sapling_payment_from_another_pool_is_a_deposit_from_nu8() {
+        for from in [ShieldedPool::Orchard, ShieldedPool::Ironwood] {
+            let proposal = build_proposal(
+                &[from],
+                sapling_payment(10_000),
+                sapling_payment_pools(),
+                vec![],
+            );
+            assert_eq!(
+                check_sapling_pool_deposit(&regtest_with_nu8(Some(TARGET_HEIGHT)), &proposal),
+                Err(SaplingPoolDeposit),
+                "from {from:?}",
+            );
+        }
+    }
+
+    /// The rule takes effect exactly at the activation height: a proposal targeting the
+    /// block before it may still deposit, as may one on a network with no NU8 scheduled.
+    #[test]
+    fn sapling_deposit_is_allowed_before_nu8() {
+        let proposal = build_proposal(
+            &[ShieldedPool::Orchard],
+            sapling_payment(10_000),
+            sapling_payment_pools(),
+            vec![],
+        );
+        for nu8 in [None, Some(TARGET_HEIGHT + 1)] {
+            assert_eq!(
+                check_sapling_pool_deposit(&regtest_with_nu8(nu8), &proposal),
+                Ok(()),
+                "NU8 at {nu8:?}",
+            );
+        }
+        assert!(
+            check_sapling_pool_deposit(&regtest_with_nu8(Some(TARGET_HEIGHT - 1)), &proposal)
+                .is_err(),
+        );
+    }
+
+    /// Sapling change counts as a Sapling output in the same way a payment does: change
+    /// returned to Sapling while spending an Orchard note is rejected from NU8.
+    #[test]
+    fn sapling_change_from_another_pool_is_a_deposit_from_nu8() {
+        let proposal = change_only_proposal(
+            &[ShieldedPool::Orchard],
+            vec![change(ShieldedPool::Sapling, 7_000)],
+        );
+        assert_eq!(
+            check_sapling_pool_deposit(&regtest_with_nu8(Some(TARGET_HEIGHT)), &proposal),
+            Err(SaplingPoolDeposit),
+        );
+    }
+
+    /// A Sapling recipient stays payable from NU8 while the Sapling notes spent are worth
+    /// at least the Sapling outputs created, including when the two are equal.
+    #[test]
+    fn sapling_payment_covered_by_sapling_notes_is_not_a_deposit() {
+        let params = regtest_with_nu8(Some(TARGET_HEIGHT));
+
+        let with_change = build_proposal(
+            &[ShieldedPool::Sapling],
+            sapling_payment(5_000),
+            sapling_payment_pools(),
+            vec![change(ShieldedPool::Sapling, 5_000)],
+        );
+        assert_eq!(check_sapling_pool_deposit(&params, &with_change), Ok(()));
+
+        let exact = build_proposal(
+            &[ShieldedPool::Sapling],
+            sapling_payment(NOTE_VALUE),
+            sapling_payment_pools(),
+            vec![],
+        );
+        assert_eq!(check_sapling_pool_deposit(&params, &exact), Ok(()));
+    }
+
+    /// The Sapling notes spent cover the Sapling outputs, but an Orchard note is spent too:
+    /// rejected from NU8. The shape check does not net the Sapling spends against the Sapling
+    /// outputs, so covering them is not enough once value also comes from another pool. This
+    /// is the behaviour that can now refuse an account holding both Sapling and Orchard funds
+    /// when the selector mixes pools and leaves a Sapling output.
+    #[test]
+    fn sapling_outputs_covered_but_an_orchard_note_also_spent_is_rejected() {
+        let proposal = build_proposal(
+            &[ShieldedPool::Sapling, ShieldedPool::Orchard],
+            sapling_payment(10_000),
+            sapling_payment_pools(),
+            vec![change(ShieldedPool::Orchard, 10_000)],
+        );
+        assert_eq!(
+            check_sapling_pool_deposit(&regtest_with_nu8(Some(TARGET_HEIGHT)), &proposal),
+            Err(SaplingPoolDeposit),
+        );
+    }
+
+    /// A zero-value (memo-only) Sapling payment funded from Orchard is rejected: it still
+    /// creates a Sapling output, so the check must not filter it out on value.
+    #[test]
+    fn zero_value_sapling_payment_funded_from_orchard_is_rejected() {
+        let proposal = build_proposal(
+            &[ShieldedPool::Orchard],
+            sapling_payment(0),
+            sapling_payment_pools(),
+            vec![change(ShieldedPool::Orchard, 10_000)],
+        );
+        assert_eq!(
+            check_sapling_pool_deposit(&regtest_with_nu8(Some(TARGET_HEIGHT)), &proposal),
+            Err(SaplingPoolDeposit),
+        );
+    }
+
+    /// A transparent input funding a Sapling output is rejected from NU8: shielding
+    /// transparent funds into Sapling adds value to the pool, which is the move ZIP 219
+    /// forbids. (`z_shieldcoinbase` reaches the same outcome by this path, its inputs always
+    /// being transparent.)
+    #[test]
+    fn transparent_input_with_sapling_output_is_rejected() {
+        let proposal = transparent_funded_proposal(
+            20_000,
+            sapling_payment(10_000),
+            sapling_payment_pools(),
+            vec![],
+        );
+        assert_eq!(
+            check_sapling_pool_deposit(&regtest_with_nu8(Some(TARGET_HEIGHT)), &proposal),
+            Err(SaplingPoolDeposit),
+        );
+    }
+
+    /// Withdrawing from Sapling, and transactions that do not touch it, are unaffected.
+    #[test]
+    fn sapling_withdrawal_and_other_pools_are_not_deposits() {
+        let params = regtest_with_nu8(Some(TARGET_HEIGHT));
+        for (from, to) in [
+            (ShieldedPool::Sapling, ShieldedPool::Orchard),
+            (ShieldedPool::Sapling, ShieldedPool::Ironwood),
+            (ShieldedPool::Orchard, ShieldedPool::Orchard),
+            (ShieldedPool::Orchard, ShieldedPool::Ironwood),
+        ] {
+            let proposal = change_only_proposal(&[from], vec![change(to, 10_000)]);
+            assert_eq!(
+                check_sapling_pool_deposit(&params, &proposal),
+                Ok(()),
+                "{from:?} -> {to:?}",
+            );
+        }
+    }
+
+    /// The caller is told the parameter is at fault, and which rule it breaks.
+    #[test]
+    fn sapling_deposit_error_is_an_invalid_parameter_naming_zip_219() {
+        crate::i18n::load_languages(&[]);
+
+        let err = ErrorObjectOwned::from(SaplingPoolDeposit);
+        assert_eq!(err.code(), LegacyCode::InvalidParameter as i32);
+        assert!(err.message().contains("ZIP 219"), "{}", err.message());
     }
 }

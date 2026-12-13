@@ -719,6 +719,12 @@ pub(crate) trait WalletRpc {
     /// - `amounts` (array, required) An array of JSON objects representing the amounts to
     ///   send, with the following fields:
     ///   - `address` (string, required) A taddr, zaddr, or Unified Address.
+    ///     From NU8 activation the Sapling pool accepts no new value (ZIP 219): a
+    ///     payment that can only go to a Sapling receiver is rejected with an
+    ///     `InvalidParameter` error unless the transaction is funded solely from
+    ///     Sapling notes. Paying such a receiver while also spending transparent or
+    ///     Orchard funds would add value to the Sapling pool, which a wallet must not
+    ///     do from NU8.
     ///   - `amount` (numeric, required) The numeric amount in ZEC.
     ///   - `memo` (string, optional) If the address is a zaddr, raw data represented in
     ///     hexadecimal string format. If the output is being sent to a transparent
@@ -814,7 +820,11 @@ pub(crate) trait WalletRpc {
     /// - `toaddress`: Any Zcash shielded address (Sapling, Orchard, or
     ///   Unified with a shielded receiver) that will receive the shielded
     ///   funds. Need not belong to this wallet. Transparent / TEX
-    ///   destinations are rejected by the backend.
+    ///   destinations are rejected by the backend. From NU8 activation the
+    ///   Sapling pool accepts no new value (ZIP 219), so an address that
+    ///   can only be paid in Sapling (a Sapling address, or a Unified
+    ///   Address whose only shielded receiver is Sapling) is rejected with
+    ///   an `InvalidParameter` error.
     /// - `fee` (numeric, optional): If set, it must be null. Zallet always
     ///   uses a fee calculated according to ZIP 317; the parameter is
     ///   accepted for positional compatibility with `zcashd`'s
