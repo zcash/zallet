@@ -47,6 +47,11 @@ be considered breaking changes.
 
 ### Changed
 
+- The release signing key is no longer available to the release job that
+  builds the standalone archives and `.deb` packages from repository-controlled
+  packaging inputs. The artifacts are now signed in a separate job that runs no
+  repository code and signs only files matching the digests recorded at build
+  time. The published artifacts, their names and the signing key are unchanged.
 - Opening the wallet database now applies the schema migrations of the NU8
   pre-release wallet crates. Zallet 0.1.0-beta.4 and earlier cannot open it
   afterwards, so back it up before upgrading if you may need to roll back.
