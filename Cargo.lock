@@ -6256,7 +6256,8 @@ dependencies = [
 [[package]]
 name = "zewif-zcashd"
 version = "0.1.0-rc.7"
-source = "git+https://github.com/zcash/zewif-zcashd?rev=d536e89bb107b1a446ed373a50f285994a41cad7#d536e89bb107b1a446ed373a50f285994a41cad7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f44b55595f693332db0a576b207dbd4448ac965826a438fe8342717e2b9d0c2d"
 dependencies = [
  "aes 0.8.4",
  "bech32 0.12.0",
@@ -6276,7 +6277,6 @@ dependencies = [
  "secrecy 0.8.0",
  "sha2 0.10.9",
  "thiserror 2.0.18",
- "uuid",
  "zcash_address",
  "zcash_encoding",
  "zcash_keys",
