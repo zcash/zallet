@@ -419,6 +419,13 @@ user-id = 169181
 user-login = "nuttycom"
 user-name = "Kris Nuttycombe"
 
+[[publisher.zewif-zcashd]]
+version = "0.1.0-rc.7"
+when = "2026-12-12"
+user-id = 169181
+user-login = "nuttycom"
+user-name = "Kris Nuttycombe"
+
 [[publisher.zip32]]
 version = "0.3.0"
 when = "2026-09-29"

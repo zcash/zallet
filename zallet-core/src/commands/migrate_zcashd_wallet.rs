@@ -1745,7 +1745,7 @@ mod tests {
             SkippedTransparentKey, TransparentKeySkipReason, ZewifImportReport,
         },
     };
-    use zcash_protocol::consensus::{BlockHeight, NetworkType};
+    use zcash_protocol::consensus::{BlockHeight, BranchId, NetworkType};
 
     use super::{
         BlockHash, EXPIRY_HEIGHT_MARGIN, HashMap, HashSet, MigrateError, MigrateZcashdWalletCmd,
@@ -2211,7 +2211,6 @@ mod tests {
             nu8: None,
         };
 
-        use zcash_protocol::consensus::BranchId;
         let expected = zewif::RegtestParams::new(
             [
                 (BranchId::Overwinter, 1),
