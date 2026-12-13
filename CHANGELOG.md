@@ -28,6 +28,16 @@ be considered breaking changes.
 
 ### Added
 
+- Support for the NU8 testnet. Zallet follows NU8 on Testnet from height
+  4,726,000 (NU8 has no Mainnet activation height yet), and `regtest_nuparams`
+  accepts the NU8 consensus branch ID, so a regtest chain can schedule NU8.
+- `getrawtransaction` and `decoderawtransaction` report the coinbase bundle of
+  a v7 coinbase transaction as a `coinbase` object, with the fields
+  `blockHeight`, `blockSubsidy`, `blockSubsidyZat`, `lockboxDeposits`,
+  `coinbaseData` and, if the miner answered a poll, `minerPoll`. A v7 coinbase
+  transaction has no transparent input, so its `vin` is empty and has no
+  `coinbase` entry: detect it by the `coinbase` object instead.
+
 - A `database.max_connections` configuration option overrides the wallet
   database connection pool size. When unset (the default), Zallet sizes the
   pool automatically from the CPU count, floored so that foreground JSON-RPC
@@ -42,10 +52,21 @@ be considered breaking changes.
   packaging inputs. The artifacts are now signed in a separate job that runs no
   repository code and signs only files matching the digests recorded at build
   time. The published artifacts, their names and the signing key are unchanged.
+- Opening the wallet database now applies the schema migrations of the NU8
+  pre-release wallet crates. Zallet 0.1.0-beta.4 and earlier cannot open it
+  afterwards, so back it up before upgrading if you may need to roll back.
+- `z_listunifiedreceivers` reports a unified address's transparent receiver only
+  when it is a P2PKH or P2SH receiver; a post-quantum P2SH receiver is omitted.
+- `getrawtransaction` and `decoderawtransaction` return an error, rather than
+  panicking, when a transaction's authorizing data commitment cannot be computed.
 - The wallet database file is now created with a protected owner-only ACL on
   Windows, matching the owner-only mode `0600` it already used on Unix
   (previously it inherited the data directory's access control there). An
   existing database file is still tightened on Unix only.
+- `zallet rpc` now accepts bare values for known string parameters, preserves
+  JSON-quoted strings, and validates known methods' positional argument counts
+  locally. Methods unknown to this Zallet binary retain JSON-only parameter
+  parsing without a local count check.
 
 ### Fixed
 
@@ -88,6 +109,17 @@ be considered breaking changes.
   CPU quotas, so a container limited to one or two CPUs was the most common
   way to hit this. The connection pool is now also always sized with headroom
   above the connections sync retains.
+- `z_sendmany` and `z_shieldcoinbase` can spend transparent outputs held by a
+  P2SH address imported from a multisig redeem script when the wallet holds
+  enough member keys to meet its signature threshold (#797). These spends
+  previously failed with "Error: Query returned no rows". If too few keys are
+  available, transaction construction reports "Missing signing key" instead.
+- `z_sendmany` and `z_shieldcoinbase` report "Missing signing key" when spending
+  from a transparent pubkey imported without its private key, instead of
+  "Error: Query returned no rows".
+- `signmessage` reports "Private key not available" for a transparent pubkey
+  or address imported without its private key, instead of
+  "Error: Query returned no rows". P2SH addresses remain unsupported.
 
 ## [0.1.0-beta.4] - 2026-11-01
 

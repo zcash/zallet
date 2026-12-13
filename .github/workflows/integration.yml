@@ -1,5 +1,10 @@
 name: Trigger integration tests
 
+# A fork's run is a `pull_request_target` run on the base branch, so the
+# approval page would otherwise not say which commit is being approved. Other
+# events get an empty name, which falls back to GitHub's default.
+run-name: "${{ github.event_name == 'pull_request_target' && format('Integration tests for fork PR #{0} at {1}', github.event.pull_request.number, github.event.pull_request.head.sha) || '' }}"
+
 # Integration tests live in zcash/integration-tests and are kicked off by a
 # repository dispatch. Only dispatch for changes that could plausibly affect
 # their behavior: documentation, other CI/workflow, licensing, and
@@ -26,6 +31,24 @@ on:
       - '!supply-chain/**'
       # A change to the integration trigger itself is always tested.
       - '.github/workflows/integration.yml'
+  # Pull requests from forks. A fork's `pull_request` run gets no secrets, so
+  # it cannot dispatch; this event runs with them, from the base branch's copy
+  # of this workflow, and is held by the `integration-tests-fork-prs`
+  # environment until a maintainer approves the commit. The job never checks
+  # out or runs the pull request's code here: it only forwards the head SHA.
+  # The path list must match `pull_request` above.
+  pull_request_target:
+    paths:
+      - '**'
+      - '!book/**'
+      - '!**.md'
+      - '!.github/**'
+      - '!LICENSE-*'
+      - '!flake.nix'
+      - '!flake.lock'
+      - '!deny.toml'
+      - '!supply-chain/**'
+      - '.github/workflows/integration.yml'
   push:
     branches: main
     paths:
@@ -45,16 +68,53 @@ permissions: {}
 # Supersede an earlier dispatch for the same PR/branch: a rapid follow-up push
 # cancels the pending trigger job (the remote integration run is cancelled by
 # the matching concurrency group in zcash/integration-tests, keyed on the
-# `source_ref` sent below). `main` pushes are never cancelled.
+# `source_ref` sent below). `main` pushes are never cancelled. The group is
+# keyed on the pull request number, not `github.ref`, which is the base branch
+# for `pull_request_target`; the event name keeps a pull request's two events
+# from cancelling each other.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number && format('pr-{0}', github.event.pull_request.number) || github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'push' }}
 
 jobs:
   trigger-integration:
     name: Trigger integration tests
+    # Each pull request is handled by exactly one of its two events:
+    # `pull_request` for a branch in this repository, `pull_request_target`
+    # for a fork. The other event's job is skipped.
+    if: >-
+      github.event_name == 'push'
+      || (github.event_name == 'pull_request'
+          && github.event.pull_request.head.repo.full_name == github.repository)
+      || (github.event_name == 'pull_request_target'
+          && github.event.pull_request.head.repo.full_name != github.repository)
+    # The integration run builds and executes the dispatched commit next to
+    # zcash/integration-tests' credentials, so a fork's commit waits here for a
+    # required reviewer of this environment. Each new push needs a new approval.
+    #
+    # Approvers: approving runs the whole diff at the commit named in the run
+    # title, not only its Rust changes. Review `build.rs` files, `Cargo.toml`
+    # and `Cargo.lock` (new or changed dependencies), and tests before
+    # approving.
+    #
+    # The environment only deploys from `main`, so a fork's pull request
+    # against another base branch fails here instead of waiting for approval.
+    environment: ${{ github.event_name == 'pull_request_target' && 'integration-tests-fork-prs' || '' }}
     runs-on: ubuntu-latest
     steps:
+      # GitHub creates a missing environment on first use, with no protection
+      # rules. Refuse to dispatch a fork's commit unless the gate is in place.
+      - name: Check that the fork approval gate is configured
+        if: github.event_name == 'pull_request_target'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          REVIEWERS=$(gh api "repos/${GITHUB_REPOSITORY}/environments/integration-tests-fork-prs" --jq '[.protection_rules[] | select(.type == "required_reviewers") | .reviewers[]] | length')
+          if ! [[ "${REVIEWERS}" =~ ^[1-9][0-9]*$ ]]; then
+            echo "::error::The integration-tests-fork-prs environment has no required reviewers; refusing to dispatch a fork's commit."
+            exit 1
+          fi
+
       - name: Generate app token
         id: app-token
         uses: actions/create-github-app-token@29824e69f54612133e76f7eaac726eef6c875baf # v2.2.1
@@ -68,6 +128,8 @@ jobs:
           # full installation permissions.
           permission-contents: write
 
+      # Not honoured for a fork: its author controls the pull request body and
+      # could change it after the commit was approved.
       - name: Get requested test branch, if any
         id: test-branch
         if: github.event_name == 'pull_request'
@@ -81,14 +143,18 @@ jobs:
       - name: Trigger integration tests
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          # For `pull_request_target`, `github.sha` is the base branch: send the
+          # approved head commit, taken from the event rather than looked up, so
+          # a later push cannot change what was approved.
+          SHA: ${{ github.event_name == 'pull_request_target' && github.event.pull_request.head.sha || github.sha }}
           TEST_SHA: ${{ steps.test-branch.outputs.test_sha }}
           # Stable per-source key so the integration repo can cancel a
           # superseded run: the PR number for pull requests, otherwise the
           # branch name (e.g. `main`).
-          SOURCE_REF: ${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.ref_name }}
+          SOURCE_REF: ${{ github.event.pull_request.number && format('pr-{0}', github.event.pull_request.number) || github.ref_name }}
         run: >
           gh api repos/zcash/integration-tests/dispatches
           --field event_type="zallet-interop-request"
-          --field client_payload[sha]="$GITHUB_SHA"
+          --field client_payload[sha]="${SHA}"
           --field client_payload[test_sha]="${TEST_SHA}"
           --field client_payload[source_ref]="${SOURCE_REF}"

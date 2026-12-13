@@ -75,7 +75,7 @@ serde = { version = "1", features = ["serde_derive"] }
 semver = "1"
 serde_json = { version = "1", features = ["arbitrary_precision", "raw_value"] }
 toml = "0.9"
-zcash_address = "0.14"
+zcash_address = "=0.15.0-pre.1"
 
 # Randomness
 rand = "0.10"
@@ -117,10 +117,10 @@ tracing-log = "0.2"
 tracing-subscriber = "0.3"
 
 # Zcash consensus
-zcash_protocol = "0.11"
+zcash_protocol = "=0.12.0-pre.1"
 
 # Zcash payment protocols
-orchard = "0.16"
+orchard = "=0.17.0-pre.0"
 pczt = { version = "0.10", features = [
     "orchard",
     "sapling",
@@ -130,18 +130,18 @@ pczt = { version = "0.10", features = [
     "spend-finalizer",
     "tx-extractor",
 ] }
-sapling = { package = "sapling-crypto", version = "0.9" }
-transparent = { package = "zcash_transparent", version = "0.11" }
-zcash_encoding = "0.5"
-zcash_keys = { version = "0.17", features = [
+sapling = { package = "sapling-crypto", version = "=0.10.0-pre.0" }
+transparent = { package = "zcash_transparent", version = "=0.13.0-pre.1" }
+zcash_encoding = "=0.6.0-pre.0"
+zcash_keys = { version = "=0.18.0-pre.1", features = [
     "transparent-inputs",
     "sapling",
     "orchard",
     "transparent-key-encoding",
 ] }
-zcash_primitives = "0.31"
-zcash_proofs = "0.31"
-zcash_script = "0.6"
+zcash_primitives = "=0.32.0-pre.1"
+zcash_proofs = "=0.32.0-pre.0"
+zcash_script = "=0.7.0-pre.0"
 zcash_spec = "0.2"
 secp256k1 = { version = "0.33", features = ["global-context", "recovery"] }
 
@@ -169,11 +169,39 @@ bip32 = "0.2"
 # Zcashd wallet migration
 zewif = { version = "=1.0.0-rc.3" }
 zewif-zcashd = { version = "=0.1.0-rc.6" }
+# zewif-zcashd is still built on the zcash_protocol 0.11 stack, and takes a regtest
+# activation schedule of that version's `LocalNetwork` type. Remove this once
+# zewif-zcashd migrates to the NU8 librustzcash releases.
+zewif-zcashd-zcash_protocol = { package = "zcash_protocol", version = "0.11", features = ["local-consensus"] }
 which = "8.0"
 anyhow = "1.0"
 
 # lightwalletd (temporary)
 tonic = "0.14"
+
+[patch.crates-io]
+# NU8 testnet: the librustzcash core crates have published pre-releases (the
+# version requirements above), but the wallet crates built on them
+# (zcash_client_backend, zcash_client_sqlite, pczt, ...) are not yet released.
+# Build the whole librustzcash stack from the commit the pre-releases were cut
+# from: patching only the wallet crates would pull a second, git-sourced copy of
+# each core crate in through their path dependencies. Keep this rev identical in
+# every workspace manifest (utils/check-lockstep.sh), and remove it once the
+# wallet crates are published.
+equihash = { git = "https://github.com/zcash/librustzcash", rev = "acac696a0261ae7810003e3200897fdb37e3cace" }
+f4jumble = { git = "https://github.com/zcash/librustzcash", rev = "acac696a0261ae7810003e3200897fdb37e3cace" }
+pczt = { git = "https://github.com/zcash/librustzcash", rev = "acac696a0261ae7810003e3200897fdb37e3cace" }
+zcash_address = { git = "https://github.com/zcash/librustzcash", rev = "acac696a0261ae7810003e3200897fdb37e3cace" }
+zcash_client_backend = { git = "https://github.com/zcash/librustzcash", rev = "acac696a0261ae7810003e3200897fdb37e3cace" }
+zcash_client_sqlite = { git = "https://github.com/zcash/librustzcash", rev = "acac696a0261ae7810003e3200897fdb37e3cace" }
+zcash_encoding = { git = "https://github.com/zcash/librustzcash", rev = "acac696a0261ae7810003e3200897fdb37e3cace" }
+zcash_keys = { git = "https://github.com/zcash/librustzcash", rev = "acac696a0261ae7810003e3200897fdb37e3cace" }
+zcash_pool_migration = { git = "https://github.com/zcash/librustzcash", rev = "acac696a0261ae7810003e3200897fdb37e3cace" }
+zcash_primitives = { git = "https://github.com/zcash/librustzcash", rev = "acac696a0261ae7810003e3200897fdb37e3cace" }
+zcash_proofs = { git = "https://github.com/zcash/librustzcash", rev = "acac696a0261ae7810003e3200897fdb37e3cace" }
+zcash_protocol = { git = "https://github.com/zcash/librustzcash", rev = "acac696a0261ae7810003e3200897fdb37e3cace" }
+zcash_transparent = { git = "https://github.com/zcash/librustzcash", rev = "acac696a0261ae7810003e3200897fdb37e3cace" }
+zip321 = { git = "https://github.com/zcash/librustzcash", rev = "acac696a0261ae7810003e3200897fdb37e3cace" }
 
 [profile.release]
 debug = "line-tables-only"

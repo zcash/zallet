@@ -20,6 +20,23 @@ should be considered breaking changes.
 
 ## [Unreleased]
 
+### Changed
+
+- Now built against the Zebra 8.0.0-rc.1 crates (`zebra-state` 21, `zebra-rpc`
+  24 and `zebra-chain` 19), up from the Zebra 7.0.0 crates. They follow NU8 on
+  Testnet (height 4,726,000).
+
+  This backend now requires the on-disk state format **v30.0.0**, so the
+  `zebrad` writing the cache must be Zebra 8.0.0-rc.1 or later. Do not use
+  8.0.0-rc.0: it also writes v30, but computes a different ZIP 248 authorizing
+  digest for v7 transactions, and from NU8 would disagree with other nodes on
+  blocks that contain v7 transactions with transparent inputs. Upgrade `zebrad`
+  and `zallet-zebra` together: `zebrad` 8 moves an existing v29 cache to v30
+  automatically on first start, without a resync, and this backend cannot read
+  a v29 cache. Keep a backup of the v29 cache if you may need to roll back.
+- On regtest, the NU8 activation height from `regtest_nuparams` is passed to
+  Zebra's read-state parameters.
+
 ## [0.1.0-beta.4] - 2026-11-01
 
 ### Changed

@@ -26,7 +26,7 @@ pub(crate) fn call(params: &Network, hexstring: &str) -> Response {
 
     let size = tx_bytes.len() as u64;
 
-    Ok(tx_to_json(params, tx, size))
+    tx_to_json(params, tx, size)
 }
 
 #[cfg(test)]

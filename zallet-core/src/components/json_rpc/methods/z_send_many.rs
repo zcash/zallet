@@ -48,7 +48,7 @@ use crate::{
     prelude::APP,
 };
 
-#[cfg(feature = "zcashd-import")]
+#[cfg(all(zallet_build = "wallet", feature = "transparent-key-import"))]
 use crate::components::json_rpc::utils::{
     decrypt_standalone_transparent_keys, standalone_transparent_receivers,
 };
@@ -178,19 +178,19 @@ pub(crate) async fn call<C: Chain>(
         // Read which of the account's receivers are standalone imports while the staged
         // connection is still held; the matching keys are decrypted below, after it is
         // released.
-        #[cfg(feature = "zcashd-import")]
-        let standalone_addrs = standalone_transparent_receivers(handle.as_ref(), account.id())?;
+        #[cfg(all(zallet_build = "wallet", feature = "transparent-key-import"))]
+        let standalone_pubkeys = standalone_transparent_receivers(handle.as_ref(), account.id())?;
 
         (
             account,
             proposal,
-            #[cfg(feature = "zcashd-import")]
-            standalone_addrs,
+            #[cfg(all(zallet_build = "wallet", feature = "transparent-key-import"))]
+            standalone_pubkeys,
         )
     };
-    #[cfg(feature = "zcashd-import")]
-    let (account, proposal, standalone_addrs) = staged;
-    #[cfg(not(feature = "zcashd-import"))]
+    #[cfg(all(zallet_build = "wallet", feature = "transparent-key-import"))]
+    let (account, proposal, standalone_pubkeys) = staged;
+    #[cfg(not(all(zallet_build = "wallet", feature = "transparent-key-import")))]
     let (account, proposal) = staged;
 
     let derivation = account.source().key_derivation().ok_or_else(|| {
@@ -213,9 +213,9 @@ pub(crate) async fn call<C: Chain>(
         UnifiedSpendingKey::from_seed(&params, seed.expose_secret(), derivation.account_index())
             .map_err(|e| LegacyCode::InvalidAddressOrKey.with_message(e.to_string()))?;
 
-    #[cfg(feature = "zcashd-import")]
+    #[cfg(all(zallet_build = "wallet", feature = "transparent-key-import"))]
     let standalone_keys =
-        decrypt_standalone_transparent_keys(&keystore, &standalone_addrs, &proposal).await?;
+        decrypt_standalone_transparent_keys(&keystore, &standalone_pubkeys, &proposal).await?;
 
     // TODO: verify that the proposal satisfies the requested privacy policy
 
@@ -234,9 +234,9 @@ pub(crate) async fn call<C: Chain>(
             account.id(),
             usk.to_unified_full_viewing_key(),
             proposal,
-            #[cfg(feature = "zcashd-import")]
+            #[cfg(all(zallet_build = "wallet", feature = "transparent-key-import"))]
             SpendingKeys::new(usk, standalone_keys),
-            #[cfg(not(feature = "zcashd-import"))]
+            #[cfg(not(all(zallet_build = "wallet", feature = "transparent-key-import")))]
             SpendingKeys::from_unified_spending_key(usk),
         ),
     ))
@@ -409,7 +409,7 @@ mod tests {
             account in arb_account(),
         ) {
             let Some(ua) = ua_from(&seed, account) else { return Ok(()) };
-            let Some(&taddr) = ua.transparent() else { return Ok(()) };
+            let Some(&taddr) = ua.transparent().and_then(|r| r.legacy()) else { return Ok(()) };
 
             let policy = spend_policy_for(&Address::Transparent(taddr));
 
@@ -513,7 +513,7 @@ mod tests {
             // The transparent receiver's presence must make no difference to the
             // permitted pools, so the property quantifies over it.
             let transparent = include_transparent
-                .then(|| ua.transparent().copied())
+                .then(|| ua.transparent().and_then(|r| r.legacy()).copied())
                 .flatten();
 
             let orchard_pools = BTreeSet::from([ShieldedPool::Orchard, ShieldedPool::Ironwood]);
@@ -566,7 +566,7 @@ mod tests {
             account in arb_account(),
         ) {
             let Some(ua) = ua_from(&seed, account) else { return Ok(()) };
-            let Some(&taddr) = ua.transparent() else { return Ok(()) };
+            let Some(&taddr) = ua.transparent().and_then(|r| r.legacy()) else { return Ok(()) };
 
             let transparent_source = spend_policy_for(&Address::Transparent(taddr));
             prop_assert_eq!(

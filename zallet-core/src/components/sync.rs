@@ -586,6 +586,10 @@ const TREE_DIVERGENCE_BACKOFF: &[Duration] = &[
 fn is_tree_divergence(error: &SyncError) -> bool {
     match error {
         SyncError::Tree(_) => true,
+        // `put_blocks` reports a tree insertion conflict as a continuity error.
+        SyncError::Scan(zcash_client_backend::scanning::ScanError::CommitmentTreeConflict {
+            ..
+        }) => true,
         SyncError::Other(e) => matches!(
             **e,
             SqliteClientError::PutBlocksCommitmentTree { .. }
@@ -1306,7 +1310,7 @@ async fn service_address_request<V: ChainView>(
     )?;
     let any_spent = our_outputs.iter().any(|output| {
         let outpoint = output.outpoint();
-        !chain_unspent.contains(&(*outpoint.txid(), outpoint.n()))
+        !chain_unspent.contains(&(TxId::from_bytes(*outpoint.hash()), outpoint.n()))
     });
 
     if any_spent {

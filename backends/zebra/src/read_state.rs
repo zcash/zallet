@@ -129,6 +129,7 @@ pub fn network_to_zebra<P: Parameters>(
                 nu6_2: height(NetworkUpgrade::Nu6_2),
                 nu6_3: height(NetworkUpgrade::Nu6_3),
                 nu7: height(NetworkUpgrade::Nu7),
+                nu8: height(NetworkUpgrade::Nu8),
             };
             Ok(ZebraNetwork::new_regtest(heights.into()))
         }

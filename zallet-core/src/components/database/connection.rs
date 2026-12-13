@@ -9,7 +9,7 @@ use nonempty::NonEmpty;
 use rand::{rand_core::UnwrapErr, rngs::SysRng};
 use secrecy::SecretVec;
 use shardtree::{ShardTree, error::ShardTreeError};
-use transparent::{address::TransparentAddress, bundle::OutPoint, keys::TransparentKeyScope};
+use transparent::{address::TransparentAddress, bundle::OutPoint};
 use zcash_client_backend::{
     address::UnifiedAddress,
     data_api::{
@@ -30,6 +30,7 @@ use zcash_client_backend::{
     },
 };
 use zcash_client_sqlite::{WalletDb, error::SqliteClientError, util::SystemClock};
+use zcash_keys::keys::transparent::TransparentKeyScope;
 use zcash_primitives::{block::BlockHash, transaction::Transaction};
 use zcash_protocol::{ShieldedPool, consensus::BlockHeight};
 use zip32::DiversifierIndex;
@@ -822,7 +823,8 @@ impl WalletWrite for DbConnection {
         &mut self,
         from_state: &ChainState,
         blocks: Vec<zcash_client_backend::data_api::ScannedBlock<<Self as WalletRead>::AccountId>>,
-    ) -> Result<(), <Self as WalletRead>::Error> {
+    ) -> Result<(), zcash_client_backend::data_api::PutBlocksError<<Self as WalletRead>::Error>>
+    {
         self.with_mut(|mut db_data| db_data.put_blocks(from_state, blocks))
     }
 

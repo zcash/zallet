@@ -32,6 +32,7 @@ pub(crate) const NETWORK_UPGRADES: &[consensus::BranchId] = &[
     consensus::BranchId::Nu6_2,
     consensus::BranchId::Nu6_3,
     consensus::BranchId::Nu7,
+    consensus::BranchId::Nu8,
 ];
 
 impl Network {
@@ -80,6 +81,7 @@ impl Network {
                     nu6_2: height(consensus::BranchId::Nu6_2),
                     nu6_3: height(consensus::BranchId::Nu6_3),
                     nu7: height(consensus::BranchId::Nu7),
+                    nu8: height(consensus::BranchId::Nu8),
                 })
             }
         }

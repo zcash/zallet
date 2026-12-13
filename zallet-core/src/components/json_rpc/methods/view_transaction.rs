@@ -8,7 +8,7 @@ use orchard::note_encryption::{
 use rusqlite::{OptionalExtension, named_params};
 use schemars::JsonSchema;
 use serde::Serialize;
-use transparent::{bundle::TxOut, keys::TransparentKeyScope};
+use transparent::bundle::TxOut;
 use zcash_address::{
     ToAddress, ZcashAddress,
     unified::{self, Encoding},
@@ -16,8 +16,9 @@ use zcash_address::{
 use zcash_client_backend::data_api::WalletRead;
 use zcash_client_sqlite::{AccountUuid, error::SqliteClientError};
 use zcash_keys::encoding::AddressCodec;
+use zcash_keys::keys::transparent::TransparentKeyScope;
 use zcash_note_encryption::{try_note_decryption, try_output_recovery_with_ovk};
-use zcash_primitives::block::Block;
+use zcash_primitives::{block::Block, transaction::coinbase::is_coinbase};
 use zcash_protocol::{
     ShieldedPool, TxId,
     consensus::{BlockHeight, Parameters},
@@ -444,20 +445,20 @@ pub(crate) async fn call<C: Chain>(
     // transaction amplify peak memory without bound.
     let mut spent_outputs = Vec::new();
     if let Some(bundle) = tx.transparent_bundle()
-        && !bundle.is_coinbase()
+        && !is_coinbase(&tx)
     {
-        for input in &bundle.vin {
+        for input in bundle.vin() {
             let index = input.prevout().n();
             spent_outputs.push(
                 chain_view
-                    .get_transaction(*input.prevout().txid())
+                    .get_transaction(TxId::from_bytes(*input.prevout().hash()))
                     .await
                     .map(|prev_tx| {
                         prev_tx.and_then(|prev_tx| {
                             prev_tx
                                 .inner()
                                 .transparent_bundle()
-                                .and_then(|b| output_at(&b.vout, index))
+                                .and_then(|b| output_at(b.vout(), index))
                         })
                     }),
             );
@@ -750,10 +751,10 @@ pub(crate) async fn call<C: Chain>(
 
     if let Some(bundle) = tx.transparent_bundle() {
         // Skip transparent inputs for coinbase transactions (as they are not spends).
-        if !bundle.is_coinbase() {
+        if !is_coinbase(&tx) {
             // Transparent inputs, paired with their prefetched spent outputs.
-            for ((input, idx), spent_output) in bundle.vin.iter().zip(0u16..).zip(spent_outputs) {
-                let txid_prev = input.prevout().txid().to_string();
+            for ((input, idx), spent_output) in bundle.vin().iter().zip(0u16..).zip(spent_outputs) {
+                let txid_prev = TxId::from_bytes(*input.prevout().hash()).to_string();
 
                 // An input whose spent output cannot be found has no known value or
                 // address, so it is left out of `spends`. Its value is then missing
@@ -846,7 +847,7 @@ pub(crate) async fn call<C: Chain>(
 
     if let Some(bundle) = tx.transparent_bundle() {
         // Transparent outputs
-        for (output, idx) in bundle.vout.iter().zip(0..) {
+        for (output, idx) in bundle.vout().iter().zip(0..) {
             let (account_uuid, address, outgoing, wallet_internal) =
                 match output.recipient_address() {
                     None => (None, None, None, false),
@@ -1130,14 +1131,7 @@ impl WalletTxInfo {
             }
         };
 
-        let generated = if tx
-            .transparent_bundle()
-            .is_some_and(|bundle| bundle.is_coinbase())
-        {
-            Some(true)
-        } else {
-            None
-        };
+        let generated = if is_coinbase(tx) { Some(true) } else { None };
 
         let mut status = "waiting";
 
@@ -1180,11 +1174,7 @@ impl WalletTxInfo {
 }
 
 fn is_expired_tx(tx: &zcash_primitives::transaction::Transaction, height: BlockHeight) -> bool {
-    if tx.expiry_height() == 0.into()
-        || tx
-            .transparent_bundle()
-            .is_some_and(|bundle| bundle.is_coinbase())
-    {
+    if tx.expiry_height() == 0.into() || is_coinbase(tx) {
         false
     } else {
         height > tx.expiry_height()
@@ -1196,7 +1186,7 @@ fn is_expired_tx(tx: &zcash_primitives::transaction::Transaction, height: BlockH
 ///
 /// Used by the prefetch so a transaction that spends one output of a previous
 /// transaction with many outputs retains only the spent output, not the whole vector.
-fn output_at(outputs: &[TxOut], index: u32) -> Option<TxOut> {
+fn output_at(outputs: &[TxOut<Zatoshis>], index: u32) -> Option<TxOut<Zatoshis>> {
     usize::try_from(index)
         .ok()
         .and_then(|index| outputs.get(index).cloned())
@@ -1209,8 +1199,8 @@ fn output_at(outputs: &[TxOut], index: u32) -> Option<TxOut> {
 /// was missing (so the output cannot be found). Returns an RPC error if the chain lookup
 /// itself failed.
 fn spent_transparent_output(
-    spent_output: Result<Option<TxOut>, ChainError>,
-) -> RpcResult<Option<TxOut>> {
+    spent_output: Result<Option<TxOut<Zatoshis>>, ChainError>,
+) -> RpcResult<Option<TxOut<Zatoshis>>> {
     spent_output.map_err(|e| {
         LegacyCode::Database.with_message(format!("Failed to fetch a spent output: {e}"))
     })
@@ -1246,11 +1236,12 @@ mod tests {
     }
 
     /// A transparent output with `value` zatoshis and an empty script.
-    fn txout(value: u64) -> TxOut {
+    fn txout(value: u64) -> TxOut<Zatoshis> {
         // The encoding is the little-endian value, then a zero-length script.
         let mut bytes = value.to_le_bytes().to_vec();
         bytes.push(0);
-        TxOut::read(&mut &bytes[..]).expect("a well-formed output encoding")
+        zcash_primitives::transaction::components::transparent::read_txout(&mut &bytes[..])
+            .expect("a well-formed output encoding")
     }
 
     #[test]

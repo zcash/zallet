@@ -6,8 +6,14 @@ use serde::Serialize;
 use transparent::bundle::{TxIn, TxOut};
 use zcash_encoding::ReverseHex;
 use zcash_primitives::block::BlockHash;
-use zcash_primitives::transaction::TxVersion;
-use zcash_protocol::{TxId, value::ZatBalance};
+use zcash_primitives::transaction::{
+    TxVersion,
+    zip248::{CoinbaseBundle, MinerSignals},
+};
+use zcash_protocol::{
+    TxId,
+    value::{ZatBalance, Zatoshis},
+};
 use zcash_script::script::{Asm, Code};
 
 use super::decode_script::{TransparentScript, script_to_json};
@@ -128,6 +134,8 @@ pub(crate) struct TransactionDetails {
     expiryheight: Option<u32>,
 
     /// The transparent inputs to the transaction.
+    ///
+    /// Empty for a v7 coinbase transaction, which is described by `coinbase` instead.
     vin: Vec<TransparentInput>,
 
     /// The transparent outputs from the transaction.
@@ -181,6 +189,12 @@ pub(crate) struct TransactionDetails {
     #[serde(skip_serializing_if = "Option::is_none")]
     ironwood: Option<Orchard>,
 
+    /// The coinbase bundle of a v7 coinbase transaction, which has no transparent input.
+    ///
+    /// Omitted if this is not a v7 coinbase transaction.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    coinbase: Option<Coinbase>,
+
     /// The `joinSplitSig` public validating key.
     ///
     /// Encoded as a byte-reversed hex string for legacy reasons.
@@ -198,6 +212,68 @@ pub(crate) struct TransactionDetails {
     #[serde(rename = "joinSplitSig")]
     #[serde(skip_serializing_if = "Option::is_none")]
     join_split_sig: Option<String>,
+}
+
+/// The coinbase bundle of a v7 coinbase transaction (ZIP 248).
+#[derive(Clone, Debug, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct Coinbase {
+    /// The height of the block.
+    block_height: u32,
+
+    /// The block subsidy in ZEC.
+    block_subsidy: JsonZec,
+
+    /// The block subsidy in zatoshis.
+    block_subsidy_zat: u64,
+
+    /// The parts of the block subsidy that go into lockboxes.
+    lockbox_deposits: Vec<LockboxDeposit>,
+
+    /// The data that the miner chose, encoded as a hex string.
+    coinbase_data: String,
+
+    /// The miner's answers to a poll.
+    ///
+    /// Omitted if the miner answered no poll.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    miner_poll: Option<MinerPoll>,
+}
+
+/// A deposit into a lockbox in a v7 coinbase transaction.
+#[derive(Clone, Debug, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+struct LockboxDeposit {
+    /// The lockbox identifier.
+    lockbox_id: u64,
+
+    /// The value in ZEC.
+    value: JsonZec,
+
+    /// The value in zatoshis.
+    value_zat: u64,
+}
+
+/// The miner's answers to a poll in a v7 coinbase transaction.
+#[derive(Clone, Debug, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+struct MinerPoll {
+    /// The digest of the poll, encoded as a hex string.
+    poll_digest: String,
+
+    /// The answers, in ascending order of signal code.
+    signals: Vec<MinerSignal>,
+}
+
+/// One of the miner's answers to a poll in a v7 coinbase transaction.
+#[derive(Clone, Debug, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+struct MinerSignal {
+    /// The code of the question.
+    signal_code: u8,
+
+    /// The miner's level of support.
+    level_of_support: u8,
 }
 
 #[derive(Clone, Debug, Serialize, JsonSchema)]
@@ -490,7 +566,7 @@ pub(crate) async fn call<C: Chain>(
         .map(|s| {
             ReverseHex::decode(&s)
                 .map(BlockHash)
-                .ok_or_else(|| LegacyCode::InvalidParameter.with_static("invalid blockhash"))
+                .map_err(|_| LegacyCode::InvalidParameter.with_static("invalid blockhash"))
         })
         .transpose()?;
 
@@ -554,7 +630,7 @@ pub(crate) async fn call<C: Chain>(
     Ok(ResultType::Verbose(Box::new(Transaction {
         in_active_chain,
         hex: tx_hex,
-        inner: tx_to_json(wallet.params(), tx, size),
+        inner: tx_to_json(wallet.params(), tx, size)?,
         blockhash,
         height,
         confirmations,
@@ -568,18 +644,19 @@ pub(super) fn tx_to_json(
     params: &Network,
     tx: zcash_primitives::transaction::Transaction,
     size: u64,
-) -> TransactionDetails {
+) -> RpcResult<TransactionDetails> {
     let overwintered = tx.version().has_overwinter();
 
+    let is_coinbase = zcash_primitives::transaction::coinbase::is_coinbase(&tx);
     let (vin, vout) = match tx.transparent_bundle() {
         Some(bundle) => (
             bundle
-                .vin
+                .vin()
                 .iter()
-                .map(|tx_in| TransparentInput::encode(tx_in, bundle.is_coinbase()))
+                .map(|tx_in| TransparentInput::encode(tx_in, is_coinbase))
                 .collect(),
             bundle
-                .vout
+                .vout()
                 .iter()
                 .zip(0..)
                 .map(|txout| TransparentOutput::encode(params, txout))
@@ -647,9 +724,17 @@ pub(super) fn tx_to_json(
         .has_ironwood()
         .then(|| Orchard::encode(tx.ironwood_bundle()));
 
-    TransactionDetails {
+    // A parsed transaction carries every bundle it commits to, so no external
+    // bundle digests are supplied.
+    let auth_commitment = tx.auth_commitment(&()).map_err(|e| {
+        LegacyCode::Deserialization.with_message(format!(
+            "Failed to compute the authorizing data commitment: {e:?}"
+        ))
+    })?;
+
+    Ok(TransactionDetails {
         txid: tx.txid().to_string(),
-        authdigest: ReverseHex::encode(&tx.auth_commitment().as_bytes().try_into().unwrap()),
+        authdigest: ReverseHex::encode(&auth_commitment.as_bytes().try_into().unwrap()),
         size,
         overwintered,
         version: tx.version().header() & 0x7FFFFFFF,
@@ -667,10 +752,48 @@ pub(super) fn tx_to_json(
         binding_sig,
         orchard,
         ironwood,
+        coinbase: tx.coinbase_bundle().map(Coinbase::encode),
         #[cfg(zallet_unimplemented)]
         join_split_pub_key,
         #[cfg(zallet_unimplemented)]
         join_split_sig,
+    })
+}
+
+impl Coinbase {
+    pub(super) fn encode(bundle: &CoinbaseBundle) -> Self {
+        Self {
+            block_height: bundle.block_height().into(),
+            block_subsidy: value_from_zatoshis(bundle.block_subsidy()),
+            block_subsidy_zat: bundle.block_subsidy().into_u64(),
+            lockbox_deposits: bundle
+                .lockbox_deposits()
+                .iter()
+                .map(|(lockbox_id, value)| LockboxDeposit {
+                    lockbox_id: lockbox_id.to_u64(),
+                    value: value_from_zatoshis(*value),
+                    value_zat: value.into_u64(),
+                })
+                .collect(),
+            coinbase_data: hex::encode(bundle.coinbase_data()),
+            miner_poll: bundle.miner_signals().map(MinerPoll::encode),
+        }
+    }
+}
+
+impl MinerPoll {
+    fn encode(poll: &MinerSignals) -> Self {
+        Self {
+            poll_digest: hex::encode(poll.poll_digest().to_bytes()),
+            signals: poll
+                .signals()
+                .iter()
+                .map(|signal| MinerSignal {
+                    signal_code: signal.signal_code().to_u8(),
+                    level_of_support: signal.level_of_support().to_u8(),
+                })
+                .collect(),
+        }
     }
 }
 
@@ -706,7 +829,7 @@ impl TransparentInput {
 }
 
 impl TransparentOutput {
-    pub(super) fn encode(params: &Network, (tx_out, n): (&TxOut, u16)) -> Self {
+    pub(super) fn encode(params: &Network, (tx_out, n): (&TxOut<Zatoshis>, u16)) -> Self {
         let script_bytes = &tx_out.script_pubkey().0.0;
         let script_code = Code(script_bytes.to_vec());
 
@@ -816,6 +939,80 @@ mod tests {
 
     const MAINNET: &Network = &Network::Consensus(zcash_protocol::consensus::Network::MainNetwork);
     const V1_TX_HEX: &str = "0100000001a15d57094aa7a21a28cb20b59aab8fc7d1149a3bdbcddba9c622e4f5f6a99ece010000006c493046022100f93bb0e7d8db7bd46e40132d1f8242026e045f03a0efe71bbb8e3f475e970d790221009337cd7f1f929f00cc6ff01f03729b069a7c21b59b1736ddfee5db5946c5da8c0121033b9b137ee87d5a812d6f506efdd37f0affa7ffc310711c06c7f3e097c9447c52ffffffff0100e1f505000000001976a9140389035a9225b3839e2bbf32d826a1e222031fd888ac00000000";
+
+    /// A v7 coinbase transaction has no transparent input; its coinbase bundle is
+    /// reported as the `coinbase` object, with and without a miner poll.
+    #[test]
+    fn v7_coinbase_bundle_encoding() {
+        use zcash_primitives::transaction::zip248::{
+            LevelOfSupport, LockboxId, MinerSignal, MinerSignals, POLL_DIGEST_SIZE, PollDigest,
+            SignalCode,
+        };
+        use zcash_protocol::{consensus::BlockHeight, value::COIN};
+
+        /// The NU8 activation height on Testnet.
+        const HEIGHT: u32 = 4_726_000;
+        /// An arbitrary subsidy that is a whole number of ZEC.
+        const SUBSIDY: Zatoshis = Zatoshis::const_from_u64(3 * COIN);
+        /// An arbitrary deposit, smaller than the subsidy.
+        const DEPOSIT: Zatoshis = Zatoshis::const_from_u64(COIN);
+        /// Arbitrary miner-chosen data.
+        const DATA: [u8; 2] = [0xab, 0xcd];
+        /// The byte that an arbitrary poll digest repeats.
+        const DIGEST_BYTE: u8 = 0x11;
+        const DIGEST: PollDigest = PollDigest::new([DIGEST_BYTE; POLL_DIGEST_SIZE]);
+        const SIGNAL_CODE: u8 = 7;
+        const LEVEL_OF_SUPPORT: u8 = 2;
+
+        let bundle = |miner_signals| {
+            CoinbaseBundle::from_parts(
+                BlockHeight::from_u32(HEIGHT),
+                SUBSIDY,
+                vec![(LockboxId::DEFERRED_POOL, DEPOSIT)],
+                DATA.to_vec(),
+                miner_signals,
+            )
+            .expect("the parts satisfy the ZIP 248 constraints")
+        };
+        let without_poll = serde_json::json!({
+            "blockHeight": HEIGHT,
+            "blockSubsidy": value_from_zatoshis(SUBSIDY),
+            "blockSubsidyZat": SUBSIDY.into_u64(),
+            "lockboxDeposits": [{
+                "lockboxId": LockboxId::DEFERRED_POOL.to_u64(),
+                "value": value_from_zatoshis(DEPOSIT),
+                "valueZat": DEPOSIT.into_u64(),
+            }],
+            "coinbaseData": hex::encode(DATA),
+        });
+
+        assert_eq!(
+            serde_json::to_value(Coinbase::encode(&bundle(None))).unwrap(),
+            without_poll,
+        );
+
+        let signals = MinerSignals::from_parts(
+            vec![MinerSignal::from_parts(
+                SignalCode::new(SIGNAL_CODE),
+                LevelOfSupport::new(LEVEL_OF_SUPPORT),
+            )],
+            DIGEST,
+        )
+        .expect("a single signal is a valid signal list");
+        let mut with_poll = without_poll;
+        with_poll["minerPoll"] = serde_json::json!({
+            "pollDigest": hex::encode([DIGEST_BYTE; POLL_DIGEST_SIZE]),
+            "signals": [{
+                "signalCode": SIGNAL_CODE,
+                "levelOfSupport": LEVEL_OF_SUPPORT,
+            }],
+        });
+
+        assert_eq!(
+            serde_json::to_value(Coinbase::encode(&bundle(Some(signals)))).unwrap(),
+            with_poll,
+        );
+    }
 
     #[test]
     fn decode_v1_transaction() {

@@ -35,20 +35,20 @@ futures = "0.3"
 hex = "0.4"
 i18n-embed = { version = "0.16", features = ["fluent-system", "desktop-requester"] }
 incrementalmerkletree = { version = "0.9", features = ["legacy-api"] }
-orchard = "0.16"
-sapling = { package = "sapling-crypto", version = "0.9" }
+orchard = "=0.17.0-pre.0"
+sapling = { package = "sapling-crypto", version = "=0.10.0-pre.0" }
 serde = { version = "1", features = ["serde_derive"] }
 jsonrpsee = { version = "0.24", features = ["async-client"] }
 jsonrpsee-http-client = { version = "0.24", default-features = false }
 tokio = { version = "1", features = ["net", "rt-multi-thread"] }
 tower = { version = "0.4", features = ["timeout"] }
-transparent = { package = "zcash_transparent", version = "0.11" }
+transparent = { package = "zcash_transparent", version = "=0.13.0-pre.1" }
 zcash_client_backend = "0.25"
-zcash_primitives = "0.31"
-zcash_protocol = "0.11"
-zebra-chain = "15"
-zebra-rpc = "19"
-zebra-state = { version = "16", features = ["indexer"] }
+zcash_primitives = "=0.32.0-pre.1"
+zcash_protocol = "=0.12.0-pre.1"
+zebra-chain = "19"
+zebra-rpc = "24"
+zebra-state = { version = "21", features = ["indexer"] }
 
 [dev-dependencies]
 abscissa_core = { version = "0.9", features = ["testing"] }
@@ -75,6 +75,29 @@ rpc-cli = ["zallet-core/rpc-cli"]
 tokio-console = ["zallet-core/tokio-console"]
 
 [patch.crates-io]
+# NU8 testnet: the librustzcash core crates have published pre-releases (the
+# version requirements above), but the wallet crates built on them
+# (zcash_client_backend, zcash_client_sqlite, pczt, ...) are not yet released.
+# Build the whole librustzcash stack from the commit the pre-releases were cut
+# from: patching only the wallet crates would pull a second, git-sourced copy of
+# each core crate in through their path dependencies. Keep this rev identical in
+# every workspace manifest (utils/check-lockstep.sh), and remove it once the
+# wallet crates are published.
+equihash = { git = "https://github.com/zcash/librustzcash", rev = "acac696a0261ae7810003e3200897fdb37e3cace" }
+f4jumble = { git = "https://github.com/zcash/librustzcash", rev = "acac696a0261ae7810003e3200897fdb37e3cace" }
+pczt = { git = "https://github.com/zcash/librustzcash", rev = "acac696a0261ae7810003e3200897fdb37e3cace" }
+zcash_address = { git = "https://github.com/zcash/librustzcash", rev = "acac696a0261ae7810003e3200897fdb37e3cace" }
+zcash_client_backend = { git = "https://github.com/zcash/librustzcash", rev = "acac696a0261ae7810003e3200897fdb37e3cace" }
+zcash_client_sqlite = { git = "https://github.com/zcash/librustzcash", rev = "acac696a0261ae7810003e3200897fdb37e3cace" }
+zcash_encoding = { git = "https://github.com/zcash/librustzcash", rev = "acac696a0261ae7810003e3200897fdb37e3cace" }
+zcash_history = { git = "https://github.com/zcash/librustzcash", rev = "acac696a0261ae7810003e3200897fdb37e3cace" }
+zcash_keys = { git = "https://github.com/zcash/librustzcash", rev = "acac696a0261ae7810003e3200897fdb37e3cace" }
+zcash_pool_migration = { git = "https://github.com/zcash/librustzcash", rev = "acac696a0261ae7810003e3200897fdb37e3cace" }
+zcash_primitives = { git = "https://github.com/zcash/librustzcash", rev = "acac696a0261ae7810003e3200897fdb37e3cace" }
+zcash_proofs = { git = "https://github.com/zcash/librustzcash", rev = "acac696a0261ae7810003e3200897fdb37e3cace" }
+zcash_protocol = { git = "https://github.com/zcash/librustzcash", rev = "acac696a0261ae7810003e3200897fdb37e3cace" }
+zcash_transparent = { git = "https://github.com/zcash/librustzcash", rev = "acac696a0261ae7810003e3200897fdb37e3cace" }
+zip321 = { git = "https://github.com/zcash/librustzcash", rev = "acac696a0261ae7810003e3200897fdb37e3cace" }
 # Use libc++ when requested by the StageX musl builder. This upstream fix landed
 # after rocksdb 0.24.0 and can return to crates.io with the next release.
 librocksdb-sys = { git = "https://github.com/rust-rocksdb/rust-rocksdb.git", rev = "0442de85de82234643b5ba0a8f66a13ecf31b17d" }

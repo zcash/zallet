@@ -1342,6 +1342,7 @@ mod tests {
             nu6_2: None,
             nu6_3: None,
             nu7: None,
+            nu8: None,
         })
     }
 
@@ -1373,6 +1374,7 @@ mod tests {
             BranchId::Nu6_2,
             BranchId::Nu6_3,
             BranchId::Nu7,
+            BranchId::Nu8,
         ] {
             assert_eq!(
                 scheduled_activation_height(&params, branch),

@@ -1,4 +1,11 @@
 rules:
+  dangerous-triggers:
+    ignore:
+      # `pull_request_target` is how a fork's pull request reaches the dispatch
+      # credentials. The job checks out and runs nothing from the pull request;
+      # it forwards the head SHA, and only after a required reviewer of the
+      # `integration-tests-fork-prs` environment approves that commit.
+      - integration.yml
   secrets-outside-env:
     ignore:
       - ci.yml

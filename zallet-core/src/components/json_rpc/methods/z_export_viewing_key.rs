@@ -144,7 +144,10 @@ pub(crate) async fn call(
             // The account was selected by matching the address against the stored
             // UFVK, but the exported key is re-derived from the seed. Ensure the two
             // agree, so we never export a key that does not view the queried address.
-            let derived_dfvk = usk.sapling().to_diversifiable_full_viewing_key();
+            let sapling_sk = usk
+                .sapling()
+                .ok_or_else(|| LegacyCode::Wallet.with_static("Sapling key not available"))?;
+            let derived_dfvk = sapling_sk.to_diversifiable_full_viewing_key();
             if ufvk
                 .sapling()
                 .is_none_or(|dfvk| dfvk.to_bytes() != derived_dfvk.to_bytes())
@@ -156,7 +159,7 @@ pub(crate) async fn call(
             // Only ExtendedFullViewingKey carries the chain code needed for bech32 encoding;
             // DiversifiableFullViewingKey can't be used here.
             #[allow(deprecated)]
-            let extfvk = usk.sapling().to_extended_full_viewing_key();
+            let extfvk = sapling_sk.to_extended_full_viewing_key();
 
             let hrp =
                 zcash_keys::constants::hrp_sapling_extended_full_viewing_key(params.network_type());
