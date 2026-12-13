@@ -136,7 +136,6 @@ anyhow.workspace = true
 which = { workspace = true, optional = true }
 zewif = { workspace = true, optional = true }
 zewif-zcashd = { workspace = true, optional = true }
-zewif-zcashd-zcash_protocol = { workspace = true, optional = true }
 
 # lightwalletd (temporary)
 tonic.workspace = true
@@ -214,7 +213,6 @@ zcashd-import = [
   "dep:bech32",
   "dep:zewif",
   "dep:zewif-zcashd",
-  "dep:zewif-zcashd-zcash_protocol",
   "zcash_client_backend/zcashd-compat",
   "zcash_client_sqlite/zcashd-compat",
   "zcash_client_sqlite/zewif",

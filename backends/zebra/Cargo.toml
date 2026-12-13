@@ -98,6 +98,10 @@ zcash_proofs = { git = "https://github.com/zcash/librustzcash", rev = "acac696a0
 zcash_protocol = { git = "https://github.com/zcash/librustzcash", rev = "acac696a0261ae7810003e3200897fdb37e3cace" }
 zcash_transparent = { git = "https://github.com/zcash/librustzcash", rev = "acac696a0261ae7810003e3200897fdb37e3cace" }
 zip321 = { git = "https://github.com/zcash/librustzcash", rev = "acac696a0261ae7810003e3200897fdb37e3cace" }
+# zewif-zcashd 0.1.0-rc.7 is on the NU8 librustzcash pre-releases, but is not yet
+# published. Build it from the commit that merged zcash/zewif-zcashd#57, and
+# remove this once 0.1.0-rc.7 is on crates.io.
+zewif-zcashd = { git = "https://github.com/zcash/zewif-zcashd", rev = "d536e89bb107b1a446ed373a50f285994a41cad7" }
 # Use libc++ when requested by the StageX musl builder. This upstream fix landed
 # after rocksdb 0.24.0 and can return to crates.io with the next release.
 librocksdb-sys = { git = "https://github.com/rust-rocksdb/rust-rocksdb.git", rev = "0442de85de82234643b5ba0a8f66a13ecf31b17d" }
