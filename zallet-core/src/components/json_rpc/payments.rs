@@ -9,7 +9,7 @@ use transparent::address::TransparentAddress;
 use zcash_address::{ZcashAddress, unified};
 use zcash_client_backend::{
     data_api::{
-        Account as _, WalletRead,
+        Account as _, WalletRead, Zip32Derivation,
         wallet::{
             ConfirmationsPolicy,
             input_selection::{GreedyInputSelector, SpendPolicy, TransparentSpendPolicy},
@@ -37,7 +37,7 @@ use zcash_protocol::{
     memo::MemoBytes,
     value::{MAX_MONEY, Zatoshis},
 };
-use zip32::{AccountId, fingerprint::SeedFingerprint};
+use zip32::fingerprint::SeedFingerprint;
 
 use crate::{
     components::{chain::Chain, database::DbConnection},
@@ -1190,7 +1190,29 @@ mod legacy_pool_tests {
     use proptest::prelude::*;
     use zip32::{AccountId, fingerprint::SeedFingerprint};
 
-    use super::{ZCASH_LEGACY_ACCOUNT, is_legacy_pool_account};
+    use super::{ZCASH_LEGACY_ACCOUNT, Zip32Derivation, is_legacy_pool_account};
+
+    /// Arbitrary fingerprint shared by the legacy pool and child key.
+    const TEST_SEED_FINGERPRINT: [u8; 32] = [1; 32];
+
+    /// The first hardened child of the reserved legacy Sapling account.
+    const LEGACY_CHILD_INDEX: u32 = 0;
+
+    #[test]
+    fn legacy_sapling_child_is_not_legacy_pool() {
+        let seed_fp = SeedFingerprint::from_bytes(TEST_SEED_FINGERPRINT);
+        let account_index = AccountId::try_from(ZCASH_LEGACY_ACCOUNT).unwrap();
+
+        let parent = Zip32Derivation::new(seed_fp, account_index, None);
+        let child = Zip32Derivation::new(
+            seed_fp,
+            account_index,
+            Some(LEGACY_CHILD_INDEX.try_into().unwrap()),
+        );
+
+        assert!(is_legacy_pool_account(&parent, &seed_fp));
+        assert!(!is_legacy_pool_account(&child, &seed_fp));
+    }
 
     /// A ZIP 32 account index that is not the legacy one. Indices are non-hardened, so they
     /// occupy the low 31 bits, and the legacy index is the largest of them.
@@ -1222,30 +1244,30 @@ mod legacy_pool_tests {
             let regular_index = AccountId::try_from(regular_index)
                 .expect("indices below the legacy one are valid ZIP 32 account indices");
 
+            let derivation = |seed_fp, account_index| {
+                Zip32Derivation::new(seed_fp, account_index, None)
+            };
+
             prop_assert!(is_legacy_pool_account(
-                &legacy_seed_fp,
-                legacy_index,
+                &derivation(legacy_seed_fp, legacy_index),
                 &legacy_seed_fp,
             ));
 
             // A regular account of the legacy seed is a pool of funds in its own right.
             prop_assert!(!is_legacy_pool_account(
-                &legacy_seed_fp,
-                regular_index,
+                &derivation(legacy_seed_fp, regular_index),
                 &legacy_seed_fp,
             ));
 
             // Another `zcashd` wallet's legacy account is not this wallet's legacy pool.
             prop_assert!(!is_legacy_pool_account(
-                &other_seed_fp,
-                legacy_index,
+                &derivation(other_seed_fp, legacy_index),
                 &legacy_seed_fp,
             ));
 
             // And neither is any other account of that other wallet.
             prop_assert!(!is_legacy_pool_account(
-                &other_seed_fp,
-                regular_index,
+                &derivation(other_seed_fp, regular_index),
                 &legacy_seed_fp,
             ));
         }
@@ -1307,12 +1329,10 @@ pub(super) fn get_account_for_address(
 ///
 /// A regular account of the legacy seed is therefore not the legacy pool, and neither is
 /// another seed's legacy account: both would spend funds the caller did not name.
-fn is_legacy_pool_account(
-    seed_fingerprint: &SeedFingerprint,
-    account_index: AccountId,
-    legacy_seed_fp: &SeedFingerprint,
-) -> bool {
-    seed_fingerprint == legacy_seed_fp && u32::from(account_index) == ZCASH_LEGACY_ACCOUNT
+fn is_legacy_pool_account(derivation: &Zip32Derivation, legacy_seed_fp: &SeedFingerprint) -> bool {
+    derivation.legacy_address_index().is_none()
+        && derivation.seed_fingerprint() == legacy_seed_fp
+        && u32::from(derivation.account_index()) == ZCASH_LEGACY_ACCOUNT
 }
 
 /// Returns the account holding the legacy `zcashd` pool of funds.
@@ -1368,15 +1388,13 @@ pub(crate) fn legacy_pool_account(wallet: &DbConnection) -> Result<Account, Lega
             // This would be a race condition between this and account deletion.
             .ok_or_else(|| LegacyPoolError::Db("Account vanished mid-call".into()))?;
 
-        // Accounts imported from a UFVK have no ZIP 32 derivation, and cannot be the legacy
-        // pool: `zcashd` derived the pool from the wallet's seed.
-        if account.source().key_derivation().is_some_and(|derivation| {
-            is_legacy_pool_account(
-                derivation.seed_fingerprint(),
-                derivation.account_index(),
-                &legacy_seed_fp,
-            )
-        }) {
+        // A legacy Sapling child can share the seed fingerprint and account index
+        // of the legacy pool without being the legacy pool itself.
+        if account
+            .source()
+            .key_derivation()
+            .is_some_and(|derivation| is_legacy_pool_account(derivation, &legacy_seed_fp))
+        {
             return Ok(account);
         }
     }

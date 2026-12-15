@@ -127,6 +127,8 @@ zcash_client_sqlite = { workspace = true, features = [
     "orchard",
     "serde",
     "transparent-inputs",
+    # Read legacy account derivation metadata even without wallet import.
+    "zcashd-compat",
 ] }
 zcash_note_encryption.workspace = true
 zip32.workspace = true
@@ -213,8 +215,6 @@ zcashd-import = [
   "dep:bech32",
   "dep:zewif",
   "dep:zewif-zcashd",
-  "zcash_client_backend/zcashd-compat",
-  "zcash_client_sqlite/zcashd-compat",
   "zcash_client_sqlite/zewif",
 ]
 

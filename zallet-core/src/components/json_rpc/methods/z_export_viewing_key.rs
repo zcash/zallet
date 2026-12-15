@@ -15,7 +15,7 @@ use crate::components::{
         payments::get_account_for_address,
         server::LegacyCode,
         unified_encoding::{encode_ufvk, encode_uivk},
-        utils::{ensure_wallet_is_unlocked, wallet_handle},
+        utils::{ensure_account_level_derivation, ensure_wallet_is_unlocked, wallet_handle},
     },
     keystore::KeyStore,
 };
@@ -119,6 +119,8 @@ pub(crate) async fn call(
                         .with_static("Cannot export viewing key for an imported view-only account")
                 })?;
 
+                ensure_account_level_derivation(derivation)?;
+
                 (
                     ufvk.clone(),
                     *derivation.seed_fingerprint(),
@@ -172,8 +174,19 @@ pub(crate) async fn call(
 
 #[cfg(test)]
 mod tests {
-    use crate::components::json_rpc::unified_encoding::{encode_ufvk, encode_uivk};
+    use crate::components::{
+        json_rpc::{
+            testing::import_legacy_sapling_child,
+            unified_encoding::{encode_ufvk, encode_uivk},
+        },
+        keystore::{
+            BackupStatus,
+            testing::{keystore_and_database_with_config, phrase, run_async},
+        },
+    };
+    use sapling::zip32::ExtendedSpendingKey;
     use zcash_address::constants as address_constants;
+    use zcash_client_backend::data_api::{AccountBirthday, chain::ChainState};
     use zcash_keys::constants as key_constants;
     use zcash_keys::{
         encoding::{
@@ -182,11 +195,19 @@ mod tests {
         },
         keys::UnifiedFullViewingKey,
     };
-    use zcash_protocol::consensus::{MAIN_NETWORK, TEST_NETWORK};
+    use zcash_primitives::block::BlockHash;
+    use zcash_protocol::consensus::{H0, MAIN_NETWORK, TEST_NETWORK};
+    use zip32::fingerprint::SeedFingerprint;
+
+    /// Deterministic mnemonic entropy for the imported legacy child fixture.
+    const LEGACY_MNEMONIC_ENTROPY: [u8; 32] = [3; 32];
+
+    /// The first hardened child of the reserved legacy Sapling account.
+    const LEGACY_CHILD_INDEX: u32 = 0;
 
     /// Constructs a UFVK (with only a Sapling component) from seed `[0; 32]`.
     fn test_ufvk() -> UnifiedFullViewingKey {
-        let extsk = sapling::zip32::ExtendedSpendingKey::master(&[0; 32])
+        let extsk = ExtendedSpendingKey::master(&[0; 32])
             .expect("the test seed derives a valid master key");
         #[allow(deprecated)]
         let extfvk = extsk.to_extended_full_viewing_key();
@@ -197,7 +218,7 @@ mod tests {
     /// Derives a Sapling extended spending key from seed [0; 32] and returns
     /// the encoded EFVK and the default payment address.
     fn test_efvk_and_address(hrp_fvk: &str, hrp_addr: &str) -> (String, String) {
-        let extsk = sapling::zip32::ExtendedSpendingKey::master(&[0; 32])
+        let extsk = ExtendedSpendingKey::master(&[0; 32])
             .expect("the test seed derives a valid master key");
         #[allow(deprecated)]
         let extfvk = extsk.to_extended_full_viewing_key();
@@ -205,6 +226,61 @@ mod tests {
         let (_, payment_address) = extfvk.default_address();
         let encoded_addr = encode_payment_address(hrp_addr, &payment_address);
         (encoded_fvk, encoded_addr)
+    }
+
+    #[test]
+    fn legacy_sapling_child_export_rejects_account_level_derivation() {
+        let datadir = tempfile::tempdir().unwrap();
+
+        run_async(|| async {
+            let (keystore, database) =
+                keystore_and_database_with_config(&datadir, None, |_| {}).await;
+
+            let mnemonic = phrase(LEGACY_MNEMONIC_ENTROPY);
+            let seed = mnemonic.to_seed("");
+            let seed_fp = keystore
+                .encrypt_and_store_mnemonic(mnemonic, BackupStatus::Unconfirmed)
+                .await
+                .unwrap();
+
+            assert_eq!(seed_fp, SeedFingerprint::from_seed(&seed).unwrap());
+
+            let birthday =
+                AccountBirthday::from_parts(ChainState::empty(H0, BlockHash([0; 32])), None);
+
+            let (_, address) = {
+                let mut wallet = database.handle().await.unwrap();
+                import_legacy_sapling_child(
+                    &mut wallet,
+                    "Legacy Sapling child",
+                    &seed,
+                    LEGACY_CHILD_INDEX,
+                    &birthday,
+                )
+            };
+            let address = encode_payment_address(
+                address_constants::testnet::HRP_SAPLING_PAYMENT_ADDRESS,
+                &address,
+            );
+
+            // Incoming viewing-key export needs no spending-key derivation
+            // and must remain supported.
+            assert!(
+                super::call(&database, &keystore, &address, Some(true))
+                    .await
+                    .is_ok()
+            );
+
+            let err = super::call(&database, &keystore, &address, Some(false))
+                .await
+                .expect_err("legacy Sapling key export is not yet supported");
+
+            assert_eq!(err.code(), super::LegacyCode::Wallet as i32);
+            assert_eq!(
+                err.message(),
+                "Account-level key derivation is not supported for legacy Sapling child accounts.",
+            );
+        });
     }
 
     #[test]
@@ -268,12 +344,12 @@ mod tests {
     fn different_seeds_produce_different_efvks() {
         let hrp = key_constants::mainnet::HRP_SAPLING_EXTENDED_FULL_VIEWING_KEY;
 
-        let extsk_a = sapling::zip32::ExtendedSpendingKey::master(&[0; 32])
+        let extsk_a = ExtendedSpendingKey::master(&[0; 32])
             .expect("the test seed derives a valid master key");
         #[allow(deprecated)]
         let efvk_a = encode_extended_full_viewing_key(hrp, &extsk_a.to_extended_full_viewing_key());
 
-        let extsk_b = sapling::zip32::ExtendedSpendingKey::master(&[1; 32])
+        let extsk_b = ExtendedSpendingKey::master(&[1; 32])
             .expect("the test seed derives a valid master key");
         #[allow(deprecated)]
         let efvk_b = encode_extended_full_viewing_key(hrp, &extsk_b.to_extended_full_viewing_key());

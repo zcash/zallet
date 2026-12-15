@@ -40,7 +40,7 @@ use crate::{
                 parse_privacy_policy, propose_and_check, spend_policy_for, verify_transactions,
             },
             server::LegacyCode,
-            utils::wallet_handle,
+            utils::{ensure_account_level_derivation, wallet_handle},
         },
         keystore::KeyStore,
     },
@@ -142,6 +142,10 @@ pub(crate) async fn call<C: Chain>(
                 (account, spend_policy_for(&address))
             }
         };
+
+        if let Some(derivation) = account.source().key_derivation() {
+            ensure_account_level_derivation(derivation)?;
+        }
 
         let privacy_policy = parse_privacy_policy(privacy_policy.as_deref())?;
 
