@@ -65,19 +65,21 @@ where practical, since together they grant full spending access.
 `wallet.db` as a whole is not encrypted (see [Wallet encryption]). Transaction
 history and viewing keys are stored in the clear, so any copy of the file,
 even one held by a backup service you do not fully control, exposes your full
-transaction history. Encrypt the database before uploading it to any
+transaction history. A snapshot written by `zallet backup` is a copy of that
+database and is no different. Encrypt the snapshot before uploading it to any
 third-party storage:
 
 ```bash
-age -r <recipient> wallet.db > wallet.db.age
+age -r <recipient> zallet-wallet-backup-<datetime>.db > zallet-wallet-backup-<datetime>.db.age
 ```
 
-[`rage`] works the same way (`rage -r <recipient> wallet.db > wallet.db.age`).
+[`rage`] works the same way
+(`rage -r <recipient> zallet-wallet-backup-<datetime>.db > zallet-wallet-backup-<datetime>.db.age`).
 The recipient is the age public key from your wallet's
 [encryption identity](../concepts/encryption.md), or any other age recipient
 you control.
 
-Do not bundle the identity file in the same encrypted archive as `wallet.db`.
+Do not bundle the identity file in the same encrypted archive as the snapshot.
 Together they grant full spending access; encrypting them together means
 whoever decrypts the archive can spend. Back them up to separate locations.
 
