@@ -24,6 +24,7 @@ use zcash_primitives::block::BlockHash;
 use zcash_protocol::consensus::{BlockHeight, H0, NetworkType, Parameters, UPGRADES_IN_ORDER};
 use zewif_zcashd::{
     BDBDump, EncryptedKeyPolicy, ParseOptions, ZcashdDump, ZcashdParser, ZcashdWallet,
+    parser::ParseError,
 };
 use zip32::fingerprint::SeedFingerprint;
 
@@ -108,6 +109,12 @@ impl AsyncRunnable for MigrateZcashdWalletCmd {
     }
 }
 
+/// Collects the records of a `wallet.dat` dump. A database key that cannot be parsed
+/// is an error unless `allow_warnings` is set, in which case it is reported and skipped.
+fn collect_records(db_dump: &BDBDump, allow_warnings: bool) -> Result<ZcashdDump, ParseError> {
+    ZcashdDump::from_bdb_dump(db_dump, !allow_warnings)
+}
+
 impl MigrateZcashdWalletCmd {
     fn dump_wallet(&self, network_type: NetworkType) -> Result<ZcashdWallet, MigrateError> {
         let wallet_path = if self.path.is_relative() {
@@ -158,12 +165,10 @@ impl MigrateZcashdWalletCmd {
         })?;
 
         let zcashd_dump =
-            ZcashdDump::from_bdb_dump(&db_dump, self.allow_warnings).map_err(|e| {
-                MigrateError::Zewif {
-                    error_type: ZewifError::ZcashdDump,
-                    wallet_path: wallet_path.clone(),
-                    error: e.into(),
-                }
+            collect_records(&db_dump, self.allow_warnings).map_err(|e| MigrateError::Zewif {
+                error_type: ZewifError::ZcashdDump,
+                wallet_path: wallet_path.clone(),
+                error: e.into(),
             })?;
 
         // A pre-Sapling wallet (zcashd < 5.0.0) has no `networkinfo` record;
@@ -1748,11 +1753,12 @@ mod tests {
     use zcash_protocol::consensus::{BlockHeight, BranchId, NetworkType};
 
     use super::{
-        BlockHash, EXPIRY_HEIGHT_MARGIN, HashMap, HashSet, MigrateError, MigrateZcashdWalletCmd,
-        SeedFingerprint, TrackedReceiver, ZCASHD_LEGACY_ACCOUNT_INDEX, ZCASHD_LEGACY_SOURCE,
-        backfill_mined_heights, check_import_report, check_reimport, derive_regtest_activations,
-        describe_skipped_items, earliest_activity_estimate, enriched_document,
-        has_seedless_legacy_account, mint_legacy_mnemonic, to_zewif_frontier,
+        BDBDump, BlockHash, EXPIRY_HEIGHT_MARGIN, HashMap, HashSet, MigrateError,
+        MigrateZcashdWalletCmd, SeedFingerprint, TrackedReceiver, ZCASHD_LEGACY_ACCOUNT_INDEX,
+        ZCASHD_LEGACY_SOURCE, backfill_mined_heights, check_import_report, check_reimport,
+        collect_records, derive_regtest_activations, describe_skipped_items,
+        earliest_activity_estimate, enriched_document, has_seedless_legacy_account,
+        mint_legacy_mnemonic, to_zewif_frontier,
     };
 
     /// Upper bound (exclusive) on how many `zcashd` wallets the generated wallet
@@ -1834,6 +1840,33 @@ mod tests {
         let mut bytes = [0u8; 32];
         bytes[0] = byte;
         MerkleHashOrchard::from_bytes(&bytes).expect("valid field element")
+    }
+
+    /// A database key whose keyname length prefix promises more bytes than follow, so
+    /// it cannot be parsed.
+    const UNPARSABLE_DB_KEY: [u8; 2] = [0x05, b'a'];
+
+    /// A dump holding a single record, stored under [`UNPARSABLE_DB_KEY`].
+    fn dump_with_unparsable_key() -> BDBDump {
+        BDBDump {
+            header_records: HashMap::new(),
+            data_records: HashMap::from([(
+                zewif::Data::from_slice(&UNPARSABLE_DB_KEY),
+                zewif::Data::new(),
+            )]),
+        }
+    }
+
+    #[test]
+    fn unparsable_db_key_aborts_by_default() {
+        assert!(collect_records(&dump_with_unparsable_key(), false).is_err());
+    }
+
+    #[test]
+    fn unparsable_db_key_is_skipped_with_allow_warnings() {
+        let dump = collect_records(&dump_with_unparsable_key(), true)
+            .expect("an unparsable key is skipped when warnings are allowed");
+        assert!(dump.records().is_empty());
     }
 
     #[test]

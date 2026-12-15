@@ -120,6 +120,11 @@ be considered breaking changes.
 - `signmessage` reports "Private key not available" for a transparent pubkey
   or address imported without its private key, instead of
   "Error: Query returned no rows". P2SH addresses remain unsupported.
+- `migrate-zcashd-wallet` now aborts when the `wallet.dat` contains a database
+  key it cannot parse, unless `--allow-warnings` is passed (#444). The flag was
+  applied backwards to this first parsing step: by default such a record was
+  reported on standard error and left out of the migration, while
+  `--allow-warnings` made it fatal.
 
 ## [0.1.0-beta.4] - 2026-11-01
 
