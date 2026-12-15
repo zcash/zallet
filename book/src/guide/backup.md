@@ -1,8 +1,10 @@
 # Backup and restore
 
-> There is currently no single command or RPC method that produces a complete
-> wallet backup ([#195] tracks adding one). Until it exists, backing up a
-> Zallet wallet means keeping copies of the files and secrets described here.
+> [`zallet backup`](../cli/backup.md) takes a consistent snapshot of the wallet
+> database, but no single command produces a *complete* wallet backup: the age
+> encryption identity file and your mnemonic phrases are backed up separately,
+> as described here. ([#195] tracks scheduled backups from inside the running
+> wallet.)
 
 [#195]: https://github.com/zcash/zallet/issues/195
 
@@ -34,12 +36,24 @@ Two facts drive everything below:
 
 ## Taking a backup
 
-1. **Stop Zallet.** `wallet.db` is a SQLite database; copying it while the
-   wallet is running can produce a torn copy.
-2. **Copy `wallet.db` and the identity file** to secure storage. The identity
-   file only changes if you regenerate it; `wallet.db` changes continuously,
-   so back it up on a schedule.
+1. **Back up `wallet.db` with [`zallet backup`](../cli/backup.md):**
+
+   ```
+   $ zallet backup /path/to/backup/directory
+   ```
+
+   This works whether or not Zallet is running, and writes a verified,
+   self-contained snapshot named `zallet-wallet-backup-<datetime>.db`. Do not
+   copy `wallet.db` by hand instead: `wallet.db` is a SQLite database, and a
+   plain copy can capture a torn, unrestorable state. `wallet.db` changes
+   continuously, so back it up on a schedule.
+2. **Copy the identity file** to secure storage, once. `zallet backup` does
+   not include it, and it only changes if you regenerate it.
 3. **Record your recovery metadata** (see below).
+
+If the wallet was [migrated from `zcashd`](../zcashd/README.md), also keep a
+secure copy of the original `wallet.dat`. A `zallet backup` snapshot does not
+replace it: anything the migration could not import exists only in that file.
 
 If you lose the identity file — or forget its passphrase, if it is
 passphrase-encrypted — the key material in every copy of `wallet.db` becomes
@@ -110,8 +124,9 @@ Record, at backup time, for each account (all visible in the output of the
 ### From a full backup (`wallet.db` + identity file)
 
 1. Stop Zallet (if running).
-2. Place the backed-up `wallet.db` and identity file at their configured
-   locations in the datadir.
+2. Place the backed-up database and identity file at their configured
+   locations in the datadir. A file written by `zallet backup` must be renamed
+   to `wallet.db`.
 3. Start Zallet. The wallet resumes from the state captured in the backup and
    syncs forward; transactions received after the backup was taken are picked
    up by chain scanning.

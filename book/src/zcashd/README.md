@@ -178,10 +178,15 @@ step 5 above for why that decision has to be made before the first run.
 ## Back up the migrated wallet
 
 After migration, a mnemonic backup alone is **not** sufficient: imported keys exist only
-in the wallet database. Keep secure copies of the wallet database (`wallet.db`), the age
-encryption identity file, *and* your mnemonic phrase(s) — and keep the original
-`wallet.dat`. See the warning in the
+in the wallet database. Back up the wallet database (`wallet.db`) with
+[`zallet backup`](../cli/backup.md), and keep secure copies of the age encryption identity
+file, which `zallet backup` does not include, *and* of your mnemonic phrase(s). See
+[Backup and restore](../guide/backup.md) for the full procedure, and the warning in the
 [`migrate-zcashd-wallet` reference](../cli/migrate-zcashd-wallet.md) for details.
+
+**Keep a secure copy of the original `wallet.dat` as well.** A `zallet backup` snapshot
+does not replace it: the snapshot contains only what the migration imported, and anything
+the migration could not represent exists only in `wallet.dat`.
 
 Two kinds of `wallet.dat` also leave you holding a mnemonic phrase you have never seen.
 Only the first is announced in the migration's output; recognise the second by the
