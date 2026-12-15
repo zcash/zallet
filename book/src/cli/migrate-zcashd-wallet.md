@@ -12,14 +12,15 @@ wallet (`wallet.db`).
 > **Keep your original `zcashd` `wallet.dat`.** This migration reports (see below) anything
 > it cannot represent in a Zallet wallet rather than migrating it; that key material exists
 > only in `wallet.dat`, so if you lose it those funds are unrecoverable. Do not delete or
-> discard `wallet.dat` after migrating.
+> discard `wallet.dat` after migrating, and keep a secure copy of it: backing up the new
+> Zallet wallet (below) does not replace it.
 >
 > **Back up the new Zallet wallet, too.** Its `wallet.db` can hold spending keys that a
 > mnemonic backup does **not** cover — keys imported with `z_importkey`, and other
-> standalone key material — so [`zallet export-mnemonic`] is **not** a complete backup, and
-> there is currently no complete backup RPC or command. Keep a secure copy of **both** the
-> `wallet.db` file *and* the age encryption identity file (the file named by the
-> `keystore.encryption_identity` config option). Those spending keys are encrypted to that
+> standalone key material — so [`zallet export-mnemonic`] is **not** a complete backup.
+> Back up `wallet.db` with [`zallet backup`], and keep a separate secure copy of the age
+> encryption identity file (the file named by the `keystore.encryption_identity` config
+> option), which `zallet backup` does not include. Those spending keys are encrypted to that
 > identity; if you lose it, or forget its passphrase, they cannot be decrypted and those
 > funds are unrecoverable. Note that `wallet.db` itself is **not** encrypted — it also holds
 > your transaction history and viewing keys in the clear — so keep the backup somewhere
@@ -204,4 +205,5 @@ which preserves the access you already had; see the
 [`zcashd`]: https://github.com/zcash/zcash
 [`zallet init-wallet-encryption`]: init-wallet-encryption.md
 [`zallet export-mnemonic`]: export-mnemonic.md
+[`zallet backup`]: backup.md
 [is started]: start.md

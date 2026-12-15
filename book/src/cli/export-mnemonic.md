@@ -31,13 +31,13 @@ self-contained backup, so keep the identity file too. You can then use a tool li
 > other standalone key material (for example, standalone keys brought in by
 > [`zallet migrate-zcashd-wallet`]). That material lives only in the Zallet wallet database.
 >
-> To back it up, you must **also** keep a secure copy of **both** the `wallet.db` file
-> *and* the age encryption identity file (the file named by the `keystore.encryption_identity`
-> config option). The spending keys in `wallet.db` are encrypted to that identity; if you
+> To back it up, you must **also** back up `wallet.db` with [`zallet backup`](backup.md)
+> *and* keep a separate secure copy of the age encryption identity file (the file named by
+> the `keystore.encryption_identity` config option), which `zallet backup` does not
+> include. The spending keys in `wallet.db` are encrypted to that identity; if you
 > lose it, or forget its passphrase, they cannot be decrypted and those funds are
 > unrecoverable. Note that `wallet.db` itself is **not** encrypted — it also holds your
 > transaction history and viewing keys in the clear — so keep the backup somewhere secure.
-> There is currently no complete backup RPC or command for this key material.
 
 ```
 $ zallet export-mnemonic --armor 514ab5f4-62bd-4d8c-94b5-23fa8d8d38c2 >mnemonic.age
