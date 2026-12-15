@@ -26,9 +26,9 @@ pub(crate) type Response = RpcResult<ResultType>;
 pub(crate) type ResultType = Accounts;
 
 #[derive(Clone, Debug, Deserialize, JsonSchema)]
-pub(crate) struct AccountParameter<'a> {
-    name: &'a str,
-    seedfp: &'a str,
+pub(crate) struct AccountParameter {
+    name: String,
+    seedfp: String,
     zip32_account_index: u32,
     birthday_height: u32,
 }
@@ -59,7 +59,7 @@ pub(crate) async fn call<C: Chain>(
     keystore: &KeyStore,
     chain: C,
     decryptor: &WalletDecryptorHandle,
-    accounts: Vec<AccountParameter<'_>>,
+    accounts: Vec<AccountParameter>,
 ) -> Response {
     ensure_wallet_is_unlocked(keystore).await?;
 
@@ -80,7 +80,7 @@ pub(crate) async fn call<C: Chain>(
     // Prepare arguments for the wallet.
     let mut account_args = vec![];
     for account in accounts {
-        let seed_fp = parse_seedfp_parameter(account.seedfp)?;
+        let seed_fp = parse_seedfp_parameter(&account.seedfp)?;
 
         let account_index =
             zip32::AccountId::try_from(account.zip32_account_index).map_err(|e| {
@@ -123,7 +123,7 @@ pub(crate) async fn call<C: Chain>(
 
                 let (account, _usk) = wallet
                     .as_mut()
-                    .import_account_hd(account_name, seed, account_index, &birthday, None)
+                    .import_account_hd(&account_name, seed, account_index, &birthday, None)
                     .map_err(|e| LegacyCode::Database.with_message(e.to_string()))?;
 
                 Ok::<_, ErrorObjectOwned>(Account {

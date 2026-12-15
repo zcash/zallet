@@ -202,7 +202,7 @@ pub(crate) trait Rpc {
     #[method(name = "z_listunifiedreceivers")]
     async fn list_unified_receivers(
         &self,
-        unified_address: &str,
+        unified_address: String,
     ) -> list_unified_receivers::Response;
 
     /// Returns a list of the wallet's transactions, optionally filtered by account and block
@@ -249,7 +249,7 @@ pub(crate) trait Rpc {
     #[method(name = "getrawtransaction")]
     async fn get_raw_transaction(
         &self,
-        txid: &str,
+        txid: String,
         // TODO: Bitcoin now also allows this to be named `verbosity`.
         verbose: Option<u64>,
         blockhash: Option<String>,
@@ -260,7 +260,7 @@ pub(crate) trait Rpc {
     /// # Arguments
     /// - `hexstring` (string, required) The transaction hex string.
     #[method(name = "decoderawtransaction")]
-    async fn decode_raw_transaction(&self, hexstring: &str) -> decode_raw_transaction::Response;
+    async fn decode_raw_transaction(&self, hexstring: String) -> decode_raw_transaction::Response;
 
     /// Returns detailed information about in-wallet transaction `txid`.
     ///
@@ -270,7 +270,7 @@ pub(crate) trait Rpc {
     /// wallet, and so callers MUST NOT use the `spends` or `outputs` fields to compute
     /// balances or fees themselves. Use the provided `accounts` and `fee` fields instead.
     #[method(name = "z_viewtransaction")]
-    async fn view_transaction(&self, txid: &str) -> view_transaction::Response;
+    async fn view_transaction(&self, txid: String) -> view_transaction::Response;
 
     /// Stop the running zallet process.
     ///
@@ -286,7 +286,7 @@ pub(crate) trait Rpc {
     /// # Arguments
     /// - `address` (string, required): The transparent address to validate.
     #[method(name = "validateaddress")]
-    async fn validate_address(&self, address: &str) -> validate_address::Response;
+    async fn validate_address(&self, address: String) -> validate_address::Response;
 
     /// Verify a signed message.
     ///
@@ -297,9 +297,9 @@ pub(crate) trait Rpc {
     #[method(name = "verifymessage")]
     async fn verify_message(
         &self,
-        zcashaddress: &str,
-        signature: &str,
-        message: &str,
+        zcashaddress: String,
+        signature: String,
+        message: String,
     ) -> verify_message::Response;
 
     /// Converts a transparent P2PKH Zcash address to a TEX address.
@@ -311,14 +311,14 @@ pub(crate) trait Rpc {
     /// # Arguments
     /// - `transparent_address` (string, required): The transparent P2PKH address to convert.
     #[method(name = "z_converttex")]
-    async fn convert_tex(&self, transparent_address: &str) -> convert_tex::Response;
+    async fn convert_tex(&self, transparent_address: String) -> convert_tex::Response;
 
     /// Decodes a hex-encoded script.
     ///
     /// # Arguments
     /// - `hexstring` (string, required): The hex-encoded script.
     #[method(name = "decodescript")]
-    async fn decode_script(&self, hexstring: &str) -> decode_script::Response;
+    async fn decode_script(&self, hexstring: String) -> decode_script::Response;
 
     /// Combines multiple PCZTs (for the same transaction) into one.
     ///
@@ -346,7 +346,7 @@ pub(crate) trait Rpc {
     /// # Arguments
     /// - `pczt` (string, required) The base64-encoded PCZT to add proofs to.
     #[method(name = "pczt_prove")]
-    async fn pczt_prove(&self, pczt: &str) -> pczt_prove::Response;
+    async fn pczt_prove(&self, pczt: String) -> pczt_prove::Response;
 
     /// Decodes a PCZT and describes what it commits to.
     ///
@@ -363,7 +363,7 @@ pub(crate) trait Rpc {
     /// # Arguments
     /// - `pczt` (string, required) The base64-encoded PCZT to inspect.
     #[method(name = "pczt_inspect")]
-    async fn pczt_inspect(&self, pczt: &str) -> pczt_inspect::Response;
+    async fn pczt_inspect(&self, pczt: String) -> pczt_inspect::Response;
 }
 
 /// The wallet-specific JSON-RPC interface, containing the methods only provided in the
@@ -380,7 +380,7 @@ pub(crate) trait WalletRpc {
     /// - `command` (string, optional) The command to get help on.
     // TODO: Improve the build script so this works with non-wallet Zallet builds.
     #[method(name = "help")]
-    async fn help(&self, command: Option<&str>) -> help::Response;
+    async fn help(&self, command: Option<String>) -> help::Response;
 
     /// Returns an OpenRPC schema as a description of this service.
     // TODO: Improve the build script so this works with non-wallet Zallet builds.
@@ -392,7 +392,7 @@ pub(crate) trait WalletRpc {
     /// # Arguments
     /// - `status` (string, optional) Filter result by the operation's state e.g. "success".
     #[method(name = "z_listoperationids")]
-    async fn list_operation_ids(&self, status: Option<&str>) -> list_operation_ids::Response;
+    async fn list_operation_ids(&self, status: Option<String>) -> list_operation_ids::Response;
 
     /// Get operation status and any associated result or error data.
     ///
@@ -462,8 +462,8 @@ pub(crate) trait WalletRpc {
     #[method(name = "z_getnewaccount")]
     async fn get_new_account(
         &self,
-        account_name: &str,
-        seedfp: Option<&str>,
+        account_name: String,
+        seedfp: Option<String>,
     ) -> get_new_account::Response;
 
     /// Tells the wallet to track specific accounts.
@@ -493,7 +493,7 @@ pub(crate) trait WalletRpc {
     #[method(name = "z_recoveraccounts")]
     async fn recover_accounts(
         &self,
-        accounts: Vec<recover_accounts::AccountParameter<'_>>,
+        accounts: Vec<recover_accounts::AccountParameter>,
     ) -> recover_accounts::Response;
 
     /// Returns the balances available for each independent spending authority held by the
@@ -545,8 +545,8 @@ pub(crate) trait WalletRpc {
     #[method(name = "z_importaddress")]
     async fn import_address(
         &self,
-        account: &str,
-        hex_data: &str,
+        account: String,
+        hex_data: String,
         rescan: Option<bool>,
     ) -> z_import_address::Response;
 
@@ -568,8 +568,8 @@ pub(crate) trait WalletRpc {
     #[method(name = "z_importviewingkey")]
     async fn import_viewing_key(
         &self,
-        vkey: &str,
-        rescan: Option<&str>,
+        vkey: String,
+        rescan: Option<String>,
         start_height: Option<u64>,
     ) -> import_viewing_key::Response;
 
@@ -658,7 +658,7 @@ pub(crate) trait WalletRpc {
     /// - `address` (string, required) The Sapling payment address corresponding to the
     ///   spending key to export.
     #[method(name = "z_exportkey")]
-    async fn export_key(&self, address: &str) -> export_key::Response;
+    async fn export_key(&self, address: String) -> export_key::Response;
 
     /// Imports a spending key into the wallet.
     ///
@@ -676,8 +676,8 @@ pub(crate) trait WalletRpc {
     #[method(name = "z_importkey")]
     async fn import_key(
         &self,
-        key: &str,
-        rescan: Option<&str>,
+        key: String,
+        rescan: Option<String>,
         start_height: Option<u64>,
     ) -> import_key::Response;
 
@@ -888,7 +888,7 @@ pub(crate) trait WalletRpc {
     #[method(name = "z_exportviewingkey")]
     async fn export_viewing_key(
         &self,
-        zaddr: &str,
+        zaddr: String,
         ivk: Option<bool>,
     ) -> z_export_viewing_key::Response;
 
@@ -969,7 +969,7 @@ pub(crate) trait WalletRpc {
     #[method(name = "pczt_sign")]
     async fn pczt_sign(
         &self,
-        pczt: &str,
+        pczt: String,
         privacy_policy: Option<String>,
         strict: Option<bool>,
     ) -> pczt_sign::Response;
@@ -987,7 +987,7 @@ pub(crate) trait WalletRpc {
     /// # Arguments
     /// - `pczt` (string, required) The base64-encoded PCZT to extract from.
     #[method(name = "pczt_extract")]
-    async fn pczt_extract(&self, pczt: &str) -> pczt_extract::Response;
+    async fn pczt_extract(&self, pczt: String) -> pczt_extract::Response;
 
     /// Sign a message with the private key of a transparent address.
     ///
@@ -995,7 +995,7 @@ pub(crate) trait WalletRpc {
     /// - `t_addr` (string, required): The transparent address to use to look up the private key that will be used to sign the message.
     /// - `message` (string, required): The message to create a signature of.
     #[method(name = "signmessage")]
-    async fn sign_message(&self, t_addr: &str, message: &str) -> sign_message::Response;
+    async fn sign_message(&self, t_addr: String, message: String) -> sign_message::Response;
 }
 
 pub(crate) struct RpcImpl<C: Chain> {
@@ -1122,9 +1122,9 @@ impl<C: Chain> RpcServer for RpcImpl<C> {
 
     async fn list_unified_receivers(
         &self,
-        unified_address: &str,
+        unified_address: String,
     ) -> list_unified_receivers::Response {
-        list_unified_receivers::call(self.wallet().await?.as_ref(), unified_address)
+        list_unified_receivers::call(self.wallet().await?.as_ref(), &unified_address)
     }
 
     #[expect(
@@ -1159,31 +1159,31 @@ impl<C: Chain> RpcServer for RpcImpl<C> {
     )]
     async fn get_raw_transaction(
         &self,
-        txid: &str,
+        txid: String,
         verbose: Option<u64>,
         blockhash: Option<String>,
     ) -> get_raw_transaction::Response {
         get_raw_transaction::call(
             self.wallet().await?.as_ref(),
             self.chain().await?,
-            txid,
+            &txid,
             verbose,
             blockhash,
         )
         .await
     }
 
-    async fn decode_raw_transaction(&self, hexstring: &str) -> decode_raw_transaction::Response {
-        decode_raw_transaction::call(self.wallet.params(), hexstring)
+    async fn decode_raw_transaction(&self, hexstring: String) -> decode_raw_transaction::Response {
+        decode_raw_transaction::call(self.wallet.params(), &hexstring)
     }
 
-    async fn view_transaction(&self, txid: &str) -> view_transaction::Response {
+    async fn view_transaction(&self, txid: String) -> view_transaction::Response {
         view_transaction::call(
             &self.wallet,
             #[cfg(zallet_build = "wallet")]
             &self.keystore,
             self.chain().await?,
-            txid,
+            &txid,
         )
         .await
     }
@@ -1192,53 +1192,56 @@ impl<C: Chain> RpcServer for RpcImpl<C> {
         stop::call(self.wallet.params())
     }
 
-    async fn validate_address(&self, address: &str) -> validate_address::Response {
-        validate_address::call(self.wallet.params(), address)
+    async fn validate_address(&self, address: String) -> validate_address::Response {
+        validate_address::call(self.wallet.params(), &address)
     }
 
     async fn verify_message(
         &self,
-        zcashaddress: &str,
-        signature: &str,
-        message: &str,
+        zcashaddress: String,
+        signature: String,
+        message: String,
     ) -> verify_message::Response {
-        verify_message::call(self.wallet.params(), zcashaddress, signature, message)
+        verify_message::call(self.wallet.params(), &zcashaddress, &signature, &message)
     }
 
-    async fn convert_tex(&self, transparent_address: &str) -> convert_tex::Response {
-        convert_tex::call(self.wallet.params(), transparent_address)
+    async fn convert_tex(&self, transparent_address: String) -> convert_tex::Response {
+        convert_tex::call(self.wallet.params(), &transparent_address)
     }
 
-    async fn decode_script(&self, hexstring: &str) -> decode_script::Response {
-        decode_script::call(self.wallet.params(), hexstring)
+    async fn decode_script(&self, hexstring: String) -> decode_script::Response {
+        decode_script::call(self.wallet.params(), &hexstring)
     }
 
     async fn pczt_combine(&self, pczts: Vec<String>) -> pczt_combine::Response {
         pczt_combine::call(pczts)
     }
 
-    async fn pczt_prove(&self, pczt: &str) -> pczt_prove::Response {
-        pczt_prove::call(pczt).await
+    async fn pczt_prove(&self, pczt: String) -> pczt_prove::Response {
+        pczt_prove::call(&pczt).await
     }
 
-    async fn pczt_inspect(&self, pczt: &str) -> pczt_inspect::Response {
-        pczt_inspect::call(self.wallet.params(), pczt)
+    async fn pczt_inspect(&self, pczt: String) -> pczt_inspect::Response {
+        pczt_inspect::call(self.wallet.params(), &pczt)
     }
 }
 
 #[cfg(zallet_build = "wallet")]
 #[async_trait]
 impl<C: Chain> WalletRpcServer for WalletRpcImpl<C> {
-    async fn help(&self, command: Option<&str>) -> help::Response {
-        help::call(self.general.wallet.params().network_type(), command)
+    async fn help(&self, command: Option<String>) -> help::Response {
+        help::call(
+            self.general.wallet.params().network_type(),
+            command.as_deref(),
+        )
     }
 
     fn openrpc(&self) -> openrpc::Response {
         openrpc::call()
     }
 
-    async fn list_operation_ids(&self, status: Option<&str>) -> list_operation_ids::Response {
-        list_operation_ids::call(&self.async_ops.read().await, status).await
+    async fn list_operation_ids(&self, status: Option<String>) -> list_operation_ids::Response {
+        list_operation_ids::call(&self.async_ops.read().await, status.as_deref()).await
     }
 
     async fn get_operation_status(&self, operationid: Vec<OperationId>) -> get_operation::Response {
@@ -1267,23 +1270,23 @@ impl<C: Chain> WalletRpcServer for WalletRpcImpl<C> {
 
     async fn get_new_account(
         &self,
-        account_name: &str,
-        seedfp: Option<&str>,
+        account_name: String,
+        seedfp: Option<String>,
     ) -> get_new_account::Response {
         get_new_account::call(
             &self.general.wallet,
             &self.keystore,
             self.chain().await?,
             &self.decryptor,
-            account_name,
-            seedfp,
+            &account_name,
+            seedfp.as_deref(),
         )
         .await
     }
 
     async fn recover_accounts(
         &self,
-        accounts: Vec<recover_accounts::AccountParameter<'_>>,
+        accounts: Vec<recover_accounts::AccountParameter>,
     ) -> recover_accounts::Response {
         recover_accounts::call(
             &self.general.wallet,
@@ -1317,15 +1320,15 @@ impl<C: Chain> WalletRpcServer for WalletRpcImpl<C> {
     )]
     async fn import_address(
         &self,
-        account: &str,
-        hex_data: &str,
+        account: String,
+        hex_data: String,
         rescan: Option<bool>,
     ) -> z_import_address::Response {
         z_import_address::call(
             self.wallet().await?.as_mut(),
             self.chain().await?,
-            account,
-            hex_data,
+            &account,
+            &hex_data,
             rescan,
         )
         .await
@@ -1338,15 +1341,15 @@ impl<C: Chain> WalletRpcServer for WalletRpcImpl<C> {
     )]
     async fn import_viewing_key(
         &self,
-        vkey: &str,
-        rescan: Option<&str>,
+        vkey: String,
+        rescan: Option<String>,
         start_height: Option<u64>,
     ) -> import_viewing_key::Response {
         import_viewing_key::call(
             self.wallet().await?.as_mut(),
             self.chain().await?,
-            vkey,
-            rescan,
+            &vkey,
+            rescan.as_deref(),
             start_height,
         )
         .await
@@ -1389,14 +1392,14 @@ impl<C: Chain> WalletRpcServer for WalletRpcImpl<C> {
         get_notes_count::call(self.wallet().await?.as_ref(), minconf, as_of_height)
     }
 
-    async fn export_key(&self, address: &str) -> export_key::Response {
-        export_key::call(self.general.wallet.params(), &self.keystore, address).await
+    async fn export_key(&self, address: String) -> export_key::Response {
+        export_key::call(self.general.wallet.params(), &self.keystore, &address).await
     }
 
     async fn import_key(
         &self,
-        key: &str,
-        rescan: Option<&str>,
+        key: String,
+        rescan: Option<String>,
         start_height: Option<u64>,
     ) -> import_key::Response {
         import_key::call(
@@ -1404,8 +1407,8 @@ impl<C: Chain> WalletRpcServer for WalletRpcImpl<C> {
             &self.keystore,
             self.chain().await?,
             &self.decryptor,
-            key,
-            rescan,
+            &key,
+            rescan.as_deref(),
             start_height,
         )
         .await
@@ -1489,10 +1492,10 @@ impl<C: Chain> WalletRpcServer for WalletRpcImpl<C> {
 
     async fn export_viewing_key(
         &self,
-        zaddr: &str,
+        zaddr: String,
         ivk: Option<bool>,
     ) -> z_export_viewing_key::Response {
-        z_export_viewing_key::call(&self.general.wallet, &self.keystore, zaddr, ivk).await
+        z_export_viewing_key::call(&self.general.wallet, &self.keystore, &zaddr, ivk).await
     }
 
     async fn pczt_create(
@@ -1517,26 +1520,26 @@ impl<C: Chain> WalletRpcServer for WalletRpcImpl<C> {
 
     async fn pczt_sign(
         &self,
-        pczt: &str,
+        pczt: String,
         privacy_policy: Option<String>,
         strict: Option<bool>,
     ) -> pczt_sign::Response {
         pczt_sign::call(
             self.general.wallet.params(),
             self.keystore.clone(),
-            pczt,
+            &pczt,
             privacy_policy,
             strict,
         )
         .await
     }
 
-    async fn pczt_extract(&self, pczt: &str) -> pczt_extract::Response {
+    async fn pczt_extract(&self, pczt: String) -> pczt_extract::Response {
         self.general.ensure_synced()?;
-        pczt_extract::call(self.general.wallet.clone(), pczt).await
+        pczt_extract::call(self.general.wallet.clone(), &pczt).await
     }
 
-    async fn sign_message(&self, t_addr: &str, message: &str) -> sign_message::Response {
-        sign_message::call(&self.general.wallet, &self.keystore, t_addr, message).await
+    async fn sign_message(&self, t_addr: String, message: String) -> sign_message::Response {
+        sign_message::call(&self.general.wallet, &self.keystore, &t_addr, &message).await
     }
 }
