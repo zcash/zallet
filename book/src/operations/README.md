@@ -77,10 +77,21 @@ in [#184]).
 
 To upgrade:
 
-1. Stop the service.
-2. Replace the binaries. The launcher and backend binaries are built and
+1. Read the release notes for every version between yours and the new one.
+2. Back up the wallet database with [`zallet backup`](../cli/backup.md), using
+   the version you are upgrading *from*. (Releases before 0.1.0-beta.4 have no
+   `backup` command: stop Zallet first and copy `wallet.db` instead.)
+3. Stop the service.
+4. Replace the binaries. The launcher and backend binaries are built and
    shipped together — always replace them as a set, never mix versions.
-3. Start the service again.
+5. Start the service again.
+
+**An upgrade can be one-way.** When a new release changes the wallet database
+format, it migrates `wallet.db` the first time it opens it, and earlier
+releases can no longer open that file. The backup from step 2 is then the only
+way to go back to the previous release. The release notes say when a release
+does this: the first one after 0.1.0-beta.4 does, so 0.1.0-beta.4 and earlier
+cannot open a wallet database once it has run.
 
 During the beta phase, check the release notes before upgrading: breaking
 changes may require recreating the wallet.

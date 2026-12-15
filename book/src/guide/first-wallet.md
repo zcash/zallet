@@ -8,9 +8,16 @@ If your wallet came from a [`zcashd` migration](../zcashd/README.md), it
 already has accounts: skip step 2 and pick one from the output of
 `zallet rpc z_listaccounts` instead.
 
-All commands below use [`zallet rpc`](../cli/rpc.md). Remember its quoting
-rule: parameters must be valid JSON, so strings need shell-quoted double
-quotes (`'"like this"'`).
+All commands below use [`zallet rpc`](../cli/rpc.md). Its quoting rule
+depends on the parameter. A parameter that is always a string, such as an
+account name, an address or a transaction ID, can be given bare. Every other
+parameter must be valid JSON: arrays and objects need shell quoting, and so
+does an account UUID (`'"like this"'`), because the `account` parameter also
+accepts a number. See [Parameter parsing](../cli/rpc.md#parameter-parsing).
+
+Bare strings need a release later than 0.1.0-beta.4. On 0.1.0-beta.4 and
+earlier, every parameter must be valid JSON, so quote strings as well
+(`'"main"'`); that form is still accepted by later releases.
 
 ## 1. Wait for sync
 
@@ -24,7 +31,7 @@ before you rely on balances.
 ## 2. Create an account
 
 ```
-$ zallet rpc z_getnewaccount '"main"'
+$ zallet rpc z_getnewaccount main
 ```
 
 The string is the account's name. The response includes the account's UUID —
@@ -64,7 +71,7 @@ $ zallet rpc z_getbalanceforaccount '"<account-uuid>"'
 ## 6. Send
 
 ```
-$ zallet rpc z_sendmany '"<your-unified-address>"' \
+$ zallet rpc z_sendmany <your-unified-address> \
     '[{"address": "<recipient-address>", "amount": 0.001}]'
 ```
 
@@ -100,7 +107,7 @@ On success the result contains the transaction id(s). See
 ## 8. Inspect the transaction
 
 ```
-$ zallet rpc z_viewtransaction '"<txid>"'
+$ zallet rpc z_viewtransaction <txid>
 ```
 
 This shows the transaction as your wallet sees it, including decrypted
