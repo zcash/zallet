@@ -77,9 +77,9 @@ Every option `zcashd` accepts falls into one of three groups.
 
 ### Produce a warning
 
-These have no equivalent in Zallet, or one that differs enough that the value is not
-carried across. Each prints a warning naming the option, and the command aborts unless
-`--allow-warnings` is passed.
+Most of these have no equivalent in Zallet, or one that differs enough that the value
+is not carried across; a few are carried across in a form you should check. Each prints
+a warning naming the option, and the command aborts unless `--allow-warnings` is passed.
 
 | `zcash.conf` | When | What the warning says |
 | --- | --- | --- |
