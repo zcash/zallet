@@ -53,8 +53,9 @@ be considered breaking changes.
   repository code and signs only files matching the digests recorded at build
   time. The published artifacts, their names and the signing key are unchanged.
 - From NU8 activation, `z_sendmany`, `z_sendfromaccount`, `pczt_create` and
-  `z_shieldcoinbase` reject a transaction that would add value to the Sapling
-  pool, which ZIP 219 forbids, with an `InvalidParameter` (`-8`) error.
+  `z_shieldcoinbase` reject a transaction that has a Sapling output together
+  with transparent inputs or notes from another shielded pool, which ZIP 219
+  forbids wallets from creating, with an `InvalidParameter` (`-8`) error.
   Previously `z_sendmany` and `z_shieldcoinbase` accepted the request and the
   operation failed later with a transaction-building error. Sending to a Sapling
   address still works when the transaction is funded solely from Sapling notes;

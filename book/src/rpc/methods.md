@@ -715,9 +715,9 @@ TODO: <https://github.com/zcash/zallet/issues/137>
     From NU8 activation the Sapling pool accepts no new value (ZIP 219): a
     payment that can only go to a Sapling receiver is rejected with an
     `InvalidParameter` error unless the transaction is funded solely from
-    Sapling notes. Paying such a receiver while also spending transparent or
-    Orchard funds would add value to the Sapling pool, which a wallet must not
-    do from NU8.
+    Sapling notes. ZIP 219 forbids wallets from combining a Sapling output
+    with transparent inputs or notes from another shielded pool, even when
+    the Sapling notes spent would cover the Sapling outputs.
   - `amount` (numeric, required) The numeric amount in ZEC.
   - `memo` (string, optional) If the address is a zaddr, raw data represented in
     hexadecimal string format. If the output is being sent to a transparent
