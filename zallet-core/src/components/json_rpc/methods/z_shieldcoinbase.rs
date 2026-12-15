@@ -34,7 +34,9 @@ use zcash_proofs::prover::LocalTxProver;
 use zcash_protocol::{PoolType, TxId, value::Zatoshis};
 
 use super::pczt_common::PROVING_SLOTS;
-use crate::components::json_rpc::payments::{check_shielded_action_limits, enforce_privacy_policy};
+use crate::components::json_rpc::payments::{
+    check_sapling_pool_deposit, check_shielded_action_limits, enforce_privacy_policy,
+};
 use crate::{
     components::{
         chain::Chain,
@@ -125,7 +127,8 @@ pub(super) const PARAM_FROMADDRESS_DESC: &str = "Source of coinbase UTXOs to shi
      scope the sweep to a single account by passing its UUID.";
 pub(super) const PARAM_TOADDRESS_DESC: &str = "Any Zcash shielded address (Sapling, Orchard, or Unified with a shielded receiver) that \
      will receive the shielded funds. Need not belong to this wallet. Transparent or TEX \
-     destinations are rejected.";
+     destinations are rejected. From NU8 activation the Sapling pool accepts no new value \
+     (ZIP 219), so an address that can only be paid in Sapling is rejected.";
 pub(super) const PARAM_FEE_DESC: &str =
     "If provided, must be null. Zallet always calculates and applies the ZIP-317 fee internally.";
 pub(super) const PARAM_LIMIT_DESC: &str = "If supplied, caps the number of selected coinbase UTXOs to the highest-value `n` of those \
@@ -248,6 +251,10 @@ pub(crate) async fn call<C: Chain>(
         .map_err(|e| {
             LegacyCode::Wallet.with_message(format!("Failed to propose shielding transaction: {e}"))
         })?;
+
+        // From NU8 the Sapling pool takes no new value, so a destination that can only be
+        // paid in Sapling is refused here rather than when the transaction is built.
+        check_sapling_pool_deposit(&params, &proposal)?;
 
         // Coinbase shielding always reveals the transparent sender(s); when the proposal selects
         // from multiple source addresses (an account UUID expanded to >1 receivers that all hold
