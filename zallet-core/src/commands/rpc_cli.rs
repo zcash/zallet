@@ -337,6 +337,20 @@ impl fmt::Display for RpcCliError {
                 minimum,
                 maximum,
                 provided,
+            } if minimum == maximum => {
+                wfl!(
+                    f,
+                    "err-rpc-cli-wrong-exact-param-count",
+                    method = command.as_str().to_owned(),
+                    expected = minimum.to_string(),
+                    provided = provided.to_string()
+                )
+            }
+            Self::WrongParameterCount {
+                command,
+                minimum,
+                maximum,
+                provided,
             } => {
                 wfl!(
                     f,
@@ -481,7 +495,15 @@ mod tests {
         let message = too_few.to_string();
         assert_eq!(
             without_fluent_isolation_marks(&message),
-            "Wrong number of parameters for 'z_getaccount': expected 1 to 1, received 0.",
+            "Wrong number of parameters for 'z_getaccount': expected 1, received 0.",
+        );
+        assert_eq!(
+            without_fluent_isolation_marks(
+                &convert_params("z_getaddressforaccount", &[])
+                    .expect_err("one required parameter")
+                    .to_string()
+            ),
+            "Wrong number of parameters for 'z_getaddressforaccount': expected 1 to 3, received 0.",
         );
         assert_eq!(
             convert_params("z_getaccount", &args(&[r#""a""#, r#""b""#]))
