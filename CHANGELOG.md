@@ -89,6 +89,11 @@ be considered breaking changes.
 
 ### Fixed
 
+- `zallet migrate-zcashd-wallet` no longer mistakes unrelated imported
+  accounts for the synthesized seedless legacy account, which could cause
+  unnecessary mnemonic generation or duplicate legacy account derivations
+  during migration (#1013).
+
 - `z_listtransactions` no longer fails with `Data DB is corrupted: Invalid memo
   data` for an account whose history contains an output with a memo that is
   not valid UTF-8 text (#794). Any sender can attach such a memo, and it made
