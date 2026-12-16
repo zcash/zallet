@@ -14,6 +14,8 @@ use zcash_client_backend::data_api::wallet::ConfirmationsPolicy;
 use zcash_protocol::consensus::NetworkType;
 
 use crate::commands::{lock_datadir, resolve_datadir_path};
+use crate::error::{Error, ErrorKind};
+use crate::fl;
 use crate::network::{Network, RegTestNuParam};
 
 #[cfg(zallet_build = "wallet")]
@@ -162,7 +164,7 @@ impl ZalletConfig {
     /// Ensures only a single Zallet process is using the data directory.
     ///
     /// This should be called inside any command that writes to the Zallet datadir.
-    pub(crate) fn lock_datadir(&self) -> Result<fmutex::Guard<'static>, crate::error::Error> {
+    pub(crate) fn lock_datadir(&self) -> Result<fmutex::Guard<'static>, Error> {
         lock_datadir(self.datadir())
     }
 
@@ -362,8 +364,20 @@ impl Default for ConsensusSection {
 
 impl ConsensusSection {
     /// Returns the network parameters for this wallet.
-    pub fn network(&self) -> Network {
-        Network::from_type(self.network, &self.regtest_nuparams)
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if `regtest_nuparams` schedules a network upgrade below the
+    /// height of an earlier one.
+    pub fn network(&self) -> Result<Network, Error> {
+        Network::from_type(self.network, &self.regtest_nuparams).map_err(|e| {
+            ErrorKind::Init
+                .context(fl!(
+                    "err-init-invalid-regtest-nuparams",
+                    error = e.to_string()
+                ))
+                .into()
+        })
     }
 }
 

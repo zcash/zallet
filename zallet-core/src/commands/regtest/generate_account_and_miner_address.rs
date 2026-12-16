@@ -26,7 +26,7 @@ impl AsyncRunnable for GenerateAccountAndMinerAddressCmd {
         let config = APP.config();
         let _lock = config.lock_datadir()?;
 
-        let params = config.consensus.network();
+        let params = config.consensus.network()?;
         if !matches!(params, Network::RegTest(_)) {
             return Err(ErrorKind::Init
                 .context("Command only works on a regtest wallet")

@@ -13,7 +13,7 @@
 
 use jsonrpsee::types::ErrorObjectOwned;
 use pczt::{
-    EncodingError, ParseError,
+    EncodingError, ParseError, ValidationError,
     roles::{combiner, prover, signer, spend_finalizer, tx_extractor, updater},
 };
 
@@ -55,6 +55,14 @@ pub(super) enum PcztError {
         task: &'static str,
         source: tokio::task::JoinError,
     },
+}
+
+/// A PCZT that violates a transaction-wide invariant is reported as malformed,
+/// the same way `Pczt::parse` reports it.
+impl From<ValidationError> for PcztError {
+    fn from(e: ValidationError) -> Self {
+        Self::Parse(ParseError::InvalidPczt(e))
+    }
 }
 
 impl From<PcztError> for ErrorObjectOwned {

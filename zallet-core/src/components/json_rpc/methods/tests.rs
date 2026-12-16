@@ -383,7 +383,7 @@ fn signmessage_completes_on_a_saturated_pool() {
             .get_transparent_receivers(account_id, true, true)
             .expect("lists the account's transparent receivers")
             .into_keys()
-            .next()
+            .find_map(|receiver| receiver.legacy().copied())
             .expect("the account's default unified address has a transparent receiver")
             .encode(db.params());
 

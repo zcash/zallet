@@ -11,6 +11,7 @@ use zcash_client_backend::{
     keys::UnifiedSpendingKey,
     wallet::TransparentAddressSource,
 };
+use zcash_keys::address::TransparentReceiver;
 use zcash_keys::encoding::AddressCodec;
 use zcash_keys::keys::transparent::TransparentKeyScope;
 
@@ -82,7 +83,10 @@ async fn get_transparent_secret_key(
             .map_err(|e| LegacyCode::Database.with_message(e.to_string()))?
         {
             if let Some(meta) = wallet
-                .get_transparent_address_metadata(account_id, address)
+                .get_transparent_address_metadata(
+                    account_id,
+                    &TransparentReceiver::Legacy(*address),
+                )
                 .map_err(|e| LegacyCode::Database.with_message(e.to_string()))?
             {
                 let account = wallet
@@ -148,8 +152,9 @@ async fn get_transparent_secret_key(
         | TransparentAddressSource::StandaloneAddress => {
             Err(LegacyCode::Wallet.with_static("Private key not available"))
         }
-        // A ZIP 48 P2SH multisig address has no single signing key.
-        TransparentAddressSource::Zip48 { .. } => {
+        // A ZIP 48 P2SH multisig address has no single signing key, and the lookup above
+        // is by P2PKH or P2SH address, which a post-quantum receiver is not.
+        TransparentAddressSource::Zip48 { .. } | TransparentAddressSource::PqP2sh { .. } => {
             Err(LegacyCode::Wallet.with_static("Private key not available"))
         }
     }

@@ -26,7 +26,10 @@ use zcash_client_backend::{
 };
 use zcash_client_sqlite::{AccountUuid, ReceivedNoteId, wallet::Account};
 use zcash_keys::keys::transparent::AccountPubKey;
-use zcash_keys::{address::Address, keys::UnifiedFullViewingKey};
+use zcash_keys::{
+    address::{Address, TransparentReceiver},
+    keys::UnifiedFullViewingKey,
+};
 use zcash_primitives::transaction::Transaction;
 use zcash_protocol::{
     PoolType, ShieldedPool, TxId,
@@ -421,6 +424,12 @@ pub(super) fn propose_and_check(
     })?;
 
     check_sapling_pool_deposit(params, &proposal)?;
+    // `verify_transactions` checks P2PKH and P2SH outputs only, so refuse this before a
+    // transaction is built.
+    if pays_pq_receiver(params, &proposal) {
+        return Err(LegacyCode::InvalidParameter.with_message(fl!("err-pq-receiver-unsupported")));
+    }
+
     enforce_privacy_policy(&proposal, privacy_policy)?;
 
     let actions_limit = APP.config().builder.limits.orchard_actions().into();
@@ -623,7 +632,7 @@ fn step_privacy_requirement<NoteRef>(
         let received_addrs = step
             .transparent_inputs()
             .iter()
-            .map(|input| input.recipient_address())
+            .map(|input| input.recipient())
             .collect::<HashSet<_>>();
 
         if received_addrs.len() > 1 {
@@ -705,6 +714,35 @@ fn shielded_pool_crossed_into<NoteRef>(step: &Step<NoteRef>) -> Option<ShieldedP
         (step.output_in_pool(PoolType::Shielded(*pool))
             || step.change_in_pool(PoolType::Shielded(*pool)))
             && input_pools.iter().any(|input_pool| input_pool != pool)
+    })
+}
+
+/// Returns whether `proposal` pays a post-quantum P2SH receiver.
+///
+/// A unified address holds at most one transparent receiver, so a transparent-pool
+/// payment to one that holds a post-quantum P2SH receiver pays that receiver.
+fn pays_pq_receiver<FeeRuleT, NoteRef>(
+    params: &Network,
+    proposal: &Proposal<FeeRuleT, NoteRef>,
+) -> bool {
+    proposal.steps().iter().any(|step| {
+        step.payment_pools().iter().any(|(payment_index, pool)| {
+            *pool == PoolType::Transparent
+                && step
+                    .transaction_request()
+                    .payments()
+                    .get(payment_index)
+                    .is_some_and(|payment| {
+                        matches!(
+                            Address::try_from_zcash_address(
+                                params,
+                                payment.recipient_address().clone(),
+                            ),
+                            Ok(Address::Unified(ua))
+                                if ua.transparent().is_some_and(|receiver| !receiver.is_legacy())
+                        )
+                    })
+        })
     })
 }
 
@@ -1394,9 +1432,12 @@ pub(super) fn check_transparent_outputs<E>(
                     return Err(TransparentOutputError::DerivationMismatch(addr));
                 }
             }
-            // A ZIP 48 P2SH multisig address is not derived from the account's single
-            // transparent key, so it cannot be tied to that key either.
-            Some(TransparentAddressSource::Zip48 { .. }) => {
+            // Neither a ZIP 48 P2SH multisig address nor a post-quantum receiver is
+            // derived from the account's single transparent key, so neither can be tied
+            // to that key.
+            Some(
+                TransparentAddressSource::Zip48 { .. } | TransparentAddressSource::PqP2sh { .. },
+            ) => {
                 return Err(TransparentOutputError::NotDerived(addr));
             }
             // Sources without derivation information (standalone imported keys) cannot be
@@ -1529,7 +1570,7 @@ pub(super) fn verify_transactions<FeeRuleT, NoteRef>(
 
         check_transparent_outputs(outputs, expected, ufvk.p2pkh(), |addr| {
             wallet
-                .get_transparent_address_metadata(account_id, addr)
+                .get_transparent_address_metadata(account_id, &TransparentReceiver::Legacy(*addr))
                 .map(|meta| meta.map(|m| m.source().clone()))
         })
         .map_err(|e| match e {
@@ -2386,17 +2427,20 @@ mod proposal_policy_tests {
 
     use incrementalmerkletree::Position;
     use nonempty::NonEmpty;
+    use proptest::prelude::*;
     use transparent::{
         address::TransparentAddress,
         bundle::{OutPoint, TxOut},
     };
+    use zcash_address::unified::{PqP2shReceiver, PqScheme};
     use zcash_client_backend::{
         data_api::wallet::{ConfirmationsPolicy, TargetHeight},
         fees::{ChangeValue, TransactionBalance},
         proposal::ShieldedInputs,
         wallet::{Note, ReceivedNote, WalletTransparentOutput},
     };
-    use zcash_protocol::consensus::BlockHeight;
+    use zcash_keys::address::UnifiedAddress;
+    use zcash_protocol::consensus::{self, BlockHeight};
 
     use super::*;
 
@@ -2504,6 +2548,55 @@ mod proposal_policy_tests {
             false,
         )
         .expect("valid proposal")
+    }
+
+    /// A proposal spending one Orchard note to pay `amount` to `recipient` with a
+    /// transparent output.
+    fn transparent_payment_proposal(
+        params: &Network,
+        recipient: Address,
+        amount: u64,
+    ) -> Proposal<(), u32> {
+        build_proposal(
+            &[ShieldedPool::Orchard],
+            TransactionRequest::new(vec![Payment::without_memo(
+                recipient.to_zcash_address(params),
+                Zatoshis::const_from_u64(amount),
+            )])
+            .expect("a single payment is a valid request"),
+            BTreeMap::from([(0, PoolType::Transparent)]),
+            vec![],
+        )
+    }
+
+    proptest! {
+        /// A transparent-pool payment is reported as paying a post-quantum P2SH receiver
+        /// exactly when the recipient's transparent receiver is one, whatever its
+        /// commitment.
+        #[test]
+        fn pq_receiver_payments_are_detected(
+            commitment in any::<[u8; 32]>(),
+            p2pkh in any::<[u8; 20]>(),
+            amount in 1..NOTE_VALUE,
+        ) {
+            let params = Network::Consensus(consensus::Network::TestNetwork);
+            let pq = Address::Unified(Box::new(UnifiedAddress::from_pq_p2sh_receiver(
+                None,
+                PqP2shReceiver::from_parts(PqScheme::BONSAI, commitment),
+                None,
+                None,
+            )));
+            let legacy = Address::Transparent(TransparentAddress::PublicKeyHash(p2pkh));
+
+            prop_assert!(pays_pq_receiver(
+                &params,
+                &transparent_payment_proposal(&params, pq, amount),
+            ));
+            prop_assert!(!pays_pq_receiver(
+                &params,
+                &transparent_payment_proposal(&params, legacy, amount),
+            ));
+        }
     }
 
     /// A proposal with no payments: spends one dummy note per entry of `input_pools` and
@@ -2746,21 +2839,14 @@ mod proposal_policy_tests {
     /// A regtest network on which every upgrade before NU8 is active from height 1, and
     /// NU8 activates at `nu8`.
     fn regtest_with_nu8(nu8: Option<u32>) -> Network {
-        let active = Some(BlockHeight::from_u32(1));
-        Network::RegTest(zcash_protocol::local_consensus::LocalNetwork {
-            overwinter: active,
-            sapling: active,
-            blossom: active,
-            heartwood: active,
-            canopy: active,
-            nu5: active,
-            nu6: active,
-            nu6_1: active,
-            nu6_2: active,
-            nu6_3: active,
-            nu7: active,
-            nu8: nu8.map(BlockHeight::from_u32),
-        })
+        let before_nu8 = (NetworkUpgrade::Nu7, BlockHeight::from_u32(1));
+        let steps: Vec<_> = core::iter::once(before_nu8)
+            .chain(nu8.map(|h| (NetworkUpgrade::Nu8, BlockHeight::from_u32(h))))
+            .collect();
+        Network::RegTest(
+            zcash_protocol::local_consensus::LocalNetwork::new(&steps)
+                .expect("NU8 is scheduled at or after height 1"),
+        )
     }
 
     /// A request paying `value` zatoshis to a Sapling address.

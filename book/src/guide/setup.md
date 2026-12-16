@@ -123,12 +123,12 @@ Notes:
 - zebrad's on-disk state format must match Zallet's `zebra-state` version; a
   mismatch fails fast with a "no zebra-state v… database found" error rather than
   silently creating an empty database.
-- Zallet reads the state format written by Zebra 8.0.0-rc.1 and later (v30). It
-  follows the NU7 network upgrade on Mainnet (height 3,543,405) and Testnet (height
-  4,465,026), and the NU8 network upgrade on Testnet (height 4,726,000); NU8 has no
-  Mainnet activation height yet. Upgrade Zallet and `zebrad` to releases that follow
-  a network upgrade before the network you run on reaches its activation height. Do
-  not use Zebra 8.0.0-rc.0, which disagrees with other nodes from NU8.
+- Zallet reads the state format written by Zebra 8.0.0 and later (v30). It follows
+  the NU7 network upgrade on Mainnet (height 3,543,405) and Testnet (height
+  4,465,026), and the NU8 network upgrade on Mainnet (height 3,685,000) and Testnet
+  (height 4,726,000). Upgrade Zallet and `zebrad` to releases that follow a network
+  upgrade before the network you run on reaches its activation height. Do not use
+  the Zebra 8.0.0 release candidates, which do not activate NU8 on Mainnet.
 - Regtest is supported: the backend builds a Zebra Regtest network from the wallet's
   configured `regtest_nuparams`, so it interprets zebrad's state under matching
   consensus rules.

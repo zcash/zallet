@@ -10,13 +10,15 @@ use rand::{rand_core::UnwrapErr, rngs::SysRng};
 use secrecy::SecretVec;
 use shardtree::{ShardTree, error::ShardTreeError};
 use transparent::{address::TransparentAddress, bundle::OutPoint};
+use zcash_address::unified::PqP2shReceiver;
 use zcash_client_backend::{
-    address::UnifiedAddress,
+    address::{TransparentReceiver, UnifiedAddress},
     data_api::{
-        AccountBirthday, AccountMeta, AddressInfo, Balance, ChangeReceivers, CoinbaseFilter,
+        AccountBirthday, AccountMeta, AddressInfo, ChangeReceivers, CoinbaseFilter,
         DecryptedTransaction, InputSource, NoteFilter, ORCHARD_SHARD_HEIGHT, OutputLockStore,
-        ReceivedNotes, ReceivedTransactionOutput, SAPLING_SHARD_HEIGHT, TargetValue,
-        TransparentKeyOrigin, WalletCommitmentTrees, WalletRead, WalletWrite, Zip32Derivation,
+        PqReceiverRequest, ReceivedNotes, ReceivedTransactionOutput, SAPLING_SHARD_HEIGHT,
+        TargetValue, TransactionExpiry, TransparentBalances, WalletCommitmentTrees, WalletRead,
+        WalletWrite, Zip32Derivation,
         chain::ChainState,
         error::{FindAccountForAddressError, LockError, RewindError},
         scanning::ScanPriority,
@@ -30,8 +32,11 @@ use zcash_client_backend::{
     },
 };
 use zcash_client_sqlite::{WalletDb, error::SqliteClientError, util::SystemClock};
-use zcash_keys::keys::transparent::TransparentKeyScope;
-use zcash_primitives::{block::BlockHash, transaction::Transaction};
+use zcash_keys::keys::transparent::{TransparentKeyScope, pq::PqKeyIndex};
+use zcash_primitives::{
+    block::BlockHash,
+    transaction::{Transaction, TxVersion},
+};
 use zcash_protocol::{ShieldedPool, consensus::BlockHeight};
 use zip32::DiversifierIndex;
 
@@ -464,7 +469,7 @@ impl WalletRead for DbConnection {
         account: Self::AccountId,
         include_change: bool,
         include_standalone: bool,
-    ) -> Result<HashMap<TransparentAddress, TransparentAddressMetadata>, Self::Error> {
+    ) -> Result<HashMap<TransparentReceiver, TransparentAddressMetadata>, Self::Error> {
         self.with(|db_data| {
             db_data.get_transparent_receivers(account, include_change, include_standalone)
         })
@@ -486,7 +491,7 @@ impl WalletRead for DbConnection {
         account: Self::AccountId,
         target_height: TargetHeight,
         confirmations_policy: ConfirmationsPolicy,
-    ) -> Result<HashMap<TransparentAddress, (TransparentKeyOrigin, Balance)>, Self::Error> {
+    ) -> Result<TransparentBalances, Self::Error> {
         self.with(|db_data| {
             db_data.get_transparent_balances(account, target_height, confirmations_policy)
         })
@@ -495,7 +500,7 @@ impl WalletRead for DbConnection {
     fn get_transparent_address_metadata(
         &self,
         account: Self::AccountId,
-        address: &TransparentAddress,
+        address: &TransparentReceiver,
     ) -> Result<Option<TransparentAddressMetadata>, Self::Error> {
         self.with(|db_data| db_data.get_transparent_address_metadata(account, address))
     }
@@ -510,10 +515,17 @@ impl WalletRead for DbConnection {
     fn get_transparent_receiver_accounts(
         &self,
     ) -> Result<
-        HashMap<TransparentAddress, (Self::AccountId, Option<TransparentKeyScope>)>,
+        HashMap<TransparentReceiver, (Self::AccountId, Option<TransparentKeyScope>)>,
         Self::Error,
     > {
         self.with(|db_data| db_data.get_transparent_receiver_accounts())
+    }
+
+    fn pq_p2sh_receiver_request(
+        &self,
+        account_id: Self::AccountId,
+    ) -> Result<Option<PqReceiverRequest<Self::AccountId>>, Self::Error> {
+        self.with(|db_data| db_data.pq_p2sh_receiver_request(account_id))
     }
 
     fn utxo_query_height(&self, account: Self::AccountId) -> Result<BlockHeight, Self::Error> {
@@ -649,7 +661,7 @@ impl InputSource for DbConnection {
 
     fn get_spendable_transparent_outputs(
         &self,
-        address: &TransparentAddress,
+        address: &TransparentReceiver,
         target_height: TargetHeight,
         confirmations_policy: ConfirmationsPolicy,
         output_filter: CoinbaseFilter,
@@ -671,9 +683,10 @@ impl InputSource for DbConnection {
         &self,
         account: Self::AccountId,
         target_height: TargetHeight,
+        tx_version: TxVersion,
         confirmations_policy: ConfirmationsPolicy,
         output_filter: CoinbaseFilter,
-        address_allow_list: Option<&[TransparentAddress]>,
+        address_allow_list: Option<&[TransparentReceiver]>,
         target_value: TargetValue,
         max_inputs: usize,
         fee_rule: &StandardFeeRule,
@@ -683,6 +696,7 @@ impl InputSource for DbConnection {
             db_data.select_spendable_transparent_outputs(
                 account,
                 target_height,
+                tx_version,
                 confirmations_policy,
                 output_filter,
                 address_allow_list,
@@ -903,18 +917,33 @@ impl WalletWrite for DbConnection {
         &mut self,
         account_id: <Self as WalletRead>::AccountId,
         n: usize,
+        expiry: TransactionExpiry,
     ) -> Result<Vec<(TransparentAddress, TransparentAddressMetadata)>, <Self as WalletRead>::Error>
     {
-        self.with_mut(|mut db_data| db_data.reserve_next_n_ephemeral_addresses(account_id, n))
+        self.with_mut(|mut db_data| {
+            db_data.reserve_next_n_ephemeral_addresses(account_id, n, expiry)
+        })
     }
 
     fn reserve_next_n_internal_addresses(
         &mut self,
         account_id: <Self as WalletRead>::AccountId,
         n: usize,
+        expiry: TransactionExpiry,
     ) -> Result<Vec<(TransparentAddress, TransparentAddressMetadata)>, <Self as WalletRead>::Error>
     {
-        self.with_mut(|mut db_data| db_data.reserve_next_n_internal_addresses(account_id, n))
+        self.with_mut(|mut db_data| {
+            db_data.reserve_next_n_internal_addresses(account_id, n, expiry)
+        })
+    }
+
+    fn store_pq_p2sh_receivers(
+        &mut self,
+        account_id: <Self as WalletRead>::AccountId,
+        start: PqKeyIndex,
+        receivers: &[PqP2shReceiver],
+    ) -> Result<(), <Self as WalletRead>::Error> {
+        self.with_mut(|mut db_data| db_data.store_pq_p2sh_receivers(account_id, start, receivers))
     }
 
     fn set_transaction_status(
@@ -927,7 +956,7 @@ impl WalletWrite for DbConnection {
 
     fn schedule_next_check(
         &mut self,
-        address: &TransparentAddress,
+        address: &TransparentReceiver,
         offset_seconds: u32,
     ) -> Result<Option<SystemTime>, <Self as WalletRead>::Error> {
         self.with_mut(|mut db_data| db_data.schedule_next_check(address, offset_seconds))
@@ -952,7 +981,7 @@ impl WalletWrite for DbConnection {
 
     fn mark_transparent_addresses_exposed(
         &mut self,
-        exposures: &[(TransparentAddress, BlockHeight)],
+        exposures: &[(TransparentReceiver, BlockHeight)],
     ) -> Result<(), <Self as WalletRead>::Error> {
         self.with_mut(|mut db_data| db_data.mark_transparent_addresses_exposed(exposures))
     }

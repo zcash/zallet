@@ -245,9 +245,8 @@ pub(super) fn build_pczt(
     let mut input_metadata = Vec::new();
     for step in proposal.steps() {
         for transparent_input in step.transparent_inputs() {
-            let address = transparent_input.recipient_address();
             let meta = wallet
-                .get_transparent_address_metadata(account.id(), address)
+                .get_transparent_address_metadata(account.id(), &transparent_input.recipient())
                 .map_err(|e| {
                     LegacyCode::Database.with_message(fl!(
                         "err-pczt-transparent-metadata-lookup",
@@ -270,6 +269,7 @@ pub(super) fn build_pczt(
     // it. These `zallet.v1.*` fields are a stand-in for that native path until
     // the upstream accessors land.
     let pczt = Updater::new(pczt)
+        .map_err(PcztError::from)?
         .update_global_with(|mut global| {
             global.set_proprietary(
                 PROP_PRIVACY_POLICY.to_string(),

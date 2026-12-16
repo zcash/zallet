@@ -28,9 +28,9 @@ be considered breaking changes.
 
 ### Added
 
-- Support for the NU8 testnet. Zallet follows NU8 on Testnet from height
-  4,726,000 (NU8 has no Mainnet activation height yet), and `regtest_nuparams`
-  accepts the NU8 consensus branch ID, so a regtest chain can schedule NU8.
+- Support for NU8. Zallet follows NU8 on Mainnet from height 3,685,000 and on
+  Testnet from height 4,726,000, and `regtest_nuparams` accepts the NU8
+  consensus branch ID, so a regtest chain can schedule NU8.
 - `getrawtransaction` and `decoderawtransaction` report the coinbase bundle of
   a v7 coinbase transaction as a `coinbase` object, with the fields
   `blockHeight`, `blockSubsidy`, `blockSubsidyZat`, `lockboxDeposits`,
@@ -62,8 +62,24 @@ be considered breaking changes.
   it is rejected when it would also spend transparent or Orchard funds, even if
   the Sapling notes spent would have covered the Sapling outputs.
 - Opening the wallet database now applies the schema migrations of the NU8
-  pre-release wallet crates. Zallet 0.1.0-beta.4 and earlier cannot open it
-  afterwards, so back it up before upgrading if you may need to roll back.
+  wallet crates. Zallet 0.1.0-beta.4 and earlier cannot open it afterwards, so
+  back it up before upgrading if you may need to roll back.
+- Zallet refuses to start when `consensus.regtest_nuparams` activates a network
+  upgrade below the height of an earlier one. It previously accepted such a
+  schedule.
+- Sapling, TEX and unified addresses whose Bech32 or Bech32m encoding has
+  invalid padding are rejected, as ZIP 173, ZIP 316 and ZIP 320 require.
+- `z_sendmany`, `z_sendfromaccount` and `pczt_create` reject, with an
+  invalid-parameter error, a payment that would go to the post-quantum P2SH
+  receiver of a unified address. Zallet cannot pay such a receiver.
+- The `pczt_*` methods reject a PCZT that spends the same transparent outpoint
+  twice or sets invalid transaction-modification flags, with the "Invalid PCZT"
+  error.
+- From NU8, the fee of a transaction counts one logical action per 160 bytes of
+  P2PKH and P2SH inputs, up from 150 (ZIP 317 Revision 3).
+- A payment to one of the wallet's transparent addresses extends the range of
+  addresses the wallet issues only once it has 100 confirmations. Until then, a
+  request for an address past the gap limit still fails.
 - `z_listunifiedreceivers` reports a unified address's transparent receiver only
   when it is a P2PKH or P2SH receiver; a post-quantum P2SH receiver is omitted.
 - `getrawtransaction` and `decoderawtransaction` return an error, rather than

@@ -71,7 +71,7 @@ impl std::fmt::Debug for ZebraChain {
 
 impl ZebraChain {
     pub async fn new(config: &ZalletConfig) -> Result<(Self, TaskHandle), Error> {
-        let params = config.consensus.network();
+        let params = config.consensus.network()?;
 
         let rss = config.indexer.read_state_service.as_ref().ok_or_else(|| {
             ErrorKind::Init.context(
@@ -620,8 +620,8 @@ mod tests {
 
     #[test]
     fn network_to_zebra_maps_main_and_test() {
-        let main = Network::from_type(NetworkType::Main, &[]);
-        let test = Network::from_type(NetworkType::Test, &[]);
+        let main = Network::from_type(NetworkType::Main, &[]).expect("mainnet takes no nuparams");
+        let test = Network::from_type(NetworkType::Test, &[]).expect("testnet takes no nuparams");
         assert!(matches!(network_to_zebra(&main), Ok(ZebraNetwork::Mainnet)));
         assert!(matches!(
             network_to_zebra(&test),
@@ -640,7 +640,8 @@ mod tests {
         let regtest = Network::from_type(
             NetworkType::Regtest,
             &["c2d6d0b4:2".to_string().try_into().unwrap()],
-        );
+        )
+        .expect("a one-step schedule is ordered");
         let zebra = network_to_zebra(&regtest).expect("regtest network builds");
         assert!(zebra.is_regtest());
 
@@ -774,7 +775,7 @@ mod tests {
             tip_height,
             floor,
             calls,
-            Network::from_type(NetworkType::Main, &[]),
+            Network::from_type(NetworkType::Main, &[]).expect("mainnet takes no nuparams"),
         )
     }
 
@@ -814,6 +815,7 @@ mod tests {
             NetworkType::Regtest,
             &[format!("37a5165b:{height}").try_into().unwrap()],
         )
+        .expect("a one-step schedule is ordered")
     }
 
     #[tokio::test]

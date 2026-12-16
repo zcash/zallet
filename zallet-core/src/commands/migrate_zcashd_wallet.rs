@@ -19,7 +19,7 @@ use zcash_client_sqlite::zewif::{
     AccountSkipReason, DiscardSecrets, SecretSink, SkippedAccount, SkippedTransparentKey,
     TransparentKeySkipReason, ZewifImportError, ZewifImportReport,
 };
-use zcash_keys::encoding::AddressCodec;
+use zcash_keys::{address::TransparentReceiver, encoding::AddressCodec};
 use zcash_primitives::block::BlockHash;
 use zcash_protocol::consensus::{BlockHeight, H0, NetworkType, Parameters, UPGRADES_IN_ORDER};
 use zewif_zcashd::{
@@ -712,10 +712,14 @@ fn tracked_transparent_receivers(
     let accounts = db_data.get_account_ids().map_err(MigrateError::Database)?;
     let mut tracked = HashMap::new();
     for account_uuid in accounts {
-        for (address, meta) in db_data
+        for (receiver, meta) in db_data
             .get_transparent_receivers(account_uuid, true, true)
             .map_err(MigrateError::Database)?
         {
+            // zcashd has no post-quantum receivers to collide with.
+            let Some(&address) = receiver.legacy() else {
+                continue;
+            };
             // The wallet's unique index on the cached receiver address means an
             // address is held by at most one account, so this never overwrites a
             // different account's claim on the same address.
@@ -748,7 +752,8 @@ fn collect_transparent_receivers(
             db_data
                 .get_transparent_receivers(account_uuid, true, include_standalone)
                 .map_err(MigrateError::Database)?
-                .into_keys(),
+                .into_keys()
+                .filter_map(|receiver| receiver.legacy().copied()),
         );
     }
     Ok(receivers)
@@ -765,8 +770,12 @@ fn mark_addresses_exposed(
     if to_expose.is_empty() {
         return Ok(());
     }
+    let to_expose = to_expose
+        .iter()
+        .map(|(address, height)| (TransparentReceiver::Legacy(*address), *height))
+        .collect::<Vec<_>>();
     db_data
-        .mark_transparent_addresses_exposed(to_expose)
+        .mark_transparent_addresses_exposed(&to_expose)
         .map_err(MigrateError::Database)
 }
 
@@ -1020,7 +1029,7 @@ fn expose_spending_key_addresses(
 /// The result is sorted, so that a migration run marks exposures in a deterministic
 /// order regardless of the iteration order of the wallet's receiver map.
 fn unexposed_script_addresses(
-    receivers: impl IntoIterator<Item = (TransparentAddress, TransparentAddressMetadata)>,
+    receivers: impl IntoIterator<Item = (TransparentReceiver, TransparentAddressMetadata)>,
 ) -> Vec<TransparentAddress> {
     let mut addresses = receivers
         .into_iter()
@@ -1028,7 +1037,7 @@ fn unexposed_script_addresses(
             matches!(meta.source(), TransparentAddressSource::StandaloneScript(_))
                 && !matches!(meta.exposure(), Exposure::Exposed { .. })
         })
-        .map(|(address, _)| address)
+        .filter_map(|(receiver, _)| receiver.legacy().copied())
         .collect::<Vec<_>>();
     addresses.sort();
     addresses
@@ -1750,7 +1759,8 @@ mod tests {
             SkippedTransparentKey, TransparentKeySkipReason, ZewifImportReport,
         },
     };
-    use zcash_protocol::consensus::{BlockHeight, BranchId, NetworkType};
+    use zcash_keys::address::TransparentReceiver;
+    use zcash_protocol::consensus::{BlockHeight, BranchId, NetworkType, NetworkUpgrade};
 
     use super::{
         BDBDump, BlockHash, EXPIRY_HEIGHT_MARGIN, HashMap, HashSet, MigrateError,
@@ -2055,7 +2065,11 @@ mod tests {
         ];
 
         assert_eq!(
-            super::unexposed_script_addresses(receivers),
+            super::unexposed_script_addresses(
+                receivers
+                    .into_iter()
+                    .map(|(address, meta)| (TransparentReceiver::Legacy(address), meta)),
+            ),
             vec![unexposed_low, unexposed_high, unknowable],
         );
     }
@@ -2227,22 +2241,18 @@ mod tests {
 
     #[test]
     fn regtest_activations_mirror_configured_parameters() {
-        // Distinct heights per upgrade, with NU6.1 and NU6.2 left unactivated, so
-        // that each `LocalNetwork` field is checked against its own upgrade.
-        let params = zcash_protocol::local_consensus::LocalNetwork {
-            overwinter: Some(BlockHeight::from_u32(1)),
-            sapling: Some(BlockHeight::from_u32(2)),
-            blossom: Some(BlockHeight::from_u32(3)),
-            heartwood: Some(BlockHeight::from_u32(4)),
-            canopy: Some(BlockHeight::from_u32(5)),
-            nu5: Some(BlockHeight::from_u32(6)),
-            nu6: Some(BlockHeight::from_u32(7)),
-            nu6_1: None,
-            nu6_2: None,
-            nu6_3: None,
-            nu7: None,
-            nu8: None,
-        };
+        // Distinct heights per upgrade, with NU6.1 onwards left unactivated, so that
+        // each upgrade is checked against its own height.
+        let params = zcash_protocol::local_consensus::LocalNetwork::new(&[
+            (NetworkUpgrade::Overwinter, BlockHeight::from_u32(1)),
+            (NetworkUpgrade::Sapling, BlockHeight::from_u32(2)),
+            (NetworkUpgrade::Blossom, BlockHeight::from_u32(3)),
+            (NetworkUpgrade::Heartwood, BlockHeight::from_u32(4)),
+            (NetworkUpgrade::Canopy, BlockHeight::from_u32(5)),
+            (NetworkUpgrade::Nu5, BlockHeight::from_u32(6)),
+            (NetworkUpgrade::Nu6, BlockHeight::from_u32(7)),
+        ])
+        .expect("the heights ascend with the upgrades");
 
         let expected = zewif::RegtestParams::new(
             [

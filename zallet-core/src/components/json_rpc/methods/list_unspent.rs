@@ -282,7 +282,7 @@ pub(crate) fn call(
             }
 
             let wallet_internal = wallet
-                .get_transparent_address_metadata(account_id, utxo.recipient_address())
+                .get_transparent_address_metadata(account_id, &utxo.recipient())
                 .map_err(|e| {
                     RpcError::owned(
                         LegacyCode::Database.into(),
@@ -297,8 +297,8 @@ pub(crate) fn call(
                 utxo.outpoint().n(),
                 confirmations,
                 is_watch_only,
-                utxo.txout()
-                    .recipient_address()
+                utxo.recipient()
+                    .legacy()
                     .map(|addr| addr.encode(wallet.params())),
                 account_id.expose_uuid().to_string(),
                 wallet_internal,

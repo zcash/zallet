@@ -27,7 +27,7 @@ use zcash_client_backend::{
 };
 use zcash_client_sqlite::{AccountUuid, util::SystemClock};
 use zcash_keys::{
-    address::Address,
+    address::{Address, TransparentReceiver},
     keys::{UnifiedFullViewingKey, UnifiedSpendingKey},
 };
 use zcash_proofs::prover::LocalTxProver;
@@ -467,6 +467,7 @@ fn resolve_fromaddress_input(
                 .get_transparent_receivers(account_id, true, true)
                 .map_err(|e| LegacyCode::Database.with_message(e.to_string()))?
                 .into_keys()
+                .filter_map(|receiver| receiver.legacy().copied())
                 .collect();
             Ok((account_id, from_addrs))
         }
@@ -549,7 +550,7 @@ fn enumerate_eligible(
     for addr in from_addrs {
         let utxos = wallet
             .get_spendable_transparent_outputs(
-                addr,
+                &TransparentReceiver::Legacy(*addr),
                 target_height,
                 ConfirmationsPolicy::MIN,
                 CoinbaseFilter::CoinbaseOnly,

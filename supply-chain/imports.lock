@@ -128,15 +128,8 @@ user-login = "str4d"
 user-name = "Jack Grigg"
 
 [[publisher.orchard]]
-version = "0.16.0"
-when = "2026-09-30"
-user-id = 169181
-user-login = "nuttycom"
-user-name = "Kris Nuttycombe"
-
-[[publisher.orchard]]
-version = "0.17.0-pre.0"
-when = "2026-12-09"
+version = "0.17.0"
+when = "2026-12-14"
 user-id = 169181
 user-login = "nuttycom"
 user-name = "Kris Nuttycombe"
@@ -177,15 +170,8 @@ user-login = "conradoplg"
 user-name = "Conrado"
 
 [[publisher.sapling-crypto]]
-version = "0.9.0"
-when = "2026-09-30"
-user-id = 169181
-user-login = "nuttycom"
-user-name = "Kris Nuttycombe"
-
-[[publisher.sapling-crypto]]
-version = "0.10.0-pre.0"
-when = "2026-12-09"
+version = "0.10.0"
+when = "2026-12-14"
 user-id = 169181
 user-login = "nuttycom"
 user-name = "Kris Nuttycombe"
@@ -392,15 +378,8 @@ user-login = "nuttycom"
 user-name = "Kris Nuttycombe"
 
 [[publisher.zcash_script]]
-version = "0.6.0"
-when = "2026-10-01"
-user-id = 169181
-user-login = "nuttycom"
-user-name = "Kris Nuttycombe"
-
-[[publisher.zcash_script]]
-version = "0.7.0-pre.0"
-when = "2026-12-09"
+version = "0.7.0"
+when = "2026-12-14"
 user-id = 228785
 user-login = "oxarbitrage"
 user-name = "Alfredo Garcia"
@@ -420,8 +399,8 @@ user-login = "nuttycom"
 user-name = "Kris Nuttycombe"
 
 [[publisher.zewif-zcashd]]
-version = "0.1.0-rc.7"
-when = "2026-12-12"
+version = "0.1.0-rc.8"
+when = "2026-12-15"
 user-id = 169181
 user-login = "nuttycom"
 user-name = "Kris Nuttycombe"

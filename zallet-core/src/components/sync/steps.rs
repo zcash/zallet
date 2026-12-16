@@ -4,6 +4,7 @@ use std::ops::{ControlFlow, Range};
 use futures::TryStreamExt as _;
 use jsonrpsee::tracing::info;
 use zcash_client_backend::{
+    address::TransparentReceiver,
     data_api::{
         BlockMetadata, WalletCommitmentTrees, WalletRead, WalletWrite, chain::ChainState,
         scanning::ScanRange,
@@ -200,7 +201,13 @@ pub(super) async fn scan_blocks<V: ChainView>(
                 &scanning_keys,
                 &spend_ids,
                 prior_block_metadata.as_ref(),
-                |address| Ok::<_, Infallible>(addresses.get(address).copied()),
+                |address| {
+                    Ok::<_, Infallible>(
+                        addresses
+                            .get(&TransparentReceiver::Legacy(*address))
+                            .copied(),
+                    )
+                },
             )
             .map_err(scan_block_error)?;
 
@@ -286,7 +293,13 @@ pub(super) async fn scan_block<V: ChainView>(
         &scanning_keys,
         &spend_ids,
         prior_block_metadata.as_ref(),
-        |address| Ok::<_, Infallible>(addresses.get(address).copied()),
+        |address| {
+            Ok::<_, Infallible>(
+                addresses
+                    .get(&TransparentReceiver::Legacy(*address))
+                    .copied(),
+            )
+        },
     )
     .map_err(scan_block_error)?;
 
