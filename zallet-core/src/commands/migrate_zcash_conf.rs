@@ -56,12 +56,10 @@ impl AsyncRunnable for MigrateZcashConfCmd {
             .map_err(|e| ErrorKind::Generic.context(e))?
         {
             // Parse the Boost.Program_options file format.
-            if line.is_empty() || line.starts_with('#') {
-                continue;
-            }
-            let (option, rest) = match line.split_once('=') {
-                Some(res) => res,
-                None => {
+            let (option, value) = match split_zcashd_conf_line(&line) {
+                Ok(Some(res)) => res,
+                Ok(None) => continue,
+                Err(()) => {
                     return Err(ErrorKind::Generic
                         .context(fl!(
                             "err-migrate-invalid-line",
@@ -71,9 +69,6 @@ impl AsyncRunnable for MigrateZcashConfCmd {
                         .into());
                 }
             };
-            let value = rest
-                .split_once('#')
-                .map_or_else(|| rest.trim_end(), |(value, _)| value.trim_end());
 
             match actions.get(option) {
                 Some(Action::MapTo { f, target }) => {
@@ -255,9 +250,24 @@ enum RpcCredentialOutcome {
     Nothing,
 }
 
-/// The characters `zcashd` trims from both ends of a `zcash.conf` value (the set used
-/// by the config file parser of Boost.Program_options).
+/// The characters `zcashd` trims from both ends of a `zcash.conf` option name and value
+/// (the set used by the config file parser of Boost.Program_options).
 const ZCASHD_CONF_WHITESPACE: [char; 4] = [' ', '\t', '\r', '\n'];
+
+fn split_zcashd_conf_line(line: &str) -> Result<Option<(&str, &str)>, ()> {
+    let content = line
+        .split_once('#')
+        .map_or(line, |(content, _)| content)
+        .trim_matches(ZCASHD_CONF_WHITESPACE);
+    if content.is_empty() {
+        return Ok(None);
+    }
+    let (option, value) = content.split_once('=').ok_or(())?;
+    Ok(Some((
+        option.trim_matches(ZCASHD_CONF_WHITESPACE),
+        value.trim_matches(ZCASHD_CONF_WHITESPACE),
+    )))
+}
 
 /// Decides how the `rpcuser` / `rpcpassword` credential is migrated, given the
 /// `rpcauth` entries that have already been migrated.
@@ -267,24 +277,16 @@ fn resolve_rpc_credential(
 ) -> RpcCredentialOutcome {
     // Without a password, `zcashd` ignores `rpcuser` and uses cookie authentication,
     // which is also Zallet's default.
-    // `zcashd` trims both ends of a value, and the end is already trimmed when the line
-    // is read; a leading space kept here would be hashed into the migrated password.
     let password = credential
         .password
         .as_ref()
-        .map(|password| {
-            password
-                .expose_secret()
-                .trim_start_matches(ZCASHD_CONF_WHITESPACE)
-        })
+        .map(|password| password.expose_secret())
         .filter(|password| !password.is_empty());
     let Some(password) = password else {
         return RpcCredentialOutcome::Nothing;
     };
     // `zcashd` accepts a password without a username.
-    let user = credential.user.as_deref().map_or_else(String::new, |user| {
-        user.trim_start_matches(ZCASHD_CONF_WHITESPACE).to_owned()
-    });
+    let user = credential.user.clone().unwrap_or_default();
 
     if user.contains(':') {
         RpcCredentialOutcome::Warn(fl!(
@@ -863,7 +865,9 @@ fn build_actions() -> HashMap<&'static str, Action> {
 mod tests {
     use secrecy::SecretString;
 
-    use super::{RpcCredential, RpcCredentialOutcome, resolve_rpc_credential};
+    use super::{
+        RpcCredential, RpcCredentialOutcome, resolve_rpc_credential, split_zcashd_conf_line,
+    };
     use crate::{
         components::json_rpc::server::{authorization::PasswordHash, cookie},
         config::RpcAuthSection,
@@ -909,6 +913,50 @@ mod tests {
             }
             RpcCredentialOutcome::Nothing => panic!("no warning was produced"),
         }
+    }
+
+    #[test]
+    fn whitespace_around_an_option_name_and_value_is_trimmed() {
+        assert_eq!(
+            split_zcashd_conf_line(" \ttestnet \t= \t1 \r"),
+            Ok(Some(("testnet", "1"))),
+        );
+    }
+
+    #[test]
+    fn whitespace_before_a_comment_is_trimmed() {
+        assert_eq!(
+            split_zcashd_conf_line("testnet = 1 # use the test network"),
+            Ok(Some(("testnet", "1"))),
+        );
+    }
+
+    #[test]
+    fn whitespace_that_zcashd_keeps_is_not_trimmed() {
+        assert_eq!(
+            split_zcashd_conf_line("\u{a0}rpcuser\u{a0}=\u{a0}alice\u{c}"),
+            Ok(Some(("\u{a0}rpcuser\u{a0}", "\u{a0}alice\u{c}"))),
+        );
+    }
+
+    #[test]
+    fn blank_and_comment_lines_are_skipped() {
+        assert_eq!(
+            [
+                "",
+                " \t\r",
+                "# comment",
+                "  \t# indented comment",
+                "  # testnet=1",
+            ]
+            .map(split_zcashd_conf_line),
+            [Ok(None); 5],
+        );
+    }
+
+    #[test]
+    fn a_comment_before_the_equals_sign_leaves_a_line_without_one() {
+        assert_eq!(split_zcashd_conf_line("testnet #c=1"), Err(()));
     }
 
     #[test]
@@ -975,32 +1023,6 @@ mod tests {
                     password = "rpcpassword",
                 ),
             ),
-        );
-    }
-
-    #[test]
-    fn leading_whitespace_is_trimmed_from_rpcuser_and_rpcpassword() {
-        assert_eq!(
-            migrated(
-                resolve_rpc_credential(
-                    credential(Some(" \talice"), Some(&format!(" \t{PASSWORD}"))),
-                    &[],
-                ),
-                PASSWORD,
-            ),
-            ("alice".to_owned(), false, true),
-        );
-    }
-
-    #[test]
-    fn leading_whitespace_that_zcashd_keeps_is_not_trimmed() {
-        let password = format!("\u{a0}{PASSWORD}");
-        assert_eq!(
-            migrated(
-                resolve_rpc_credential(credential(Some("\u{a0}alice"), Some(&password)), &[]),
-                &password,
-            ),
-            ("\u{a0}alice".to_owned(), false, true),
         );
     }
 
