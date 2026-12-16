@@ -39,8 +39,8 @@ The output is controlled by:
    commented out before it can be migrated. An option that may appear only once but
    appears twice is also an error, as is having both `testnet=` and `regtest=` present
    (regardless of their values).
-3. Prints every warning that was collected, then aborts unless `--allow-warnings` was
-   passed. Nothing is written in that case.
+3. Prints every warning that was collected to stderr, then aborts unless
+   `--allow-warnings` was passed. Nothing is written in that case.
 4. Writes `zallet.toml`: a two-line header naming the source file, followed by every
    config section (sections with nothing to say are written empty), and reports the
    path it was written to.

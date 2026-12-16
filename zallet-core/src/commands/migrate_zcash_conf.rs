@@ -155,11 +155,11 @@ impl AsyncRunnable for MigrateZcashConfCmd {
 
         // Inform the user of any warnings.
         if !warnings.is_empty() {
-            println!("{}", fl!("migrate-warnings"));
-            println!();
+            eprintln!("{}", fl!("migrate-warnings"));
+            eprintln!();
             for warning in warnings {
-                println!("{warning}");
-                println!();
+                eprintln!("{warning}");
+                eprintln!();
             }
 
             // Warnings must be allowed by the user.
