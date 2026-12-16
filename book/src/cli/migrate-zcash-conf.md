@@ -31,8 +31,10 @@ The output is controlled by:
 
 ## What the command does
 
-1. Parses `zcash.conf` line by line. Blank lines and `#` comments are skipped; a
-   non-comment line without `=` is an error.
+1. Parses `zcash.conf` line by line, as `zcashd` does. A `#` starts a comment that
+   runs to the end of the line, and a line that is blank once its comment is removed
+   is skipped; any other line without `=` is an error. Spaces, tabs, carriage returns
+   and line feeds around an option name and its value are trimmed.
 2. Classifies every option according to the [table below](#how-zcashd-options-are-handled).
    An option that is not in the table at all is an error (`Unknown zcashd option`), so
    a config file with an option Zallet has never heard of must have that line removed or
