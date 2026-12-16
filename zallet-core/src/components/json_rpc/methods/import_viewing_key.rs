@@ -4,10 +4,11 @@ use documented::Documented;
 use jsonrpsee::core::RpcResult;
 use schemars::JsonSchema;
 use serde::Serialize;
+use zcash_address::unified::{self, Container, Encoding};
 use zcash_client_backend::data_api::{Account, AccountPurpose, WalletRead, WalletWrite};
 use zcash_keys::{
-    encoding::{decode_extended_full_viewing_key, encode_payment_address},
-    keys::UnifiedFullViewingKey,
+    encoding::{UnifiedDecodingError, decode_extended_full_viewing_key, encode_payment_address},
+    keys::{UnifiedAddressRequest, UnifiedFullViewingKey},
 };
 use zcash_protocol::consensus::{BlockHeight, Parameters};
 
@@ -16,6 +17,7 @@ use crate::components::{
     database::Database,
     json_rpc::{
         server::LegacyCode,
+        unified_encoding::encode_unified_address,
         utils::{fetch_account_birthday, wallet_handle},
     },
     sync::WalletSyncReconfiguration,
@@ -27,16 +29,22 @@ pub(crate) type Response = RpcResult<ResultType>;
 /// Result of importing a viewing key.
 #[derive(Clone, Debug, Serialize, Documented, JsonSchema)]
 pub(crate) struct ResultType {
-    /// The type of the imported address (always "sapling").
+    /// The type of the imported address: "sapling" for a Sapling extended full viewing
+    /// key, or "unified" for a unified full viewing key.
     address_type: String,
 
-    /// The Sapling payment address corresponding to the imported viewing key
-    /// (the default address).
+    /// The default address of the imported viewing key: its default Sapling payment
+    /// address, or its default unified address with a receiver for each of its
+    /// components.
     address: String,
 }
 
-pub(super) const PARAM_VKEY_DESC: &str =
-    "The viewing key (only Sapling extended full viewing keys are supported).";
+pub(super) const PARAM_VKEY_DESC: &str = "The viewing key: a unified full viewing key, or a Sapling extended full viewing key. Unified incoming viewing keys are not supported.";
+
+/// The `address_type` reported for a Sapling extended full viewing key, as in `zcashd`.
+const ADDRESS_TYPE_SAPLING: &str = "sapling";
+/// The `address_type` reported for a unified full viewing key, as in `zcashd`.
+const ADDRESS_TYPE_UNIFIED: &str = "unified";
 pub(super) const PARAM_RESCAN_DESC: &str = "Whether to rescan the blockchain for transactions (\"yes\", \"no\", or \"whenkeyisnew\"; default is \"whenkeyisnew\"). When rescan is enabled, the wallet's background sync engine will scan for historical transactions from the given start height.";
 pub(super) const PARAM_START_HEIGHT_DESC: &str = "Block height from which to begin the rescan (default is 0). Only used when rescan is \"yes\" or \"whenkeyisnew\" (for a new key).";
 
@@ -83,6 +91,244 @@ fn decode_vkey_and_address(
     Ok((extfvk, address))
 }
 
+/// The encoding a viewing key was supplied in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ViewingKeyKind {
+    /// A Sapling extended full viewing key.
+    Sapling,
+    /// A unified full viewing key.
+    Unified,
+}
+
+impl ViewingKeyKind {
+    /// The `address_type` the RPC reports for a key of this kind.
+    fn address_type(self) -> &'static str {
+        match self {
+            Self::Sapling => ADDRESS_TYPE_SAPLING,
+            Self::Unified => ADDRESS_TYPE_UNIFIED,
+        }
+    }
+
+    /// How a key of this kind is described in the name of the account it is imported as.
+    fn account_label(self) -> &'static str {
+        match self {
+            Self::Sapling => "Sapling viewing key",
+            Self::Unified => "unified viewing key",
+        }
+    }
+}
+
+/// A viewing key accepted by `z_importviewingkey`.
+#[derive(Debug)]
+struct DecodedViewingKey {
+    kind: ViewingKeyKind,
+    /// The key the wallet tracks. A Sapling extended full viewing key is wrapped in a
+    /// unified full viewing key with that single component.
+    ufvk: UnifiedFullViewingKey,
+    /// The encoded default address of the key.
+    address: String,
+}
+
+impl DecodedViewingKey {
+    fn result(&self) -> ResultType {
+        ResultType {
+            address_type: self.kind.address_type().to_string(),
+            address: self.address.clone(),
+        }
+    }
+
+    /// Checks that importing this key over `account`, which shares a component with it,
+    /// leaves the wallet tracking everything the key can see.
+    fn ensure_tracked_by(&self, account: &impl Account) -> RpcResult<()> {
+        if matches!(account.purpose(), AccountPurpose::Spending { .. }) {
+            return Err(LegacyCode::Wallet.with_message(format!(
+                "The wallet already contains the private key for this viewing key (address: {})",
+                self.address,
+            )));
+        }
+
+        // An account's viewing key cannot change or gain components. The account must
+        // subsume this whole key — every component, incoming and outgoing viewing capability
+        // alike. If it covers only part of the key, or holds a different key that merely
+        // shares a component (for example the same Sapling incoming key under a different
+        // outgoing key), reporting the key as imported would leave capability untracked.
+        let tracked = account
+            .ufvk()
+            .is_some_and(|existing| existing.subsumes_ufvk(&self.ufvk));
+        if tracked {
+            Ok(())
+        } else {
+            Err(LegacyCode::Wallet.with_message(format!(
+                "The wallet already tracks a different viewing key that shares a component with this one, and cannot extend or replace it (address: {})",
+                self.address,
+            )))
+        }
+    }
+}
+
+/// Rejects a unified full viewing key that carries a component Zallet cannot track.
+///
+/// Zallet imports accounts from Orchard, Sapling and P2PKH (transparent) viewing capability
+/// only. A P2SH item, or an item with a typecode this build does not recognise, would leave
+/// part of the key untracked; such a key is refused here rather than silently dropping the
+/// unsupported component when the typed key is constructed.
+///
+/// The check inspects the raw encoding, so it only fires for a string that actually parses
+/// as a unified full viewing key. A Sapling extended full viewing key or a unified incoming
+/// viewing key does not, and is handled by [`decode_viewing_key`].
+fn reject_unsupported_ufvk_items(vkey: &str) -> RpcResult<()> {
+    let Ok((_, _, ufvk)) = unified::Ufvk::decode(vkey) else {
+        return Ok(());
+    };
+    for item in ufvk.items_as_parsed() {
+        // Metadata items (such as expiry) are not viewing-key components; `decode_viewing_key`
+        // rejects the metadata it does not support separately.
+        if let unified::Uitem::Data(fvk) = item {
+            match fvk {
+                unified::Fvk::Orchard(_) | unified::Fvk::Sapling(_) | unified::Fvk::P2pkh(_) => {}
+                unified::Fvk::P2sh(_) => {
+                    return Err(LegacyCode::InvalidAddressOrKey.with_static(
+                        "Invalid viewing key: P2SH viewing key items are not supported",
+                    ));
+                }
+                unified::Fvk::Unknown { typecode, .. } => {
+                    return Err(LegacyCode::InvalidAddressOrKey.with_message(format!(
+                        "Invalid viewing key: unsupported viewing key item with typecode {typecode}",
+                    )));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Decodes a viewing key for the wallet's network and derives its default address.
+///
+/// Accepts a unified full viewing key at any ZIP 316 revision, or a Sapling extended
+/// full viewing key. A unified incoming viewing key is rejected: the wallet has no way to
+/// track an account from one. A unified full viewing key carrying a P2SH or unknown item is
+/// rejected (see [`reject_unsupported_ufvk_items`]).
+fn decode_viewing_key(params: &impl Parameters, vkey: &str) -> RpcResult<DecodedViewingKey> {
+    reject_unsupported_ufvk_items(vkey)?;
+
+    match UnifiedFullViewingKey::decode(params, vkey) {
+        Ok(ufvk) => {
+            if ufvk.expiry_height().is_some() || ufvk.expiry_time().is_some() {
+                return Err(LegacyCode::InvalidAddressOrKey.with_static(
+                    "Invalid viewing key: unified full viewing keys with expiry metadata are not supported",
+                ));
+            }
+            // The same request the wallet database uses for the default address it
+            // records for the account.
+            let (ua, _) = ufvk
+                .default_address(UnifiedAddressRequest::AllAvailableKeys)
+                .map_err(|e| {
+                    LegacyCode::InvalidAddressOrKey.with_message(format!(
+                        "Invalid viewing key: cannot derive its default address: {e}"
+                    ))
+                })?;
+            let address = encode_unified_address(&ua, params);
+            Ok(DecodedViewingKey {
+                kind: ViewingKeyKind::Unified,
+                ufvk,
+                address,
+            })
+        }
+        // The string is not a unified full viewing key at all.
+        Err(UnifiedDecodingError::Parse(_)) => {
+            if unified::Uivk::decode(vkey).is_ok() {
+                return Err(LegacyCode::InvalidAddressOrKey.with_static(
+                    "Invalid viewing key: unified incoming viewing keys are not supported; import the unified full viewing key instead",
+                ));
+            }
+
+            let network = params.network_type();
+            let (extfvk, address) = decode_vkey_and_address(
+                zcash_keys::constants::hrp_sapling_extended_full_viewing_key(network),
+                zcash_address::constants::hrp_sapling_payment_address(network),
+                vkey,
+            )?;
+            // Wrap the key so the wallet can track transactions to and from its
+            // addresses.
+            let ufvk = UnifiedFullViewingKey::from_sapling_extended_full_viewing_key(extfvk)
+                .map_err(|e| LegacyCode::Wallet.with_message(e.to_string()))?;
+            Ok(DecodedViewingKey {
+                kind: ViewingKeyKind::Sapling,
+                ufvk,
+                address,
+            })
+        }
+        Err(e) => {
+            Err(LegacyCode::InvalidAddressOrKey.with_message(format!("Invalid viewing key: {e}")))
+        }
+    }
+}
+
+/// Rejects importing the viewing key encoded in `vkey` when the wallet already tracks its
+/// components across more than one account.
+///
+/// Each component the key carries (Orchard, Sapling, transparent) is looked up on its own
+/// through `WalletRead::get_account_for_ufvk`, which matches on the incoming-key cache
+/// columns `zcash_client_sqlite` maintains. A per-component lookup resolves to at most one
+/// account: `zcash_client_sqlite`'s `import_account_ufvk` refuses (or folds into the existing
+/// account) any key whose incoming viewing key already matches an account, so the wallet
+/// never holds two accounts that share an incoming component, and a single component cannot
+/// itself trigger the multiple-match `CorruptedData` error. If the components resolve to more
+/// than one distinct account, the key straddles accounts the wallet cannot merge, and the
+/// import is rejected.
+///
+/// This uses the database's own incoming-key matching — at most three indexed lookups, no
+/// account listing — so it agrees with the `get_account_for_ufvk` call `call` performs next.
+fn reject_if_split_across_accounts<W: WalletRead>(wallet: &W, vkey: &str) -> RpcResult<()>
+where
+    W::Error: std::fmt::Display,
+{
+    // Only a unified full viewing key can carry more than one component. A Sapling extended
+    // full viewing key (or anything else) does not decode here and cannot straddle accounts
+    // — one component resolves to at most one account — so there is nothing to check.
+    let Ok((_, _, container)) = unified::Ufvk::decode(vkey) else {
+        return Ok(());
+    };
+
+    let mut matched: Option<W::AccountId> = None;
+    for item in container.items_as_parsed() {
+        // Metadata items (such as expiry) are not viewing-key components. By the time this
+        // runs, `decode_viewing_key` has already rejected any P2SH, unknown or expiry item, so
+        // every data item here is an Orchard, Sapling or P2PKH component the database matches.
+        let unified::Uitem::Data(_) = item else {
+            continue;
+        };
+        // Isolate the component as its own unified full viewing key and look it up through the
+        // database's incoming-key matching. Revision 2 is used so that a transparent-only item
+        // is representable; `parse` enforces no revision rule, only that the component's
+        // incoming viewing key is derivable.
+        let component = unified::Ufvk::try_from_items(unified::Revision::R2, vec![item.clone()])
+            .ok()
+            .as_ref()
+            .and_then(|single| UnifiedFullViewingKey::parse(single).ok())
+            .ok_or_else(|| {
+                LegacyCode::Wallet
+                    .with_static("Internal error: could not isolate a viewing key component")
+            })?;
+        let Some(account) = wallet
+            .get_account_for_ufvk(&component)
+            .map_err(|e| LegacyCode::Database.with_message(e.to_string()))?
+        else {
+            continue;
+        };
+        match matched {
+            None => matched = Some(account.id()),
+            Some(id) if id == account.id() => {}
+            Some(_) => {
+                return Err(LegacyCode::Wallet.with_static(
+                    "The wallet already tracks components of this viewing key as separate accounts and cannot merge them",
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
 pub(crate) async fn call<C: Chain>(
     wallet: &Database,
     chain: C,
@@ -124,40 +370,26 @@ pub(crate) async fn call<C: Chain>(
         return Err(LegacyCode::InvalidParameter.with_static("Block height out of range."));
     }
 
-    let hrp_fvk = zcash_keys::constants::hrp_sapling_extended_full_viewing_key(
-        wallet.params().network_type(),
-    );
-    let hrp_addr =
-        zcash_address::constants::hrp_sapling_payment_address(wallet.params().network_type());
-    let (extfvk, address) = decode_vkey_and_address(hrp_fvk, hrp_addr, vkey)?;
+    let key = decode_viewing_key(wallet.params(), vkey)?;
+    let ufvk = &key.ufvk;
 
-    // Construct a UFVK from the Sapling extended full viewing key so the wallet can
-    // track transactions to/from this key's addresses.
-    let ufvk = UnifiedFullViewingKey::from_sapling_extended_full_viewing_key(extfvk)
-        .map_err(|e| LegacyCode::Wallet.with_message(e.to_string()))?;
-
-    // Check if the key is already known to the wallet.
-    let existing_account = wallet_handle(wallet)
-        .await?
-        .as_ref()
-        .get_account_for_ufvk(&ufvk)
-        .map_err(|e| LegacyCode::Database.with_message(e.to_string()))?;
+    // Check if the key is already known to the wallet. Reject up front if its components are
+    // already tracked across more than one account, before the lookup that would report that
+    // as corrupted data.
+    let existing_account = {
+        let handle = wallet_handle(wallet).await?;
+        let read = handle.as_ref();
+        reject_if_split_across_accounts(read, vkey)?;
+        read.get_account_for_ufvk(ufvk)
+            .map_err(|e| LegacyCode::Database.with_message(e.to_string()))?
+    };
     let birthday_height = match existing_account {
         Some(account) => {
-            if matches!(account.purpose(), AccountPurpose::Spending { .. }) {
-                return Err(LegacyCode::Wallet.with_message(format!(
-                    "The wallet already contains the private key for this viewing key (address: {address})",
-                )));
-            }
+            key.ensure_tracked_by(&account)?;
             match rescan {
                 // Rescan the existing key from `start_height`, as zcashd does.
                 RescanPolicy::Yes => start_height.unwrap_or(BlockHeight::from_u32(0)),
-                RescanPolicy::No | RescanPolicy::WhenKeyIsNew => {
-                    return Ok(ResultType {
-                        address_type: "sapling".to_string(),
-                        address,
-                    });
-                }
+                RescanPolicy::No | RescanPolicy::WhenKeyIsNew => return Ok(key.result()),
             }
         }
         // new key
@@ -182,17 +414,14 @@ pub(crate) async fn call<C: Chain>(
     let admitted = reconfiguration.admit_reconfiguration().await;
     let effect = {
         let mut wallet = wallet_handle(wallet).await?;
+        reject_if_split_across_accounts(wallet.as_ref(), vkey)?;
         match wallet
             .as_ref()
-            .get_account_for_ufvk(&ufvk)
+            .get_account_for_ufvk(ufvk)
             .map_err(|e| LegacyCode::Database.with_message(e.to_string()))?
         {
             Some(account) => {
-                if matches!(account.purpose(), AccountPurpose::Spending { .. }) {
-                    return Err(LegacyCode::Wallet.with_message(format!(
-                        "The wallet already contains the private key for this viewing key (address: {address})",
-                    )));
-                }
+                key.ensure_tracked_by(&account)?;
                 if rescan == RescanPolicy::Yes {
                     wallet
                         .as_mut()
@@ -212,8 +441,8 @@ pub(crate) async fn call<C: Chain>(
                 wallet
                     .as_mut()
                     .import_account_ufvk(
-                        &format!("Imported Sapling viewing key {address}"),
-                        &ufvk,
+                        &format!("Imported {} {}", key.kind.account_label(), key.address),
+                        ufvk,
                         &birthday,
                         AccountPurpose::ViewOnly,
                         None,
@@ -236,10 +465,7 @@ pub(crate) async fn call<C: Chain>(
         ViewingKeyImportEffect::Unchanged => {}
     }
 
-    Ok(ResultType {
-        address_type: "sapling".to_string(),
-        address,
-    })
+    Ok(key.result())
 }
 
 #[cfg(test)]
@@ -1238,5 +1464,859 @@ mod tests {
             &spending_key_encoded,
         );
         assert!(result.is_err());
+    }
+
+    // -- decode_viewing_key tests --
+
+    /// Expiry height attached to a test viewing key.
+    const UFVK_EXPIRY_HEIGHT: u32 = 3_000_000;
+
+    /// The seed the unified-key import tests derive their viewing keys from. Its value is
+    /// arbitrary; it only has to be fixed so that keys derived from it compare equal across
+    /// the test's accounts.
+    const TEST_SEED: [u8; 32] = [7; 32];
+
+    /// XOR mask that flips every bit of one byte. Used to perturb a single outgoing-key byte
+    /// so the result shares its incoming key with the original but differs as a full key.
+    const OVK_FLIP_MASK: u8 = 0xff;
+
+    fn test_ufvk_for_seed(params: &ConsensusNetwork, seed: [u8; 32]) -> UnifiedFullViewingKey {
+        zcash_keys::keys::UnifiedSpendingKey::from_seed(params, &seed, zip32::AccountId::ZERO)
+            .expect("the test seed derives a spending key")
+            .to_unified_full_viewing_key()
+    }
+
+    fn test_ufvk() -> UnifiedFullViewingKey {
+        test_ufvk_for_seed(&ConsensusNetwork::MainNetwork, TEST_SEED)
+    }
+
+    fn encoded_ufvk(params: &ConsensusNetwork, ufvk: &UnifiedFullViewingKey) -> String {
+        ufvk.encode(params).expect("the test UFVK has an encoding")
+    }
+
+    /// The Sapling component of `ufvk` alone, as the unified key the wallet tracks for an
+    /// imported Sapling extended full viewing key.
+    fn sapling_only(ufvk: &UnifiedFullViewingKey) -> UnifiedFullViewingKey {
+        let encoded = encoded_ufvk(&ConsensusNetwork::MainNetwork, ufvk);
+        let (network, revision, container) =
+            unified::Ufvk::decode(&encoded).expect("the test UFVK decodes");
+        let items = container
+            .items_as_parsed()
+            .iter()
+            .filter(|item| matches!(item, unified::Uitem::Data(unified::Fvk::Sapling(_))))
+            .cloned()
+            .collect();
+        let reduced = unified::Ufvk::try_from_items(revision, items)
+            .expect("a Sapling-only UFVK is valid")
+            .encode(&network);
+        UnifiedFullViewingKey::decode(&ConsensusNetwork::MainNetwork, &reduced)
+            .expect("the Sapling-only UFVK decodes")
+    }
+
+    /// The error a call is expected to fail with.
+    fn rpc_error(code: LegacyCode, message: &str) -> (i32, String) {
+        (code as i32, message.to_string())
+    }
+
+    fn observed_error<T: std::fmt::Debug>(result: RpcResult<T>) -> (i32, String) {
+        let error = result.expect_err("the call is rejected");
+        (error.code(), error.message().to_string())
+    }
+
+    #[test]
+    fn decode_ufvk_reports_unified_default_address() {
+        for params in [ConsensusNetwork::MainNetwork, ConsensusNetwork::TestNetwork] {
+            let ufvk = test_ufvk_for_seed(&params, TEST_SEED);
+            let expected_address = ufvk
+                .default_address(UnifiedAddressRequest::AllAvailableKeys)
+                .expect("the test UFVK has a default address")
+                .0;
+            // Every component of the key has a receiver in the reported address.
+            assert!(
+                expected_address.has_orchard()
+                    && expected_address.has_sapling()
+                    && expected_address.has_transparent()
+            );
+
+            let key = decode_viewing_key(&params, &encoded_ufvk(&params, &ufvk))
+                .expect("a UFVK for the wallet's network decodes");
+
+            assert_eq!(key.kind, ViewingKeyKind::Unified);
+            assert_eq!(
+                encoded_ufvk(&params, &key.ufvk),
+                encoded_ufvk(&params, &ufvk)
+            );
+            assert_eq!(
+                serde_json::to_value(key.result()).expect("the result serializes"),
+                serde_json::json!({
+                    "address_type": "unified",
+                    "address": expected_address.encode(&params),
+                }),
+            );
+        }
+    }
+
+    #[test]
+    fn decode_sapling_extfvk_reports_sapling_default_address() {
+        let encoded = encoded_mainnet_extfvk();
+        let (extfvk, expected_address) = decode_vkey_and_address(
+            key_constants::mainnet::HRP_SAPLING_EXTENDED_FULL_VIEWING_KEY,
+            address_constants::mainnet::HRP_SAPLING_PAYMENT_ADDRESS,
+            &encoded,
+        )
+        .expect("decodes viewing key");
+        let expected_ufvk = UnifiedFullViewingKey::from_sapling_extended_full_viewing_key(extfvk)
+            .expect("constructs unified viewing key");
+
+        let key = decode_viewing_key(&ConsensusNetwork::MainNetwork, &encoded)
+            .expect("a Sapling extended full viewing key decodes");
+
+        assert_eq!(key.kind, ViewingKeyKind::Sapling);
+        assert_eq!(
+            encoded_ufvk(&ConsensusNetwork::MainNetwork, &key.ufvk),
+            encoded_ufvk(&ConsensusNetwork::MainNetwork, &expected_ufvk),
+        );
+        assert_eq!(
+            serde_json::to_value(key.result()).expect("the result serializes"),
+            serde_json::json!({
+                "address_type": "sapling",
+                "address": expected_address,
+            }),
+        );
+    }
+
+    #[test]
+    fn decode_ufvk_for_another_network_is_rejected() {
+        let testnet = encoded_ufvk(
+            &ConsensusNetwork::TestNetwork,
+            &test_ufvk_for_seed(&ConsensusNetwork::TestNetwork, TEST_SEED),
+        );
+        assert_eq!(
+            observed_error(decode_viewing_key(&ConsensusNetwork::MainNetwork, &testnet)),
+            rpc_error(
+                LegacyCode::InvalidAddressOrKey,
+                "Invalid viewing key: Unified encoding is for network Test but Main was expected",
+            ),
+        );
+    }
+
+    #[test]
+    fn decode_sapling_extfvk_for_another_network_is_rejected() {
+        let (code, message) = observed_error(decode_viewing_key(
+            &ConsensusNetwork::MainNetwork,
+            &encoded_testnet_extfvk(),
+        ));
+        assert_eq!(code, LegacyCode::InvalidAddressOrKey as i32);
+        assert!(message.starts_with("Invalid viewing key: "), "{message}");
+    }
+
+    #[test]
+    fn decode_uivk_is_rejected_on_every_network() {
+        for (uivk_params, wallet_params) in [
+            (ConsensusNetwork::MainNetwork, ConsensusNetwork::MainNetwork),
+            (ConsensusNetwork::TestNetwork, ConsensusNetwork::MainNetwork),
+        ] {
+            let uivk = test_ufvk_for_seed(&uivk_params, TEST_SEED)
+                .to_unified_incoming_viewing_key()
+                .encode(&uivk_params)
+                .expect("the test UIVK has an encoding");
+            assert_eq!(
+                observed_error(decode_viewing_key(&wallet_params, &uivk)),
+                rpc_error(
+                    LegacyCode::InvalidAddressOrKey,
+                    "Invalid viewing key: unified incoming viewing keys are not supported; import the unified full viewing key instead",
+                ),
+            );
+        }
+    }
+
+    #[test]
+    fn decode_ufvk_with_expiry_is_rejected() {
+        let encoded = encoded_ufvk(&ConsensusNetwork::MainNetwork, &test_ufvk());
+        let (network, _, container) =
+            unified::Ufvk::decode(&encoded).expect("the test UFVK decodes");
+        for expiry in [
+            unified::MetadataItem::ExpiryHeight(UFVK_EXPIRY_HEIGHT),
+            unified::MetadataItem::ExpiryTime(u64::from(UFVK_EXPIRY_HEIGHT)),
+        ] {
+            let mut items = container.items_as_parsed().to_vec();
+            items.push(unified::Uitem::Metadata(expiry));
+            let expiring = unified::Ufvk::try_from_items(unified::Revision::R2, items)
+                .expect("a UFVK with expiry metadata is valid at Revision 2")
+                .encode(&network);
+            assert_eq!(
+                observed_error(decode_viewing_key(
+                    &ConsensusNetwork::MainNetwork,
+                    &expiring
+                )),
+                rpc_error(
+                    LegacyCode::InvalidAddressOrKey,
+                    "Invalid viewing key: unified full viewing keys with expiry metadata are not supported",
+                ),
+            );
+        }
+    }
+
+    #[test]
+    fn decode_rejects_strings_that_are_not_viewing_keys() {
+        let ufvk = test_ufvk();
+        let unified_address = ufvk
+            .default_address(UnifiedAddressRequest::AllAvailableKeys)
+            .expect("the test UFVK has a default address")
+            .0
+            .encode(&ConsensusNetwork::MainNetwork);
+        let mut truncated = encoded_ufvk(&ConsensusNetwork::MainNetwork, &ufvk);
+        truncated.pop();
+
+        for input in ["", "not-a-valid-key", &unified_address, &truncated] {
+            let (code, message) =
+                observed_error(decode_viewing_key(&ConsensusNetwork::MainNetwork, input));
+            assert_eq!(code, LegacyCode::InvalidAddressOrKey as i32, "{input}");
+            assert!(message.starts_with("Invalid viewing key: "), "{message}");
+        }
+    }
+
+    /// The canonical encoding of a valid P2SH viewing-key item, built from real cosigner
+    /// keys via `P2shFullViewingKey` so that `UnifiedFullViewingKey::decode` parses it
+    /// successfully. A payload of zeroed keys would be rejected by `PublicKey::from_slice`
+    /// during decode regardless of `reject_unsupported_ufvk_items`, so the rejection test
+    /// below would not exercise a valid-but-unsupported key.
+    fn p2sh_item_bytes() -> Vec<u8> {
+        use ::transparent::zip48::{P2shFullViewingKey, P2shKey};
+        use core::num::NonZeroU8;
+        use secp256k1::{PublicKey, SecretKey};
+
+        /// Distinct, arbitrary cosigner seeds; each byte seeds one cosigner's key material.
+        const COSIGNER_SEEDS: [u8; 3] = [1, 2, 3];
+        /// Signatures required to spend, i.e. the 2 of a 2-of-3 multisig.
+        const THRESHOLD: u8 = 2;
+
+        let key_info = COSIGNER_SEEDS
+            .iter()
+            .map(|i| {
+                let sk = SecretKey::from_secret_bytes([*i; 32]).expect("valid secret key");
+                P2shKey::new([*i; 32], PublicKey::from_secret_key(&sk))
+            })
+            .collect::<Vec<_>>();
+        P2shFullViewingKey::new(
+            NonZeroU8::new(THRESHOLD).expect("the threshold is non-zero"),
+            key_info,
+        )
+        .expect("a 2-of-3 cosigner set is a valid P2SH viewing key")
+        .to_bytes()
+    }
+
+    /// The test UFVK's Orchard and Sapling items, with `extra` appended, re-encoded for
+    /// mainnet at ZIP 316 Revision 2 (which assigns a meaning to every item kind used here).
+    ///
+    /// The transparent (P2PKH) item is dropped: a UFVK may not carry both P2PKH and P2SH
+    /// items, so keeping it would make the P2SH case fail to construct rather than exercise
+    /// the rejection under test.
+    fn test_ufvk_with_item(extra: unified::Fvk) -> String {
+        let encoded = encoded_ufvk(&ConsensusNetwork::MainNetwork, &test_ufvk());
+        let (network, _, container) =
+            unified::Ufvk::decode(&encoded).expect("the test UFVK decodes");
+        let mut items = container
+            .items_as_parsed()
+            .iter()
+            .filter(|item| !matches!(item, unified::Uitem::Data(unified::Fvk::P2pkh(_))))
+            .cloned()
+            .collect::<Vec<_>>();
+        items.push(unified::Uitem::Data(extra));
+        unified::Ufvk::try_from_items(unified::Revision::R2, items)
+            .expect("a UFVK with the extra item is valid")
+            .encode(&network)
+    }
+
+    /// A UFVK carrying an item with an unknown typecode is rejected: the wallet would be
+    /// unable to track that component, so importing the key would silently drop it.
+    #[test]
+    fn decode_rejects_ufvk_with_unknown_item() {
+        // An arbitrary typecode that is none of Orchard, Sapling or P2PKH.
+        const UNKNOWN_TYPECODE: u32 = 0x50;
+        /// Length of the unknown item's placeholder data; its contents are irrelevant, as the
+        /// item is rejected on its typecode before they are looked at.
+        const UNKNOWN_ITEM_DATA_LEN: usize = 32;
+        let encoded = test_ufvk_with_item(unified::Fvk::Unknown {
+            typecode: UNKNOWN_TYPECODE,
+            data: vec![0; UNKNOWN_ITEM_DATA_LEN],
+        });
+        assert_eq!(
+            observed_error(decode_viewing_key(&ConsensusNetwork::MainNetwork, &encoded)),
+            rpc_error(
+                LegacyCode::InvalidAddressOrKey,
+                &format!(
+                    "Invalid viewing key: unsupported viewing key item with typecode {UNKNOWN_TYPECODE}"
+                ),
+            ),
+        );
+    }
+
+    /// A UFVK carrying a P2SH viewing-key item is rejected: Zallet cannot track P2SH
+    /// capability, so importing the key would silently drop it.
+    #[test]
+    fn decode_rejects_ufvk_with_p2sh_item() {
+        let encoded = test_ufvk_with_item(unified::Fvk::P2sh(p2sh_item_bytes()));
+        // The key is otherwise valid — built from real cosigner keys, the typed decoder
+        // accepts it — so it is `reject_unsupported_ufvk_items`, not a parse failure, that
+        // refuses it. Without that check this key would import.
+        assert!(
+            UnifiedFullViewingKey::decode(&ConsensusNetwork::MainNetwork, &encoded).is_ok(),
+            "the P2SH test key must itself decode, or the rejection test is vacuous",
+        );
+        assert_eq!(
+            observed_error(decode_viewing_key(&ConsensusNetwork::MainNetwork, &encoded)),
+            rpc_error(
+                LegacyCode::InvalidAddressOrKey,
+                "Invalid viewing key: P2SH viewing key items are not supported",
+            ),
+        );
+    }
+
+    // -- unified full viewing key import tests --
+
+    /// Tip of the mock chain the import tests run against.
+    const IMPORT_TEST_TIP: u32 = 500_100;
+    /// Birthday of accounts the import tests create before calling the RPC.
+    const IMPORT_TEST_BIRTHDAY: u32 = 500_050;
+
+    async fn import_test_database() -> (tempfile::TempDir, Database) {
+        crate::i18n::load_languages(&[]);
+        let datadir = tempfile::tempdir().expect("creates temporary data directory");
+        let config = ZalletConfig {
+            datadir: Some(datadir.path().to_path_buf()),
+            ..Default::default()
+        };
+        let database = Database::open(&config)
+            .await
+            .expect("creates wallet database");
+        (datadir, database)
+    }
+
+    async fn import(
+        database: &Database,
+        vkey: &str,
+        rescan: Option<&str>,
+        start_height: Option<u64>,
+    ) -> RpcResult<serde_json::Value> {
+        // No sync engine runs in these tests. Dropping its half up front makes the key
+        // reload after a new import report a stopped engine instead of waiting for one.
+        let (decryptor, engine) = WalletSync::build_decryptor();
+        drop(engine);
+        let reconfiguration = WalletSyncReconfiguration::new(decryptor);
+        let result = call(
+            database,
+            MockChain::reporting(Vec::new(), IMPORT_TEST_TIP),
+            &reconfiguration,
+            vkey,
+            rescan,
+            start_height,
+        )
+        .await;
+        result.map(|r| serde_json::to_value(r).expect("the result serializes"))
+    }
+
+    /// Everything the wallet records about its accounts and pending scans that an import
+    /// can change.
+    #[derive(Debug, PartialEq)]
+    struct WalletState {
+        accounts: Vec<(Option<String>, bool, BlockHeight)>,
+        scan_ranges: Vec<ScanRange>,
+    }
+
+    async fn wallet_state(database: &Database) -> WalletState {
+        let wallet = database.handle().await.expect("opens wallet database");
+        let mut accounts = wallet
+            .get_account_ids()
+            .expect("lists accounts")
+            .into_iter()
+            .map(|id| {
+                let account = wallet
+                    .get_account(id)
+                    .expect("reads account")
+                    .expect("listed account exists");
+                (
+                    account
+                        .ufvk()
+                        .map(|ufvk| encoded_ufvk(&ConsensusNetwork::MainNetwork, ufvk)),
+                    matches!(account.purpose(), AccountPurpose::ViewOnly),
+                    wallet
+                        .get_account_birthday(id)
+                        .expect("reads account birthday"),
+                )
+            })
+            .collect::<Vec<_>>();
+        accounts.sort();
+        WalletState {
+            accounts,
+            scan_ranges: wallet.suggest_scan_ranges().expect("reads scan queue"),
+        }
+    }
+
+    async fn seed_account(
+        database: &Database,
+        ufvk: &UnifiedFullViewingKey,
+        purpose: AccountPurpose,
+    ) {
+        let mut wallet = database.handle().await.expect("opens wallet database");
+        wallet
+            .import_account_ufvk(
+                "existing account",
+                ufvk,
+                &empty_birthday(IMPORT_TEST_BIRTHDAY),
+                purpose,
+                None,
+            )
+            .expect("imports account");
+        wallet
+            .update_chain_tip(height(IMPORT_TEST_TIP))
+            .expect("records chain tip");
+    }
+
+    fn unified_result(ufvk: &UnifiedFullViewingKey) -> serde_json::Value {
+        serde_json::json!({
+            "address_type": "unified",
+            "address": ufvk
+                .default_address(UnifiedAddressRequest::AllAvailableKeys)
+                .expect("the test UFVK has a default address")
+                .0
+                .encode(&ConsensusNetwork::MainNetwork),
+        })
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn ufvk_import_creates_one_view_only_account_and_is_idempotent() {
+        let (_datadir, database) = import_test_database().await;
+        let ufvk = test_ufvk();
+        let encoded = encoded_ufvk(&ConsensusNetwork::MainNetwork, &ufvk);
+
+        let first = import(&database, &encoded, None, None)
+            .await
+            .expect("imports a new UFVK");
+        assert_eq!(first, unified_result(&ufvk));
+
+        let imported = wallet_state(&database).await;
+        assert_eq!(
+            imported.accounts,
+            vec![(Some(encoded.clone()), true, height(1))],
+        );
+
+        // Neither the default policy nor `no` touches a key the wallet already has.
+        for rescan in [None, Some("whenkeyisnew"), Some("no")] {
+            let again = import(&database, &encoded, rescan, Some(0))
+                .await
+                .expect("re-importing a known UFVK succeeds");
+            assert_eq!(again, first);
+            assert_eq!(wallet_state(&database).await, imported);
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn existing_ufvk_rescan_yes_rewinds_to_start_height() {
+        let (_datadir, database) = import_test_database().await;
+        let ufvk = test_ufvk();
+        let encoded = encoded_ufvk(&ConsensusNetwork::MainNetwork, &ufvk);
+        seed_account(&database, &ufvk, AccountPurpose::ViewOnly).await;
+
+        let result = import(&database, &encoded, Some("yes"), Some(0))
+            .await
+            .expect("rescans a known UFVK");
+        assert_eq!(result, unified_result(&ufvk));
+
+        assert_eq!(
+            wallet_state(&database).await,
+            WalletState {
+                accounts: vec![(Some(encoded), true, height(1))],
+                scan_ranges: vec![ScanRange::from_parts(
+                    height(1)..height(IMPORT_TEST_TIP + 1),
+                    ScanPriority::Historic,
+                )],
+            },
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn sapling_extfvk_of_an_imported_ufvk_is_already_tracked() {
+        let (_datadir, database) = import_test_database().await;
+        let ufvk = test_ufvk();
+        seed_account(&database, &ufvk, AccountPurpose::ViewOnly).await;
+        let before = wallet_state(&database).await;
+
+        let extfvk = sapling_only(&ufvk);
+        let dfvk = extfvk.sapling().expect("the reduced key has Sapling");
+        let (_, expected_address) = dfvk.default_address();
+
+        // The wallet has no Sapling extended full viewing key for the account, so derive
+        // the one the test seed's unified spending key holds.
+        let usk = zcash_keys::keys::UnifiedSpendingKey::from_seed(
+            &ConsensusNetwork::MainNetwork,
+            &TEST_SEED,
+            zip32::AccountId::ZERO,
+        )
+        .expect("the test seed derives a spending key");
+        #[allow(deprecated)]
+        let encoded = encode_extended_full_viewing_key(
+            key_constants::mainnet::HRP_SAPLING_EXTENDED_FULL_VIEWING_KEY,
+            &usk.sapling().to_extended_full_viewing_key(),
+        );
+
+        let result = import(&database, &encoded, None, None)
+            .await
+            .expect("a component of a tracked UFVK is already tracked");
+        assert_eq!(
+            result,
+            serde_json::json!({
+                "address_type": "sapling",
+                "address": encode_payment_address(
+                    address_constants::mainnet::HRP_SAPLING_PAYMENT_ADDRESS,
+                    &expected_address,
+                ),
+            }),
+        );
+        assert_eq!(wallet_state(&database).await, before);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn ufvk_extending_a_tracked_account_is_rejected_without_changes() {
+        let (_datadir, database) = import_test_database().await;
+        let ufvk = test_ufvk();
+        seed_account(&database, &sapling_only(&ufvk), AccountPurpose::ViewOnly).await;
+        let before = wallet_state(&database).await;
+        let address = unified_result(&ufvk)["address"]
+            .as_str()
+            .expect("the address is a string")
+            .to_string();
+
+        for rescan in [None, Some("yes"), Some("no")] {
+            assert_eq!(
+                observed_error(
+                    import(
+                        &database,
+                        &encoded_ufvk(&ConsensusNetwork::MainNetwork, &ufvk),
+                        rescan,
+                        None,
+                    )
+                    .await
+                ),
+                rpc_error(
+                    LegacyCode::Wallet,
+                    &format!(
+                        "The wallet already tracks a different viewing key that shares a component with this one, and cannot extend or replace it (address: {address})"
+                    ),
+                ),
+            );
+            assert_eq!(wallet_state(&database).await, before);
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn ufvk_of_a_spending_account_is_rejected_without_changes() {
+        let (_datadir, database) = import_test_database().await;
+        let ufvk = test_ufvk();
+        seed_account(
+            &database,
+            &ufvk,
+            AccountPurpose::Spending { derivation: None },
+        )
+        .await;
+        let before = wallet_state(&database).await;
+        let address = unified_result(&ufvk)["address"]
+            .as_str()
+            .expect("the address is a string")
+            .to_string();
+
+        for rescan in [None, Some("yes"), Some("no")] {
+            assert_eq!(
+                observed_error(
+                    import(
+                        &database,
+                        &encoded_ufvk(&ConsensusNetwork::MainNetwork, &ufvk),
+                        rescan,
+                        None,
+                    )
+                    .await
+                ),
+                rpc_error(
+                    LegacyCode::Wallet,
+                    &format!(
+                        "The wallet already contains the private key for this viewing key (address: {address})"
+                    ),
+                ),
+            );
+            assert_eq!(wallet_state(&database).await, before);
+        }
+    }
+
+    /// Byte offset of the outgoing viewing key within a serialized Sapling extended full
+    /// viewing key. It follows the depth (1 byte), parent tag (4), child index (4), chain
+    /// code (32), `ak` (32) and `nk` (32). Overwriting a byte here changes only the outgoing
+    /// key, leaving the incoming viewing key (derived from `ak` and `nk`), and so the default
+    /// address, unchanged.
+    const SAPLING_EXTFVK_OVK_OFFSET: usize = 1 + 4 + 4 + 32 + 32 + 32;
+
+    /// A copy of `extfvk` with a different outgoing viewing key but the same incoming viewing
+    /// key: the two share a Sapling incoming component yet differ as full viewing keys.
+    fn with_different_ovk(
+        extfvk: &sapling::zip32::ExtendedFullViewingKey,
+    ) -> sapling::zip32::ExtendedFullViewingKey {
+        let mut bytes = Vec::new();
+        extfvk
+            .write(&mut bytes)
+            .expect("serializes the extended full viewing key");
+        bytes[SAPLING_EXTFVK_OVK_OFFSET] ^= OVK_FLIP_MASK;
+        sapling::zip32::ExtendedFullViewingKey::read(&bytes[..])
+            .expect("flipping an outgoing-key byte yields a valid extended full viewing key")
+    }
+
+    /// The Orchard component of `ufvk` alone, as a unified full viewing key.
+    fn orchard_only(ufvk: &UnifiedFullViewingKey) -> UnifiedFullViewingKey {
+        let encoded = encoded_ufvk(&ConsensusNetwork::MainNetwork, ufvk);
+        let (network, revision, container) =
+            unified::Ufvk::decode(&encoded).expect("the test UFVK decodes");
+        let items = container
+            .items_as_parsed()
+            .iter()
+            .filter(|item| matches!(item, unified::Uitem::Data(unified::Fvk::Orchard(_))))
+            .cloned()
+            .collect();
+        let reduced = unified::Ufvk::try_from_items(revision, items)
+            .expect("an Orchard-only UFVK is valid")
+            .encode(&network);
+        UnifiedFullViewingKey::decode(&ConsensusNetwork::MainNetwork, &reduced)
+            .expect("the Orchard-only UFVK decodes")
+    }
+
+    /// The transparent (P2PKH) component of `ufvk` alone, as a unified full viewing key.
+    ///
+    /// Encoded at Revision 2: a transparent-only unified key is a Revision 2 feature, and
+    /// Revision 0 cannot represent one.
+    fn transparent_only(ufvk: &UnifiedFullViewingKey) -> UnifiedFullViewingKey {
+        let encoded = encoded_ufvk(&ConsensusNetwork::MainNetwork, ufvk);
+        let (network, _revision, container) =
+            unified::Ufvk::decode(&encoded).expect("the test UFVK decodes");
+        let items = container
+            .items_as_parsed()
+            .iter()
+            .filter(|item| matches!(item, unified::Uitem::Data(unified::Fvk::P2pkh(_))))
+            .cloned()
+            .collect();
+        let reduced = unified::Ufvk::try_from_items(unified::Revision::R2, items)
+            .expect("a transparent-only UFVK is valid at Revision 2")
+            .encode(&network);
+        UnifiedFullViewingKey::decode(&ConsensusNetwork::MainNetwork, &reduced)
+            .expect("the transparent-only UFVK decodes")
+    }
+
+    /// Importing a Sapling extended full viewing key that shares its incoming key with a
+    /// tracked account but carries a different outgoing key is rejected without changes: the
+    /// account cannot track the differing outgoing capability, so the key is not subsumed
+    /// even though it resolves to the same address.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn sapling_extfvk_with_different_ovk_is_rejected_without_changes() {
+        let (_datadir, database) = import_test_database().await;
+        let extsk = sapling::zip32::ExtendedSpendingKey::master(&[0; 32])
+            .expect("the test seed derives a valid master key");
+        #[allow(deprecated)]
+        let extfvk = extsk.to_extended_full_viewing_key();
+        let tracked = UnifiedFullViewingKey::from_sapling_extended_full_viewing_key(extfvk.clone())
+            .expect("wraps the Sapling extended full viewing key");
+        seed_account(&database, &tracked, AccountPurpose::ViewOnly).await;
+        let before = wallet_state(&database).await;
+
+        let encoded = encode_extended_full_viewing_key(
+            key_constants::mainnet::HRP_SAPLING_EXTENDED_FULL_VIEWING_KEY,
+            &with_different_ovk(&extfvk),
+        );
+        // The differing-ovk key resolves to the same default address as the tracked key.
+        let (_, address) = decode_vkey_and_address(
+            key_constants::mainnet::HRP_SAPLING_EXTENDED_FULL_VIEWING_KEY,
+            address_constants::mainnet::HRP_SAPLING_PAYMENT_ADDRESS,
+            &encoded,
+        )
+        .expect("the differing-ovk key decodes");
+
+        for rescan in [None, Some("yes"), Some("no")] {
+            assert_eq!(
+                observed_error(import(&database, &encoded, rescan, None).await),
+                rpc_error(
+                    LegacyCode::Wallet,
+                    &format!(
+                        "The wallet already tracks a different viewing key that shares a component with this one, and cannot extend or replace it (address: {address})"
+                    ),
+                ),
+            );
+            assert_eq!(wallet_state(&database).await, before);
+        }
+    }
+
+    /// Importing a full UFVK whose components the wallet already tracks as separate accounts
+    /// (one holding its Sapling component, another its Orchard component) is rejected without
+    /// changes: the wallet cannot merge the accounts, and must not surface the clash as
+    /// corrupted data.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn ufvk_with_components_split_across_accounts_is_rejected_without_changes() {
+        let (_datadir, database) = import_test_database().await;
+        let ufvk = test_ufvk();
+        seed_account(&database, &sapling_only(&ufvk), AccountPurpose::ViewOnly).await;
+        seed_account(&database, &orchard_only(&ufvk), AccountPurpose::ViewOnly).await;
+        let before = wallet_state(&database).await;
+
+        for rescan in [None, Some("yes"), Some("no")] {
+            assert_eq!(
+                observed_error(
+                    import(
+                        &database,
+                        &encoded_ufvk(&ConsensusNetwork::MainNetwork, &ufvk),
+                        rescan,
+                        None,
+                    )
+                    .await
+                ),
+                rpc_error(
+                    LegacyCode::Wallet,
+                    "The wallet already tracks components of this viewing key as separate accounts and cannot merge them",
+                ),
+            );
+            assert_eq!(wallet_state(&database).await, before);
+        }
+    }
+
+    /// `test_ufvk()` re-encoded with one byte of the Sapling item's outgoing viewing key
+    /// flipped. The Sapling item is `ak(32) || nk(32) || ovk(32) || dk(32)`; flipping a byte
+    /// at offset 64 (the start of the `ovk`) changes the outgoing key but not the incoming
+    /// key, so the result keeps `test_ufvk()`'s Sapling and Orchard incoming components while
+    /// being a different full key — the case where a full-key comparison and the database's
+    /// incoming-key matching disagree.
+    fn test_ufvk_with_flipped_sapling_ovk() -> String {
+        const SAPLING_OVK_OFFSET: usize = 64;
+        let encoded = encoded_ufvk(&ConsensusNetwork::MainNetwork, &test_ufvk());
+        let (network, revision, container) =
+            unified::Ufvk::decode(&encoded).expect("the test UFVK decodes");
+        let items = container
+            .items_as_parsed()
+            .iter()
+            .map(|item| {
+                if let unified::Uitem::Data(unified::Fvk::Sapling(bytes)) = item {
+                    let mut bytes = *bytes;
+                    bytes[SAPLING_OVK_OFFSET] ^= OVK_FLIP_MASK;
+                    unified::Uitem::Data(unified::Fvk::Sapling(bytes))
+                } else {
+                    item.clone()
+                }
+            })
+            .collect();
+        unified::Ufvk::try_from_items(revision, items)
+            .expect("flipping an ovk byte leaves a structurally valid UFVK")
+            .encode(&network)
+    }
+
+    /// A key whose Sapling incoming viewing key matches one account and whose Orchard
+    /// component matches another, while its Sapling full key differs from the first account's,
+    /// is rejected with the split-accounts wallet error, not the database's multiple-match
+    /// `CorruptedData` error.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn ufvk_with_flipped_sapling_ovk_split_across_accounts_is_rejected() {
+        let (_datadir, database) = import_test_database().await;
+        let ufvk = test_ufvk();
+        seed_account(&database, &sapling_only(&ufvk), AccountPurpose::ViewOnly).await;
+        seed_account(&database, &orchard_only(&ufvk), AccountPurpose::ViewOnly).await;
+        let before = wallet_state(&database).await;
+
+        let flipped = test_ufvk_with_flipped_sapling_ovk();
+        for rescan in [None, Some("yes"), Some("no")] {
+            assert_eq!(
+                observed_error(import(&database, &flipped, rescan, None).await),
+                rpc_error(
+                    LegacyCode::Wallet,
+                    "The wallet already tracks components of this viewing key as separate accounts and cannot merge them",
+                ),
+            );
+            assert_eq!(wallet_state(&database).await, before);
+        }
+    }
+
+    /// A full key whose transparent component one account tracks and whose shielded component
+    /// another tracks straddles both accounts and is rejected without changes. Checked with
+    /// Sapling and with Orchard as the shielded partner.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn transparent_component_split_across_accounts_is_rejected_without_changes() {
+        let ufvk = test_ufvk();
+        for shielded in [sapling_only(&ufvk), orchard_only(&ufvk)] {
+            let (_datadir, database) = import_test_database().await;
+            seed_account(
+                &database,
+                &transparent_only(&ufvk),
+                AccountPurpose::ViewOnly,
+            )
+            .await;
+            seed_account(&database, &shielded, AccountPurpose::ViewOnly).await;
+            let before = wallet_state(&database).await;
+
+            for rescan in [None, Some("yes"), Some("no")] {
+                assert_eq!(
+                    observed_error(
+                        import(
+                            &database,
+                            &encoded_ufvk(&ConsensusNetwork::MainNetwork, &ufvk),
+                            rescan,
+                            None,
+                        )
+                        .await
+                    ),
+                    rpc_error(
+                        LegacyCode::Wallet,
+                        "The wallet already tracks components of this viewing key as separate accounts and cannot merge them",
+                    ),
+                );
+                assert_eq!(wallet_state(&database).await, before);
+            }
+        }
+    }
+
+    /// A transparent-only (Revision 2) unified full viewing key imports as one view-only
+    /// account reporting `address_type` "unified", and re-importing it is a no-op. The full
+    /// key then shares that transparent component but adds shielded ones the account cannot
+    /// gain, so it is rejected and the wallet is left unchanged.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn transparent_only_key_imports_then_the_full_key_is_rejected() {
+        let (_datadir, database) = import_test_database().await;
+        let ufvk = test_ufvk();
+        let transparent = transparent_only(&ufvk);
+        let encoded = encoded_ufvk(&ConsensusNetwork::MainNetwork, &transparent);
+
+        let result = import(&database, &encoded, None, None)
+            .await
+            .expect("imports the transparent-only key");
+        assert_eq!(result, unified_result(&transparent));
+
+        let imported = wallet_state(&database).await;
+        let again = import(&database, &encoded, None, None)
+            .await
+            .expect("re-importing the known transparent-only key succeeds");
+        assert_eq!(again, result);
+        assert_eq!(wallet_state(&database).await, imported);
+
+        let address = unified_result(&ufvk)["address"]
+            .as_str()
+            .expect("the address is a string")
+            .to_string();
+        assert_eq!(
+            observed_error(
+                import(
+                    &database,
+                    &encoded_ufvk(&ConsensusNetwork::MainNetwork, &ufvk),
+                    None,
+                    None,
+                )
+                .await
+            ),
+            rpc_error(
+                LegacyCode::Wallet,
+                &format!(
+                    "The wallet already tracks a different viewing key that shares a component with this one, and cannot extend or replace it (address: {address})"
+                ),
+            ),
+        );
+        assert_eq!(wallet_state(&database).await, imported);
     }
 }

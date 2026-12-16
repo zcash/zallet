@@ -511,15 +511,30 @@ Only Sapling extended spending keys are supported.
 
 *Only available in wallet builds of Zallet.*
 
-Imports a Sapling viewing key into the wallet.
+Imports a viewing key into the wallet.
 
-Only Sapling extended full viewing keys are supported. The wallet will track
-incoming and outgoing transactions for addresses derived from this key, but
-will not have spending authority.
+Unified full viewing keys and Sapling extended full viewing keys are supported;
+unified incoming viewing keys are not. The wallet will track incoming and
+outgoing transactions for addresses derived from this key, but will not have
+spending authority.
+
+A unified full viewing key is imported as a single view-only account covering
+every component of the key. It is rejected when the wallet cannot track it as one
+account: when the wallet already tracks a different key that shares one of its
+components (for example its Sapling extended full viewing key imported earlier, or
+the same incoming key under a different outgoing key), or when its components are
+already tracked across more than one account; and when it carries something the
+wallet cannot track: a P2SH item, an item with an unrecognized typecode, or expiry
+metadata.
+
+The result reports the default address of the imported key: `address_type` is
+"unified" for a unified full viewing key, or "sapling" for a Sapling extended
+full viewing key.
 
 #### Arguments
 
-- `vkey` (string, required) The viewing key (see `z_exportviewingkey`).
+- `vkey` (string, required) The viewing key: a unified full viewing key, or a
+  Sapling extended full viewing key (see `z_exportviewingkey`).
 - `rescan` (string, optional, default="whenkeyisnew") Whether to rescan the
   blockchain for transactions ("yes", "no", or "whenkeyisnew"). When rescan is
   enabled, the wallet's background sync engine will scan for historical
