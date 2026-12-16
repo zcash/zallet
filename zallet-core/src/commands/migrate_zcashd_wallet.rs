@@ -1189,6 +1189,10 @@ fn has_seedless_legacy_account(document: &zewif::Zewif) -> bool {
 /// seed-derivation root.
 fn is_seedless_legacy_account(account: &zewif::Account) -> bool {
     account.provenance() == Some(ZCASHD_LEGACY_SOURCE)
+        && matches!(
+            account.viewing_key(),
+            zewif::AccountViewingKey::TransparentAddressSet
+        )
         && !matches!(account.key_source(), Some(zewif::KeySource::Derived(_)))
 }
 
@@ -1368,6 +1372,7 @@ fn enriched_document(
 
     for wallet in document.wallets() {
         let mut out_wallet = zewif::ZewifWallet::new(wallet.network().clone());
+        let mut anchored_seedless_legacy = false;
         for account in wallet.accounts() {
             let mut account = account.clone();
 
@@ -1384,17 +1389,20 @@ fn enriched_document(
                     legacy_address_index,
                 )));
             } else if let Some(mnemonic_fp) = mnemonic_fp
+                && !anchored_seedless_legacy
                 && is_seedless_legacy_account(&account)
             {
                 // A seedless wallet's legacy account arrives without a derivation
                 // root; anchor it to the (minted) mnemonic so that it imports as a
                 // seed-derived account and the standalone keys attached to it
-                // retain an owning account.
+                // retain an owning account. Anchor only the first matching
+                // account per wallet to avoid duplicate derivations.
                 account.set_key_source(zewif::KeySource::Derived(zewif::DerivedKeySource::new(
                     mnemonic_fp.clone(),
                     ZCASHD_LEGACY_ACCOUNT_INDEX,
                     None,
                 )));
+                anchored_seedless_legacy = true;
             }
 
             if let Some(chain_state) = birthday_chain_state {
@@ -2560,6 +2568,121 @@ mod tests {
         document
     }
 
+    /// An imported Sapling account carrying the legacy provenance used
+    /// by earlier migration implementations.
+    fn imported_legacy_sapling_account() -> zewif::Account {
+        /// Deterministic seed for the standalone Sapling test key.
+        const SEED: [u8; 32] = [0xAB; 32];
+
+        let key = zcash_keys::keys::sapling::spending_key(
+            &SEED,
+            zcash_protocol::consensus::NetworkConstants::coin_type(&NetworkType::Test),
+            zip32::AccountId::ZERO,
+        )
+        .expect("valid Sapling derivation");
+
+        #[allow(deprecated)]
+        let efvk = key.to_extended_full_viewing_key();
+
+        let encoding = zcash_keys::encoding::encode_extended_full_viewing_key(
+            zcash_keys::constants::testnet::HRP_SAPLING_EXTENDED_FULL_VIEWING_KEY,
+            &efvk,
+        );
+
+        let mut account = zewif::Account::new(zewif::AccountViewingKey::SaplingExtFvk(
+            zewif::sapling::SaplingExtendedFullViewingKey::new(encoding),
+        ));
+        account.set_name("Imported Sapling");
+        account.set_provenance(ZCASHD_LEGACY_SOURCE);
+        account.set_key_source(zewif::KeySource::Imported);
+        account
+    }
+
+    /// A test document containing the supplied accounts in one wallet.
+    fn legacy_candidate_document(
+        accounts: impl IntoIterator<Item = zewif::Account>,
+    ) -> zewif::Zewif {
+        let template = seedless_document();
+        let mut document = zewif::Zewif::new(
+            template.export_height(),
+            template.export_height_block_hash(),
+        );
+        let mut wallet = zewif::ZewifWallet::new(zewif::Network::Testnet);
+
+        for account in accounts {
+            wallet.add_account(account);
+        }
+
+        document.add_wallet(wallet);
+        document
+    }
+
+    /// Legacy provenance alone does not identify the synthesized account.
+    #[test]
+    fn seedless_legacy_regression_sapling_does_not_trigger_minting() {
+        let document = legacy_candidate_document([imported_legacy_sapling_account()]);
+
+        assert!(!has_seedless_legacy_account(&document));
+    }
+
+    /// An unrelated Sapling account must retain its imported key source,
+    /// even when it precedes the actual synthesized legacy account.
+    #[test]
+    fn seedless_legacy_regression_only_transparent_set_is_anchored() {
+        let template = seedless_document();
+        let legacy = template.wallets()[0].accounts()[0].clone();
+
+        let document = legacy_candidate_document([imported_legacy_sapling_account(), legacy]);
+
+        assert!(has_seedless_legacy_account(&document));
+
+        let mut store = zewif::SecretStore::new();
+        let fp = mint_legacy_mnemonic(&mut store);
+        let enriched = enriched_document(&document, Some(store), Some(&fp), None, None, None);
+
+        let expected = zewif::KeySource::Derived(zewif::DerivedKeySource::new(
+            fp,
+            ZCASHD_LEGACY_ACCOUNT_INDEX,
+            None,
+        ));
+
+        let accounts = enriched.wallets()[0].accounts();
+        assert_eq!(accounts[0].key_source(), Some(&zewif::KeySource::Imported));
+        assert_eq!(accounts[1].key_source(), Some(&expected));
+    }
+
+    /// Multiple matching accounts must not acquire the same derivation.
+    #[test]
+    fn seedless_legacy_regression_at_most_one_account_is_anchored() {
+        let template = seedless_document();
+        let legacy = template.wallets()[0].accounts()[0].clone();
+        let mut duplicate = legacy.clone();
+        duplicate.set_name("Second legacy candidate");
+
+        let document = legacy_candidate_document([legacy, duplicate]);
+
+        let mut store = zewif::SecretStore::new();
+        let fp = mint_legacy_mnemonic(&mut store);
+        let enriched = enriched_document(&document, Some(store), Some(&fp), None, None, None);
+
+        let expected = zewif::KeySource::Derived(zewif::DerivedKeySource::new(
+            fp,
+            ZCASHD_LEGACY_ACCOUNT_INDEX,
+            None,
+        ));
+
+        let key_sources: Vec<_> = enriched.wallets()[0]
+            .accounts()
+            .iter()
+            .map(|account| account.key_source())
+            .collect();
+
+        assert_eq!(
+            key_sources,
+            vec![Some(&expected), Some(&zewif::KeySource::Imported)]
+        );
+    }
+
     #[test]
     fn minted_mnemonic_is_stored_and_its_fingerprint_round_trips() {
         let mut store = zewif::SecretStore::new();
@@ -2609,12 +2732,33 @@ mod tests {
 
     #[test]
     fn has_seedless_legacy_account_requires_missing_derivation_root() {
-        assert!(has_seedless_legacy_account(&seedless_document()));
+        let document = seedless_document();
+        let accounts = document.wallets()[0].accounts();
 
-        // A wallet whose legacy account already has a derivation root does not
-        // trigger minting.
+        assert!(has_seedless_legacy_account(&document));
+        assert!(super::is_seedless_legacy_account(&accounts[0]));
+        assert!(!super::is_seedless_legacy_account(&accounts[1]));
+
+        // Keep the legacy provenance and viewing-key type unchanged so that
+        // only the presence of a derived key source determines the result.
         let (derived_document, _, _) = test_document();
-        assert!(!has_seedless_legacy_account(&derived_document));
+        let mut derived = derived_document.wallets()[0].accounts()[0].clone();
+        derived.set_provenance(ZCASHD_LEGACY_SOURCE);
+
+        assert!(!has_seedless_legacy_account(&legacy_candidate_document([
+            derived,
+        ])));
+    }
+
+    #[test]
+    fn has_seedless_legacy_account_accepts_absent_key_source() {
+        let mut legacy = zewif::Account::new(zewif::AccountViewingKey::TransparentAddressSet);
+        legacy.set_provenance(ZCASHD_LEGACY_SOURCE);
+
+        assert!(legacy.key_source().is_none());
+        assert!(has_seedless_legacy_account(&legacy_candidate_document([
+            legacy,
+        ])));
     }
 
     #[test]

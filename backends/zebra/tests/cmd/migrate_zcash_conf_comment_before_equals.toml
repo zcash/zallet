@@ -1,0 +1,10 @@
+bin.name = "zallet-zebra"
+args = "migrate-zcash-conf --zcashd-datadir ./ -o - --this-is-beta-code-and-you-will-need-to-redo-the-migration-later"
+stdin = ""
+status.code = 1
+stdout = ""
+stderr = """
+...
+Error: Invalid line 'testnet #c=1' in ./zcash.conf
+...
+"""

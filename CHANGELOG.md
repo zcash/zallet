@@ -105,6 +105,11 @@ be considered breaking changes.
 
 ### Fixed
 
+- `zallet migrate-zcashd-wallet` no longer mistakes unrelated imported
+  accounts for the synthesized seedless legacy account, which could cause
+  unnecessary mnemonic generation or duplicate legacy account derivations
+  during migration (#1013).
+
 - `z_listtransactions` no longer fails with `Data DB is corrupted: Invalid memo
   data` for an account whose history contains an output with a memo that is
   not valid UTF-8 text (#794). Any sender can attach such a memo, and it made
@@ -144,6 +149,14 @@ be considered breaking changes.
   CPU quotas, so a container limited to one or two CPUs was the most common
   way to hit this. The connection pool is now also always sized with headroom
   above the connections sync retains.
+- `migrate-zcash-conf` now parses `zcash.conf` lines as `zcashd` does (#981): a
+  `#` comment is removed from the whole line, a line left empty is skipped, and
+  spaces, tabs, carriage returns and line feeds around the option name and the
+  value are trimmed. `testnet= 1` previously migrated to `network = "main"`
+  without an error, `testnet = 1` failed with `Unknown zcashd option`, and an
+  indented comment or a line of only spaces failed with `Invalid line`. Other
+  whitespace, such as a no-break space, is no longer removed from the end of a
+  value.
 - `z_sendmany` and `z_shieldcoinbase` can spend transparent outputs held by a
   P2SH address imported from a multisig redeem script when the wallet holds
   enough member keys to meet its signature threshold (#797). These spends
