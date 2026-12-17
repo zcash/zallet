@@ -52,6 +52,11 @@ be considered breaking changes.
   packaging inputs. The artifacts are now signed in a separate job that runs no
   repository code and signs only files matching the digests recorded at build
   time. The published artifacts, their names and the signing key are unchanged.
+- `z_sendmany`, `z_sendfromaccount`, `pczt_create` and `z_shieldcoinbase` now
+  select inputs so that the transaction is at most 320,000 bytes, the default
+  relay limit of ZIP 273, and reject a request that cannot fit. Previously the
+  bound was the 2,000,000-byte block size, so a larger transaction could be
+  created that nodes following ZIP 273 refuse to relay.
 - From NU8 activation, `z_sendmany`, `z_sendfromaccount`, `pczt_create` and
   `z_shieldcoinbase` reject a transaction that has a Sapling output together
   with transparent inputs or notes from another shielded pool, which ZIP 219

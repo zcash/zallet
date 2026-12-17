@@ -57,6 +57,20 @@ user-id = 3788
 user-login = "emilio"
 user-name = "Emilio Cobos Álvarez"
 
+[[publisher.equihash]]
+version = "0.3.1"
+when = "2026-10-27"
+user-id = 6289
+user-login = "str4d"
+user-name = "Jack Grigg"
+
+[[publisher.f4jumble]]
+version = "0.1.2"
+when = "2026-10-06"
+user-id = 169181
+user-login = "nuttycom"
+user-name = "Kris Nuttycombe"
+
 [[publisher.ff]]
 version = "0.14.0"
 when = "2026-05-30"
@@ -154,6 +168,13 @@ when = "2026-11-25"
 user-id = 6289
 user-login = "str4d"
 user-name = "Jack Grigg"
+
+[[publisher.pczt]]
+version = "0.11.0"
+when = "2026-12-17"
+user-id = 169181
+user-login = "nuttycom"
+user-name = "Kris Nuttycombe"
 
 [[publisher.pinentry]]
 version = "0.8.0"
@@ -457,6 +478,55 @@ version = "0.57.1"
 when = "2026-04-17"
 trusted-publisher = "github:bytecodealliance/wit-bindgen"
 
+[[publisher.zcash_address]]
+version = "0.15.1"
+when = "2026-12-17"
+user-id = 169181
+user-login = "nuttycom"
+user-name = "Kris Nuttycombe"
+
+[[publisher.zcash_client_backend]]
+version = "0.26.0"
+when = "2026-12-17"
+user-id = 169181
+user-login = "nuttycom"
+user-name = "Kris Nuttycombe"
+
+[[publisher.zcash_client_sqlite]]
+version = "0.24.0"
+when = "2026-12-17"
+user-id = 169181
+user-login = "nuttycom"
+user-name = "Kris Nuttycombe"
+
+[[publisher.zcash_encoding]]
+version = "0.5.1"
+when = "2026-11-12"
+user-id = 169181
+user-login = "nuttycom"
+user-name = "Kris Nuttycombe"
+
+[[publisher.zcash_encoding]]
+version = "0.6.0"
+when = "2026-12-13"
+user-id = 169181
+user-login = "nuttycom"
+user-name = "Kris Nuttycombe"
+
+[[publisher.zcash_history]]
+version = "0.6.0"
+when = "2026-07-24"
+user-id = 169181
+user-login = "nuttycom"
+user-name = "Kris Nuttycombe"
+
+[[publisher.zcash_keys]]
+version = "0.18.1"
+when = "2026-12-17"
+user-id = 169181
+user-login = "nuttycom"
+user-name = "Kris Nuttycombe"
+
 [[publisher.zcash_note_encryption]]
 version = "0.5.1"
 when = "2026-09-30"
@@ -464,12 +534,40 @@ user-id = 169181
 user-login = "nuttycom"
 user-name = "Kris Nuttycombe"
 
-[[publisher.zcash_script]]
-version = "0.7.0"
+[[publisher.zcash_pool_migration]]
+version = "0.3.0"
+when = "2026-12-17"
+user-id = 169181
+user-login = "nuttycom"
+user-name = "Kris Nuttycombe"
+
+[[publisher.zcash_primitives]]
+version = "0.32.1"
+when = "2026-12-17"
+user-id = 169181
+user-login = "nuttycom"
+user-name = "Kris Nuttycombe"
+
+[[publisher.zcash_proofs]]
+version = "0.32.0"
 when = "2026-12-14"
-user-id = 228785
-user-login = "oxarbitrage"
-user-name = "Alfredo Garcia"
+user-id = 169181
+user-login = "nuttycom"
+user-name = "Kris Nuttycombe"
+
+[[publisher.zcash_protocol]]
+version = "0.12.1"
+when = "2026-12-17"
+user-id = 169181
+user-login = "nuttycom"
+user-name = "Kris Nuttycombe"
+
+[[publisher.zcash_script]]
+version = "0.7.1"
+when = "2026-12-15"
+user-id = 169181
+user-login = "nuttycom"
+user-name = "Kris Nuttycombe"
 
 [[publisher.zcash_spec]]
 version = "0.2.1"
@@ -477,6 +575,13 @@ when = "2025-02-20"
 user-id = 199950
 user-login = "daira"
 user-name = "Daira-Emma Hopwood"
+
+[[publisher.zcash_transparent]]
+version = "0.13.1"
+when = "2026-12-17"
+user-id = 169181
+user-login = "nuttycom"
+user-name = "Kris Nuttycombe"
 
 [[publisher.zebra-chain]]
 version = "20.0.0"
@@ -530,6 +635,13 @@ user-name = "Kris Nuttycombe"
 [[publisher.zip32]]
 version = "0.3.0"
 when = "2026-09-29"
+user-id = 169181
+user-login = "nuttycom"
+user-name = "Kris Nuttycombe"
+
+[[publisher.zip321]]
+version = "0.11.0"
+when = "2026-12-15"
 user-id = 169181
 user-login = "nuttycom"
 user-name = "Kris Nuttycombe"
