@@ -21,6 +21,8 @@ should be considered breaking changes.
 
 ## [Unreleased]
 
+## [0.1.0-beta.5] - 2026-12-17
+
 ### Changed
 
 - Migrated to the librustzcash NU8 release cohort: `zcash_protocol` 0.12,

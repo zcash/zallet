@@ -26,6 +26,8 @@ be considered breaking changes.
 
 ## [Unreleased]
 
+## [0.1.0-beta.5] - 2026-12-17
+
 ### Added
 
 - Support for NU8. Zallet follows NU8 on Mainnet from height 3,685,000 and on

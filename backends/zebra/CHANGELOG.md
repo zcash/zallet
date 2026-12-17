@@ -20,6 +20,8 @@ should be considered breaking changes.
 
 ## [Unreleased]
 
+## [0.1.0-beta.5] - 2026-12-17
+
 ### Changed
 
 - Now built against the Zebra 8.0.0 crates (`zebra-state` 22, `zebra-rpc` 25
