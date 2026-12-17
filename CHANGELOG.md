@@ -182,6 +182,10 @@ be considered breaking changes.
   applied backwards to this first parsing step: by default such a record was
   reported on standard error and left out of the migration, while
   `--allow-warnings` made it fatal.
+- `migrate-zcash-conf` now prints its warnings to standard error instead of
+  standard output (#982). With `-o -` and `--allow-warnings`, the warnings were
+  written ahead of the config, so redirecting standard output to a file
+  produced a `zallet.toml` that did not parse.
 
 ## [0.1.0-beta.4] - 2026-11-01
 
