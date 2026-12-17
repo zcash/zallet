@@ -26,6 +26,25 @@ be considered breaking changes.
 
 ## [Unreleased]
 
+### Changed
+
+- `migrate-zcashd-wallet` now creates an account for each Sapling key that
+  `zcashd` held outside a unified account: a spending account for each key from
+  `z_getnewaddress` or `z_importkey`, and a view-only account for each key from
+  `z_importviewingkey`. Funds received by these addresses are now detected and
+  attributed to their account. Previously no account held a viewing key for
+  them, so the funds appeared in no balance. Spending from these accounts is
+  not supported yet.
+- `migrate-zcashd-wallet` now reads the legacy HD seed of a wallet that `zcashd`
+  v4.6.0 or earlier last wrote, and gives the migrated wallet the mnemonic that
+  `zcashd` would have derived from that seed on upgrade. Previously it did not
+  read the seed and generated a new, unrelated mnemonic.
+- `migrate-zcashd-wallet` now rejects a `wallet.dat` whose seed, mnemonic or
+  unified full viewing key records are inconsistent: a record stored under a
+  fingerprint other than its own, a mnemonic that is invalid in its recorded
+  language, plaintext and encrypted seed records that name different seeds, or
+  a unified full viewing key for another network.
+
 ### Fixed
 
 - Accounts representing legacy Sapling child keys are no longer mistaken for

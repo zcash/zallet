@@ -312,56 +312,17 @@ impl MigrateZcashdWalletCmd {
             document.transactions().len(),
         );
 
-        // Normalize the secret store and the legacy account's derivation to zcashd's
-        // post-v4.7.0 semantics: zcashd derives legacy-account (0x7FFFFFFF) keys from
-        // the seed of its BIP 39 mnemonic, deriving that mnemonic from the pre-v4.7.0
-        // legacy seed where one exists. A pre-v4.7.0 wallet's document carries only the
-        // raw legacy seed, so reconstruct the mnemonic exactly as zcashd would have on
-        // upgrade, and re-point the legacy account's key source at it.
+        // The document's mnemonic is the wallet's own, or for a pre-v4.7.0 wallet the
+        // one zcashd would have derived from its legacy seed on upgrade. The exporter
+        // withholds the latter when the wallet's records name a different seed, so it
+        // is not reconstructed here.
         let secret_store = match document.secrets() {
             Some(zewif::Secrets::Plain(store)) => Some(store.clone()),
             Some(zewif::Secrets::Encrypted(_)) => return Err(MigrateError::EncryptedSecrets),
             None => None,
         };
-        let (secret_store, mnemonic_fp) = match secret_store {
-            Some(mut store) => {
-                let mnemonic_fp = store.seeds().iter().find_map(|entry| {
-                    matches!(entry.material(), zewif::SeedMaterial::Bip39Mnemonic(_))
-                        .then(|| entry.fingerprint().clone())
-                });
-                let legacy_seed = store
-                    .seeds()
-                    .iter()
-                    .find_map(|entry| match entry.material() {
-                        zewif::SeedMaterial::LegacySeed(seed) => Some(*seed.as_bytes()),
-                        _ => None,
-                    });
-                let mnemonic_fp = match (mnemonic_fp, legacy_seed) {
-                    (Some(fp), _) => Some(fp),
-                    (None, Some(seed_bytes)) => {
-                        let seed = SecretVec::new(seed_bytes.to_vec());
-                        let mnemonic = zcash_keys::keys::zcashd::derive_mnemonic(&seed).ok_or(
-                            ErrorKind::Generic.context(fl!("err-failed-seed-fingerprinting")),
-                        )?;
-                        let fp = SeedFingerprint::from_seed(&mnemonic.to_seed(""))
-                            .expect("BIP 39 seeds have a valid length");
-                        let fp =
-                            zewif_zcashd::zcashd_wallet::encode_seed_fingerprint(&fp.to_bytes());
-                        store.add_seed(zewif::SeedEntry::new(
-                            fp.clone(),
-                            zewif::SeedMaterial::Bip39Mnemonic(zewif::Bip39Mnemonic::new(
-                                mnemonic.phrase(),
-                                Some(zewif::MnemonicLanguage::English),
-                            )),
-                        ));
-                        Some(fp)
-                    }
-                    (None, None) => None,
-                };
-                (Some(store), mnemonic_fp)
-            }
-            None => (None, None),
-        };
+        let mnemonic_fp = secret_store.as_ref().and_then(mnemonic_fingerprint);
+
         // A wallet with no HD seed material at all (created before zcashd had HD
         // support, holding only standalone keys and watch-only addresses) gives its
         // legacy account no derivation root; the importer would then skip that
@@ -1175,6 +1136,14 @@ fn print_backup_reminder() {
     println!("{bar}\n");
 }
 
+/// Returns the fingerprint of the BIP 39 mnemonic seed in `store`, if it holds one.
+fn mnemonic_fingerprint(store: &zewif::SecretStore) -> Option<zewif::SeedFingerprint> {
+    store.seeds().iter().find_map(|entry| {
+        matches!(entry.material(), zewif::SeedMaterial::Bip39Mnemonic(_))
+            .then(|| entry.fingerprint().clone())
+    })
+}
+
 /// Returns whether the document's synthesized legacy account lacks a seed-derivation
 /// root, i.e. the source wallet contained neither a mnemonic nor a legacy HD seed.
 fn has_seedless_legacy_account(document: &zewif::Zewif) -> bool {
@@ -1776,7 +1745,7 @@ mod tests {
         ZCASHD_LEGACY_SOURCE, backfill_mined_heights, check_import_report, check_reimport,
         collect_records, derive_regtest_activations, describe_skipped_items,
         earliest_activity_estimate, enriched_document, has_seedless_legacy_account,
-        mint_legacy_mnemonic, to_zewif_frontier,
+        mint_legacy_mnemonic, mnemonic_fingerprint, to_zewif_frontier,
     };
 
     /// Upper bound (exclusive) on how many `zcashd` wallets the generated wallet
@@ -2709,6 +2678,41 @@ mod tests {
             fp,
             zewif_zcashd::zcashd_wallet::encode_seed_fingerprint(&expected.to_bytes())
         );
+    }
+
+    proptest! {
+        /// A document's mnemonic is found whatever other seeds the store holds.
+        #[test]
+        fn mnemonic_fingerprint_is_that_of_the_stored_mnemonic(
+            legacy_seed in proptest::option::of(any::<[u8; 32]>()),
+        ) {
+            let mut store = zewif::SecretStore::new();
+            if let Some(seed) = legacy_seed {
+                store.add_seed(legacy_seed_entry(seed));
+            }
+            let fp = mint_legacy_mnemonic(&mut store);
+
+            prop_assert_eq!(mnemonic_fingerprint(&store), Some(fp));
+        }
+
+        /// A legacy seed is not a mnemonic: the exporter supplies the mnemonic
+        /// `zcashd` would derive from it, or withholds it deliberately.
+        #[test]
+        fn mnemonic_fingerprint_is_absent_for_a_legacy_seed_alone(seed in any::<[u8; 32]>()) {
+            let mut store = zewif::SecretStore::new();
+            store.add_seed(legacy_seed_entry(seed));
+
+            prop_assert_eq!(mnemonic_fingerprint(&store), None);
+        }
+    }
+
+    /// A secret-store entry for a pre-v4.7.0 legacy HD seed.
+    fn legacy_seed_entry(seed: [u8; 32]) -> zewif::SeedEntry {
+        let fp = SeedFingerprint::from_seed(&seed).expect("32-byte seeds have a valid length");
+        zewif::SeedEntry::new(
+            zewif_zcashd::zcashd_wallet::encode_seed_fingerprint(&fp.to_bytes()),
+            zewif::SeedMaterial::LegacySeed(zewif::LegacySeed::new(seed)),
+        )
     }
 
     #[test]

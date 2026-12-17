@@ -142,24 +142,19 @@ you need.
 
 - Mnemonic seeds and the keys derived from them. Accounts are re-created following the
   structure of the `zcashd` wallet.
-- Standalone (imported) transparent keys. Sapling spending keys are stored too, but
-  see the warning below.
+- Standalone (imported) transparent keys.
+- Sapling keys held outside a unified account. Each key from `z_getnewaddress` or
+  `z_importkey` becomes its own spending account, and each key from `z_importviewingkey`
+  becomes its own view-only account, so funds sent to these addresses are detected.
 - Transparent watch-only entries that include their public key or redeem script.
 - Account birthdays, so that chain scanning starts from the right height.
 
-> **⚠️ Sapling addresses outside a unified account are not detected yet.** The migration
-> stores the Sapling spending keys present in `wallet.dat`, but the only Sapling addresses
-> a migrated account can see are the receivers of `zcashd`'s unified accounts (those
-> created with `z_getnewaccount`). No Zallet account holds a viewing key for Sapling
-> addresses created with `z_getnewaddress`, or for keys imported with `z_importkey` or
-> `z_importviewingkey`, so funds sent to them are not detected and appear in no balance
-> ([#838]).
-> An address imported with `z_importviewingkey` is watch-only: `zcashd` never held its
-> spending key, so there is none to migrate. The migration does not report any of this.
-> Until it is fixed, keep `zcashd` and your `wallet.dat`, which preserves the access you
-> already had to these addresses.
+> **⚠️ Funds in the per-key Sapling accounts cannot be spent from Zallet yet.** Zallet
+> detects them, but spending from an account created for a
+> standalone Sapling key is not implemented ([#582]). Until it is, keep `zcashd` and your
+> `wallet.dat` if you need to move those funds.
 
-[#838]: https://github.com/zcash/zallet/issues/838
+[#582]: https://github.com/zcash/zallet/issues/582
 
 ## What is not migrated
 
