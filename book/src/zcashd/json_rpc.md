@@ -17,8 +17,17 @@ Changes to response:
 - New `account_uuid` field.
 - New `name` field.
 - New `seedfp` field, if the account has a known derivation.
-- New `zip32_account_index` field, if the account has a known derivation.
-- The `account` field is now only present if the account has a known derivation.
+- New `zip32_account_index` field, if the account has a known account-level
+  derivation.
+- The `account` field is now only present if the account has a known
+  account-level derivation.
+- Legacy Sapling child accounts report `legacy_address_index` instead of
+  `zip32_account_index` and `account`. This is the index of the hardened
+  child key under the reserved legacy account. These accounts retain
+  their `seedfp` and are identified by `account_uuid`, not by account
+  number.
+- `z_getaccount` likewise reports `legacy_address_index` instead of
+  `zip32_account_index` for these accounts.
 - Changes to the struct within the `addresses` field:
   - All addresses known to the wallet within the account are now included.
   - The `diversifier_index` field is now only present if the address has known
@@ -61,6 +70,10 @@ Changes to response:
   `uint256` hex form. Zallet accepts both encodings wherever a fingerprint is
   given as a parameter, so this affects readers only. The `seedfp` field of each
   `derived_transparent` group uses the same encoding.
+- In each `unified` group, `account` is omitted for legacy Sapling child
+  accounts. These accounts report `legacy_address_index` instead.
+- For a legacy Sapling child key, the Sapling `zip32KeyPath` includes
+  the additional hardened child index.
 
 ### `z_exportviewingkey`
 
@@ -70,17 +83,18 @@ Changes to parameters:
 - New `ivk` optional boolean parameter (default `false`).
 
 Changes to response:
-- For a Sapling address, the account's Sapling extended full viewing key
-  (`zxviews…`) is returned, as in `zcashd`. This key cannot be exported from an
-  imported view-only account, as the wallet cannot reconstruct the extended
-  full viewing key.
-- For a Unified Address, the account's unified full viewing key (`uview…`) is
-  returned.
+- If `ivk` is `false` or omitted, a bare Sapling payment address returns the
+  account's Sapling extended full viewing key (`zxviews…`), as in `zcashd`.
+  Extended full viewing-key export is rejected for imported view-only accounts
+  and legacy Sapling child accounts, as the wallet cannot currently reconstruct
+  this key for these accounts.
+- If `ivk` is `false` or omitted, a Unified Address returns the account's
+  unified full viewing key (`uview…`).
 - If `ivk` is `true`, the account's unified incoming viewing key (`uivk…`) is
   returned instead of the full viewing key. This also works for imported
-  view-only accounts. Note that a UIVK grants incoming viewing capability for
-  every pool in the account, even when the queried address is a Sapling
-  address.
+  view-only accounts and remains supported for bare legacy Sapling child
+  addresses. Note that a UIVK grants incoming viewing capability for every
+  pool in the account, even when the queried address is a Sapling address.
 
 ### `getwalletinfo`
 

@@ -48,7 +48,7 @@ use crate::{
                 PrivacyPolicy, SendResult, broadcast_transactions, parse_memo, verify_transactions,
             },
             server::LegacyCode,
-            utils::{JsonZec, value_from_zatoshis, wallet_handle},
+            utils::{JsonZec, ensure_account_level_derivation, value_from_zatoshis, wallet_handle},
         },
         keystore::KeyStore,
     },
@@ -224,6 +224,10 @@ pub(crate) async fn call<C: Chain>(
                 LegacyCode::Database
                     .with_message(format!("Account vanished mid-call: {account_id:?}"))
             })?;
+
+        if let Some(derivation) = account.source().key_derivation() {
+            ensure_account_level_derivation(derivation)?;
+        }
 
         let input_selector = GreedyInputSelector::new();
 

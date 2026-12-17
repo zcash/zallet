@@ -130,6 +130,65 @@ impl JsonRpc {
     }
 }
 
+#[cfg(all(test, zallet_build = "wallet"))]
+mod testing {
+    use sapling::{PaymentAddress, zip32::ExtendedSpendingKey};
+    use zcash_client_backend::data_api::{
+        Account as _, AccountBirthday, AccountPurpose, WalletWrite, Zip32Derivation,
+    };
+    use zcash_client_sqlite::AccountUuid;
+    use zcash_keys::keys::UnifiedSpendingKey;
+    use zcash_protocol::consensus::NetworkConstants;
+    use zip32::{AccountId, ChildIndex, fingerprint::SeedFingerprint};
+
+    use super::utils::ZCASH_LEGACY_ACCOUNT;
+    use crate::components::database::DbConnection;
+
+    /// Imports the Sapling-only UFVK and matching derivation metadata for a
+    /// hardened child of the reserved legacy account. Returns the account UUID
+    /// and the child's default bare Sapling payment address.
+    pub(super) fn import_legacy_sapling_child(
+        wallet: &mut DbConnection,
+        name: &str,
+        seed: &[u8],
+        child_index: u32,
+        birthday: &AccountBirthday,
+    ) -> (AccountUuid, PaymentAddress) {
+        let seed_fp = SeedFingerprint::from_seed(seed).unwrap();
+        let legacy_index = AccountId::try_from(ZCASH_LEGACY_ACCOUNT).unwrap();
+        let parent = zcash_keys::keys::sapling::spending_key(
+            seed,
+            wallet.params().coin_type(),
+            legacy_index,
+        )
+        .unwrap();
+        let child =
+            ExtendedSpendingKey::from_path(&parent, &[ChildIndex::hardened(child_index)]).unwrap();
+        let (_, address) = child.default_address();
+        let ufvk = UnifiedSpendingKey::from_parts(None, Some(child), None)
+            .unwrap()
+            .to_unified_full_viewing_key();
+
+        let account = wallet
+            .import_account_ufvk(
+                name,
+                &ufvk,
+                birthday,
+                AccountPurpose::Spending {
+                    derivation: Some(Zip32Derivation::new(
+                        seed_fp,
+                        legacy_index,
+                        Some(child_index.try_into().unwrap()),
+                    )),
+                },
+                None,
+            )
+            .unwrap();
+
+        (account.id(), address)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::net::{IpAddr, SocketAddr};

@@ -19,7 +19,10 @@ use super::verify_message;
 use crate::{
     components::{
         database::Database,
-        json_rpc::{server::LegacyCode, utils::wallet_handle},
+        json_rpc::{
+            server::LegacyCode,
+            utils::{ensure_account_level_derivation, wallet_handle},
+        },
         keystore::KeyStore,
     },
     network::Network,
@@ -117,6 +120,8 @@ async fn get_transparent_secret_key(
                 .source()
                 .key_derivation()
                 .ok_or_else(|| LegacyCode::Wallet.with_static("Private key not available"))?;
+
+            ensure_account_level_derivation(derivation)?;
 
             let seed = keystore
                 .decrypt_seed(derivation.seed_fingerprint())

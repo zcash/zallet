@@ -26,6 +26,17 @@ be considered breaking changes.
 
 ## [Unreleased]
 
+### Fixed
+
+- Accounts representing legacy Sapling child keys are no longer mistaken for
+  their parent ZIP 32 account (#1014). They are excluded from legacy-pool
+  resolution and numeric account selection; numeric selection with no eligible
+  seeds reports that the account has not been generated. Spending, PCZT
+  creation and bare Sapling extended full viewing-key export refuse unsupported
+  account-level derivation instead of deriving the parent key. `z_listaccounts`,
+  `z_getaccount` and `listaddresses` distinguish these accounts using their
+  legacy address index; Sapling derivation paths include the hardened child index.
+
 ## [0.1.0-beta.5] - 2026-12-17
 
 ### Added

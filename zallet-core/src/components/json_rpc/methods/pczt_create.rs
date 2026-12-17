@@ -43,6 +43,7 @@ use crate::{
                 required_privacy_policy, spend_policy_for,
             },
             server::LegacyCode,
+            utils::ensure_account_level_derivation,
         },
     },
     fl,
@@ -187,6 +188,12 @@ pub(super) fn build_pczt(
     PrivacyPolicy,
     Proposal<StandardFeeRule, ReceivedNoteId>,
 )> {
+    // Both native PCZT derivation metadata and Zallet signing hints
+    // currently assume account-level ZIP 32 derivation.
+    if let Some(derivation) = account.source().key_derivation() {
+        ensure_account_level_derivation(derivation)?;
+    }
+
     let params = *wallet.params();
     let proposal = propose_and_check(
         wallet.as_mut(),
@@ -318,4 +325,107 @@ pub(super) fn build_pczt(
         .finish();
 
     Ok((pczt, required_policy, proposal))
+}
+
+#[cfg(test)]
+mod legacy_account_tests {
+    use zcash_client_backend::data_api::{AccountBirthday, WalletRead, chain::ChainState};
+    use zcash_keys::encoding::encode_payment_address;
+    use zcash_primitives::block::BlockHash;
+    use zcash_protocol::consensus::H0;
+
+    use crate::components::{
+        json_rpc::testing::import_legacy_sapling_child,
+        keystore::testing::{keystore_and_database_with_config, run_async},
+    };
+
+    /// Deterministic seed of the imported legacy child account.
+    const LEGACY_SEED: [u8; 32] = [4; 32];
+
+    /// The first hardened child of the reserved legacy Sapling account.
+    const LEGACY_CHILD_INDEX: u32 = 0;
+
+    #[test]
+    #[expect(
+        clippy::await_holding_invalid_type,
+        reason = "the connection is transferred to pczt_create::call, which does not await or acquire another pooled connection"
+    )]
+    fn legacy_sapling_child_spending_and_pczt_creation_are_rejected() {
+        let datadir = tempfile::tempdir().unwrap();
+
+        run_async(|| async {
+            let (keystore, database) =
+                keystore_and_database_with_config(&datadir, None, |_| {}).await;
+
+            let birthday =
+                AccountBirthday::from_parts(ChainState::empty(H0, BlockHash([0; 32])), None);
+
+            let mut wallet = database.handle().await.unwrap();
+            let (account_id, address) = import_legacy_sapling_child(
+                &mut wallet,
+                "Legacy Sapling child",
+                &LEGACY_SEED,
+                LEGACY_CHILD_INDEX,
+                &birthday,
+            );
+            let address = encode_payment_address(
+                zcash_address::constants::testnet::HRP_SAPLING_PAYMENT_ADDRESS,
+                &address,
+            );
+
+            // Use the account's stored UA as the direct spending source.
+            let from = wallet
+                .as_ref()
+                .list_addresses(account_id)
+                .unwrap()
+                .into_iter()
+                .find(|info| matches!(info.address(), zcash_keys::address::Address::Unified(_)))
+                .expect("the imported account has a default UA")
+                .address()
+                .encode(database.params());
+
+            let amounts = serde_json::json!([
+                {"address": address, "amount": 0.0001}
+            ]);
+
+            let err = super::call(
+                wallet,
+                account_id.expose_uuid().to_string(),
+                serde_json::from_value(amounts.clone()).unwrap(),
+                Some(1),
+                Some("FullPrivacy".into()),
+                Some(serde_json::json!("sapling")),
+            )
+            .await
+            .expect_err("legacy Sapling PCZT creation must be rejected");
+
+            assert_eq!(err.code(), super::LegacyCode::Wallet as i32);
+            assert_eq!(
+                err.message(),
+                "Account-level key derivation is not supported for legacy Sapling child accounts.",
+            );
+
+            // A valid request from the child account must be refused
+            // before input selection, even when the account is unfunded.
+            let err = super::super::z_send_many::call(
+                database,
+                keystore,
+                crate::components::chain::MockChain::reporting(Vec::new(), 0),
+                from,
+                serde_json::from_value(amounts).unwrap(),
+                Some(1),
+                None,
+                Some("FullPrivacy".into()),
+            )
+            .await
+            .err()
+            .expect("direct spending from a legacy Sapling child must be rejected");
+
+            assert_eq!(err.code(), super::LegacyCode::Wallet as i32);
+            assert_eq!(
+                err.message(),
+                "Account-level key derivation is not supported for legacy Sapling child accounts.",
+            );
+        });
+    }
 }

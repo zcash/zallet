@@ -36,9 +36,15 @@ pub(crate) struct Account {
 
     /// The account's ZIP 32 account index.
     ///
-    /// Omitted if the account has no known derivation information.
+    /// Omitted if no derivation information is known or the account
+    /// represents a legacy Sapling child key.
     #[serde(skip_serializing_if = "Option::is_none")]
     zip32_account_index: Option<u32>,
+
+    /// The hardened child index of a legacy Sapling key.
+    /// Omitted when no legacy address index is known.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    legacy_address_index: Option<u32>,
 
     /// The addresses known to the wallet for this account.
     addresses: Vec<Address>,
@@ -58,11 +64,12 @@ pub(crate) fn call(wallet: &DbConnection, account_uuid: String) -> Response {
         wallet,
         account_id,
         true,
-        |name, seedfp, zip32_account_index, addresses| Account {
+        |name, seedfp, zip32_account_index, legacy_address_index, addresses| Account {
             account_uuid: account_id.expose_uuid().to_string(),
             name,
             seedfp,
             zip32_account_index,
+            legacy_address_index,
             addresses: addresses.expect("include_addresses is true"),
         },
     )

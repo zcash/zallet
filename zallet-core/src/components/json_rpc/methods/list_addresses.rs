@@ -114,9 +114,15 @@ struct UnifiedAddresses {
     #[serde(skip_serializing_if = "Option::is_none")]
     seedfp: Option<String>,
 
-    /// The ZIP 32 account index.
+    /// The ZIP 32 account index, omitted for legacy Sapling child keys
+    /// and accounts without known derivation metadata.
     #[serde(skip_serializing_if = "Option::is_none")]
     account: Option<u32>,
+
+    /// The hardened child index of a legacy Sapling key.
+    /// Omitted when no legacy address index is known.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    legacy_address_index: Option<u32>,
 
     addresses: Vec<UnifiedAddress>,
 }
@@ -131,6 +137,21 @@ pub(crate) struct UnifiedAddress {
 
     /// The unified address corresponding to the diversifier.
     address: String,
+}
+
+/// Formats the complete Sapling key derivation path, including the
+/// historical hardened child index when present.
+fn sapling_key_path(coin_type: u32, derivation: &Zip32Derivation) -> String {
+    let path = format!(
+        "m/32'/{}'/{}'",
+        coin_type,
+        u32::from(derivation.account_index()),
+    );
+
+    match derivation.legacy_address_index() {
+        Some(index) => format!("{path}/{}'", u32::from(index)),
+        None => path,
+    }
 }
 
 pub(crate) fn call(wallet: &DbConnection) -> Response {
@@ -221,7 +242,13 @@ pub(crate) fn call(wallet: &DbConnection) -> Response {
             let seedfp = derivation
                 .as_ref()
                 .map(|d| d.seed_fingerprint().to_string());
-            let account = derivation.as_ref().map(|d| d.account_index().into());
+            let legacy_address_index = derivation
+                .and_then(|d| d.legacy_address_index())
+                .map(u32::from);
+
+            let account = derivation
+                .filter(|_| legacy_address_index.is_none())
+                .map(|d| d.account_index().into());
 
             if !(transparent_addresses.is_empty()
                 && transparent_change_addresses.is_empty()
@@ -258,9 +285,8 @@ pub(crate) fn call(wallet: &DbConnection) -> Response {
 
             if !sapling_addresses.is_empty() {
                 source.sapling.push(SaplingAddresses {
-                    zip32_key_path: account.map(|account_index| {
-                        format!("m/32'/{}'/{}'", wallet.params().coin_type(), account_index)
-                    }),
+                    zip32_key_path: derivation
+                        .map(|d| sapling_key_path(wallet.params().coin_type(), d)),
                     addresses: sapling_addresses,
                 });
             }
@@ -268,6 +294,7 @@ pub(crate) fn call(wallet: &DbConnection) -> Response {
             source.unified.push(UnifiedAddresses {
                 seedfp,
                 account,
+                legacy_address_index,
                 addresses: unified_addresses,
             });
         };
@@ -301,4 +328,42 @@ pub(crate) fn call(wallet: &DbConnection) -> Response {
         .flatten()
         .collect(),
     ))
+}
+
+#[cfg(all(test, zallet_build = "wallet"))]
+mod legacy_path_tests {
+    use zcash_client_backend::data_api::Zip32Derivation;
+    use zcash_protocol::consensus::{MAIN_NETWORK, NetworkConstants};
+    use zip32::{AccountId, fingerprint::SeedFingerprint};
+
+    use super::sapling_key_path;
+    use crate::components::json_rpc::utils::ZCASH_LEGACY_ACCOUNT;
+
+    /// Arbitrary fingerprint shared by the parent and child derivations.
+    const TEST_SEED_FINGERPRINT: [u8; 32] = [1; 32];
+
+    /// Cover both the first and a nonzero hardened child index.
+    const LEGACY_CHILD_INDICES: [u32; 2] = [0, 5];
+
+    #[test]
+    fn legacy_sapling_child_path_includes_hardened_address_index() {
+        let seed_fp = SeedFingerprint::from_bytes(TEST_SEED_FINGERPRINT);
+        let account_index = AccountId::try_from(ZCASH_LEGACY_ACCOUNT).unwrap();
+        let coin_type = MAIN_NETWORK.coin_type();
+
+        let parent = Zip32Derivation::new(seed_fp, account_index, None);
+
+        let expected = format!("m/32'/{coin_type}'/{ZCASH_LEGACY_ACCOUNT}'");
+        assert_eq!(sapling_key_path(coin_type, &parent), expected);
+
+        for index in LEGACY_CHILD_INDICES {
+            let child =
+                Zip32Derivation::new(seed_fp, account_index, Some(index.try_into().unwrap()));
+
+            assert_eq!(
+                sapling_key_path(coin_type, &child),
+                format!("{expected}/{index}'"),
+            );
+        }
+    }
 }
