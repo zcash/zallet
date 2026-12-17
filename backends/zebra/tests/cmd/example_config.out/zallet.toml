@@ -92,7 +92,9 @@ network = "main"
 
 # The parameters for regtest mode.
 #
-# Ignored if `network` is not `NetworkType::Regtest`.
+# Ignored if `network` is not `NetworkType::Regtest`. An upgrade that is not
+# listed activates with the next listed upgrade, or never if none follows. Zallet
+# refuses to start if an upgrade activates below an earlier one.
 #regtest_nuparams = []
 
 

@@ -383,6 +383,10 @@ fn detect_incompatibilities<P: consensus::Parameters>(
 /// differ when several upgrades activate at the same height, as on a regtest network that
 /// activates every upgrade at height 1: each earlier upgrade then has an empty epoch, which
 /// `height_bounds` reports as never in effect even though the upgrade is still scheduled.
+///
+/// For a [`consensus::Parameters`] that follows the trait's ordering rule, the carry-back
+/// returns `branch`'s own height. It matters only for an implementation that breaks the
+/// rule, which the tests below construct.
 fn scheduled_activation_height<P: consensus::Parameters>(
     params: &P,
     branch: consensus::BranchId,

@@ -70,8 +70,10 @@ be considered breaking changes.
 - Sapling, TEX and unified addresses whose Bech32 or Bech32m encoding has
   invalid padding are rejected, as ZIP 173, ZIP 316 and ZIP 320 require.
 - `z_sendmany`, `z_sendfromaccount` and `pczt_create` reject, with an
-  invalid-parameter error, a payment that would go to the post-quantum P2SH
-  receiver of a unified address. Zallet cannot pay such a receiver.
+  invalid-parameter error naming the recipient, a payment that would go to the
+  post-quantum P2SH receiver of a unified address. Zallet cannot pay such a
+  receiver. A unified address whose only payable receiver is one is rejected
+  before the privacy policy is checked.
 - The `pczt_*` methods reject a PCZT that spends the same transparent outpoint
   twice or sets invalid transaction-modification flags, with the "Invalid PCZT"
   error.

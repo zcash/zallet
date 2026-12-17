@@ -269,8 +269,8 @@ mod tests {
             let params =
                 Network::from_type(network_type, &[]).expect("public networks take no nuparams");
             assert!(
-                params.activation_height(WalletUpgrade::Nu7).is_some(),
-                "NU7 is scheduled on {network_type:?}",
+                params.activation_height(WalletUpgrade::Nu8).is_some(),
+                "NU8 is scheduled on {network_type:?}",
             );
 
             let zebra_network =
