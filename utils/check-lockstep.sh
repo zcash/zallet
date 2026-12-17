@@ -36,6 +36,7 @@ WALLET_CRATES=(
   equihash
   f4jumble
   orchard
+  pczt
   sapling-crypto
   zcash_address
   zcash_client_backend
@@ -44,6 +45,7 @@ WALLET_CRATES=(
   zcash_history
   zcash_keys
   zcash_note_encryption
+  zcash_pool_migration
   zcash_primitives
   zcash_proofs
   zcash_protocol
@@ -58,6 +60,12 @@ WALLET_CRATES=(
 # shared patched crate such as `age` stays consistent, plus wallet-database
 # crates that are neither patched nor part of the librustzcash stack.
 EXTRA_CRATES=(rusqlite)
+
+# "crate version-prefix" entries that a chain-source tree may add on top of the
+# wallet stack's resolution. zebra-chain depends on the released zcash_history
+# 0.6.0, which requires zcash_encoding 0.5; the wallet stack uses 0.6 in every
+# lockfile. Remove the entry once a zcash_history release moves to 0.6.
+CHAIN_SOURCE_ONLY=("zcash_encoding 0.5.")
 
 patch_crates() {
   awk '
@@ -97,7 +105,17 @@ resolved() {
     inpkg && $1 == "version" { gsub(/"/, "", $3); version = $3 }
     inpkg && $1 == "source" { gsub(/"/, "", $3); source = $3 }
     END { flush() }
-  ' "$lockfile" | sort
+  ' "$lockfile" | sort | while read -r version source; do
+    local allowed=0 entry
+    for entry in "${CHAIN_SOURCE_ONLY[@]}"; do
+      if [[ "$crate" == "${entry%% *}" && "$version" == "${entry#* }"* ]]; then
+        allowed=1
+      fi
+    done
+    if [[ "$allowed" -eq 0 ]]; then
+      echo "$version $source"
+    fi
+  done
 }
 
 fail=0

@@ -9,7 +9,10 @@ use nonempty::NonEmpty;
 use rand::{rand_core::UnwrapErr, rngs::SysRng};
 use secrecy::SecretVec;
 use shardtree::{ShardTree, error::ShardTreeError};
-use transparent::{address::TransparentAddress, bundle::OutPoint};
+use transparent::{
+    address::TransparentAddress,
+    bundle::{OutPoint, pq::bonsai},
+};
 use zcash_address::unified::PqP2shReceiver;
 use zcash_client_backend::{
     address::{TransparentReceiver, UnifiedAddress},
@@ -22,7 +25,7 @@ use zcash_client_backend::{
         chain::ChainState,
         error::{FindAccountForAddressError, LockError, RewindError},
         scanning::ScanPriority,
-        wallet::{ConfirmationsPolicy, TargetHeight, input_selection::LockFilter},
+        wallet::{ConfirmationsPolicy, SpendPurpose, TargetHeight, input_selection::LockFilter},
     },
     fees::StandardFeeRule,
     keys::{UnifiedAddressRequest, UnifiedFullViewingKey, UnifiedSpendingKey},
@@ -32,7 +35,10 @@ use zcash_client_backend::{
     },
 };
 use zcash_client_sqlite::{WalletDb, error::SqliteClientError, util::SystemClock};
-use zcash_keys::keys::transparent::{TransparentKeyScope, pq::PqKeyIndex};
+use zcash_keys::keys::transparent::{
+    TransparentKeyScope,
+    pq::{PqKeyIndex, PqKeyOrigin},
+};
 use zcash_primitives::{
     block::BlockHash,
     transaction::{Transaction, TxVersion},
@@ -528,6 +534,21 @@ impl WalletRead for DbConnection {
         self.with(|db_data| db_data.pq_p2sh_receiver_request(account_id))
     }
 
+    fn get_pq_receiver_for_index(
+        &self,
+        account: Self::AccountId,
+        index: PqKeyIndex,
+    ) -> Result<Option<PqP2shReceiver>, Self::Error> {
+        self.with(|db_data| db_data.get_pq_receiver_for_index(account, index))
+    }
+
+    fn get_pq_spending_key_origins(
+        &self,
+        account: Self::AccountId,
+    ) -> Result<Vec<(bonsai::PublicKey, PqKeyOrigin)>, Self::Error> {
+        self.with(|db_data| db_data.get_pq_spending_key_origins(account))
+    }
+
     fn utxo_query_height(&self, account: Self::AccountId) -> Result<BlockHeight, Self::Error> {
         self.with(|db_data| db_data.utxo_query_height(account))
     }
@@ -543,8 +564,11 @@ impl WalletRead for DbConnection {
         txid: zcash_protocol::TxId,
         target_height: TargetHeight,
         confirmations_policy: ConfirmationsPolicy,
+        spend_purpose: SpendPurpose,
     ) -> Result<Vec<ReceivedTransactionOutput>, Self::Error> {
-        self.with(|db_data| db_data.get_received_outputs(txid, target_height, confirmations_policy))
+        self.with(|db_data| {
+            db_data.get_received_outputs(txid, target_height, confirmations_policy, spend_purpose)
+        })
     }
 
     fn find_account_for_address<P: zcash_protocol::consensus::Parameters>(
@@ -664,6 +688,7 @@ impl InputSource for DbConnection {
         address: &TransparentReceiver,
         target_height: TargetHeight,
         confirmations_policy: ConfirmationsPolicy,
+        spend_purpose: SpendPurpose,
         output_filter: CoinbaseFilter,
         lock_filter: LockFilter<'_>,
     ) -> Result<Vec<WalletTransparentOutput<Self::AccountId>>, Self::Error> {
@@ -672,6 +697,7 @@ impl InputSource for DbConnection {
                 address,
                 target_height,
                 confirmations_policy,
+                spend_purpose,
                 output_filter,
                 lock_filter,
             )
@@ -944,6 +970,18 @@ impl WalletWrite for DbConnection {
         receivers: &[PqP2shReceiver],
     ) -> Result<(), <Self as WalletRead>::Error> {
         self.with_mut(|mut db_data| db_data.store_pq_p2sh_receivers(account_id, start, receivers))
+    }
+
+    fn register_pq_spending_key(
+        &mut self,
+        account: <Self as WalletRead>::AccountId,
+        index: PqKeyIndex,
+        public_key: bonsai::PublicKey,
+        mode: bonsai::KeyMode,
+    ) -> Result<(), <Self as WalletRead>::Error> {
+        self.with_mut(|mut db_data| {
+            db_data.register_pq_spending_key(account, index, public_key, mode)
+        })
     }
 
     fn set_transaction_status(

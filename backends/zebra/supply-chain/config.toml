@@ -25,52 +25,7 @@ url = "https://raw.githubusercontent.com/zcash/rust-ecosystem/main/supply-chain/
 [imports.zebra]
 url = "https://raw.githubusercontent.com/ZcashFoundation/zebra/main/supply-chain/audits.toml"
 
-[policy."equihash:0.3.1@git:255ec98879bde542c0a88d0815a8c0fcc72458ca"]
-audit-as-crates-io = false
-
-[policy."f4jumble:0.1.2@git:255ec98879bde542c0a88d0815a8c0fcc72458ca"]
-audit-as-crates-io = false
-
 [policy.librocksdb-sys]
-audit-as-crates-io = false
-
-[policy."pczt:0.10.0@git:255ec98879bde542c0a88d0815a8c0fcc72458ca"]
-audit-as-crates-io = false
-
-[policy."zcash_address:0.15.0@git:255ec98879bde542c0a88d0815a8c0fcc72458ca"]
-audit-as-crates-io = false
-
-[policy."zcash_client_backend:0.25.0@git:255ec98879bde542c0a88d0815a8c0fcc72458ca"]
-audit-as-crates-io = false
-
-[policy."zcash_client_sqlite:0.23.0@git:255ec98879bde542c0a88d0815a8c0fcc72458ca"]
-audit-as-crates-io = false
-
-[policy."zcash_encoding:0.6.0@git:255ec98879bde542c0a88d0815a8c0fcc72458ca"]
-audit-as-crates-io = false
-
-[policy."zcash_history:0.6.0@git:255ec98879bde542c0a88d0815a8c0fcc72458ca"]
-audit-as-crates-io = false
-
-[policy."zcash_keys:0.18.0@git:255ec98879bde542c0a88d0815a8c0fcc72458ca"]
-audit-as-crates-io = false
-
-[policy."zcash_pool_migration:0.2.0@git:255ec98879bde542c0a88d0815a8c0fcc72458ca"]
-audit-as-crates-io = false
-
-[policy."zcash_primitives:0.32.0@git:255ec98879bde542c0a88d0815a8c0fcc72458ca"]
-audit-as-crates-io = false
-
-[policy."zcash_proofs:0.32.0@git:255ec98879bde542c0a88d0815a8c0fcc72458ca"]
-audit-as-crates-io = false
-
-[policy."zcash_protocol:0.12.0@git:255ec98879bde542c0a88d0815a8c0fcc72458ca"]
-audit-as-crates-io = false
-
-[policy."zcash_transparent:0.13.0@git:255ec98879bde542c0a88d0815a8c0fcc72458ca"]
-audit-as-crates-io = false
-
-[policy."zip321:0.10.0@git:255ec98879bde542c0a88d0815a8c0fcc72458ca"]
 audit-as-crates-io = false
 
 [[exemptions.abscissa_core]]

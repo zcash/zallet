@@ -48,7 +48,7 @@ use tokio::{sync::Notify, task::AbortHandle, time};
 #[cfg(not(feature = "spend-index"))]
 use zcash_client_backend::data_api::{
     CoinbaseFilter, InputSource, TransactionsInvolvingAddress,
-    wallet::{ConfirmationsPolicy, TargetHeight, input_selection::LockFilter},
+    wallet::{ConfirmationsPolicy, SpendPurpose, TargetHeight, input_selection::LockFilter},
 };
 use zcash_client_backend::{
     data_api::{
@@ -1307,6 +1307,9 @@ async fn service_address_request<V: ChainView>(
         &receiver,
         TargetHeight::from(view_tip + 1),
         ConfirmationsPolicy::MIN,
+        // `MIN` admits unconfirmed transparent outputs only for shielding spends, and
+        // spend detection must compare every tracked output.
+        SpendPurpose::Shielding,
         CoinbaseFilter::AllTransparentOutputs,
         // This is spend detection, not input selection: we need every tracked output
         // regardless of lock state to compare against the chain's unspent set, so a

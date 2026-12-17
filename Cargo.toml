@@ -121,7 +121,7 @@ zcash_protocol = "0.12"
 
 # Zcash payment protocols
 orchard = "0.17"
-pczt = { version = "0.10", features = [
+pczt = { version = "0.11", features = [
     "orchard",
     "sapling",
     "transparent",
@@ -160,8 +160,8 @@ schemerz-rusqlite = "0.371"
 shardtree = "0.8"
 time = "0.3"
 uuid = "1"
-zcash_client_backend = "0.25"
-zcash_client_sqlite = "0.23"
+zcash_client_backend = "0.26"
+zcash_client_sqlite = "0.24"
 zcash_note_encryption = "0.5.1"
 zip32 = "0.3"
 bip32 = "0.2"
@@ -174,30 +174,6 @@ anyhow = "1.0"
 
 # lightwalletd (temporary)
 tonic = "0.14"
-
-[patch.crates-io]
-# NU8: the librustzcash core crates are released (the version requirements
-# above), but the wallet crates built on them (zcash_client_backend,
-# zcash_client_sqlite, pczt, ...) are not yet. Build the whole librustzcash stack
-# from the commit that released the core crates (zcash/librustzcash#3639):
-# patching only the wallet crates would pull a second, git-sourced copy of each
-# core crate in through their path dependencies. Keep this rev identical in
-# every workspace manifest (utils/check-lockstep.sh), and remove it once the
-# wallet crates are published.
-equihash = { git = "https://github.com/zcash/librustzcash", rev = "255ec98879bde542c0a88d0815a8c0fcc72458ca" }
-f4jumble = { git = "https://github.com/zcash/librustzcash", rev = "255ec98879bde542c0a88d0815a8c0fcc72458ca" }
-pczt = { git = "https://github.com/zcash/librustzcash", rev = "255ec98879bde542c0a88d0815a8c0fcc72458ca" }
-zcash_address = { git = "https://github.com/zcash/librustzcash", rev = "255ec98879bde542c0a88d0815a8c0fcc72458ca" }
-zcash_client_backend = { git = "https://github.com/zcash/librustzcash", rev = "255ec98879bde542c0a88d0815a8c0fcc72458ca" }
-zcash_client_sqlite = { git = "https://github.com/zcash/librustzcash", rev = "255ec98879bde542c0a88d0815a8c0fcc72458ca" }
-zcash_encoding = { git = "https://github.com/zcash/librustzcash", rev = "255ec98879bde542c0a88d0815a8c0fcc72458ca" }
-zcash_keys = { git = "https://github.com/zcash/librustzcash", rev = "255ec98879bde542c0a88d0815a8c0fcc72458ca" }
-zcash_pool_migration = { git = "https://github.com/zcash/librustzcash", rev = "255ec98879bde542c0a88d0815a8c0fcc72458ca" }
-zcash_primitives = { git = "https://github.com/zcash/librustzcash", rev = "255ec98879bde542c0a88d0815a8c0fcc72458ca" }
-zcash_proofs = { git = "https://github.com/zcash/librustzcash", rev = "255ec98879bde542c0a88d0815a8c0fcc72458ca" }
-zcash_protocol = { git = "https://github.com/zcash/librustzcash", rev = "255ec98879bde542c0a88d0815a8c0fcc72458ca" }
-zcash_transparent = { git = "https://github.com/zcash/librustzcash", rev = "255ec98879bde542c0a88d0815a8c0fcc72458ca" }
-zip321 = { git = "https://github.com/zcash/librustzcash", rev = "255ec98879bde542c0a88d0815a8c0fcc72458ca" }
 
 [profile.release]
 debug = "line-tables-only"

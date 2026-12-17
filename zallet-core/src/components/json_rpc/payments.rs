@@ -20,7 +20,7 @@ use zcash_client_backend::{
         DustOutputPolicy, StandardFeeRule, TransparentChangePolicy,
         standard::MultiOutputChangeStrategy,
     },
-    proposal::{Proposal, Step},
+    proposal::{MaxTransactionSize, Proposal, Step},
     wallet::TransparentAddressSource,
     zip321::{Payment, TransactionRequest},
 };
@@ -404,6 +404,9 @@ pub(super) fn propose_and_check(
         request,
         confirmations_policy,
         spend_policy,
+        // A larger transaction can be valid in a block, but nodes following ZIP 273 refuse
+        // to relay it.
+        MaxTransactionSize::ZIP_273_DEFAULT,
         // Inputs are not locked: the proposal is built, signed and stored within this
         // operation, and Zallet exposes no RPC by which a caller could release a lock
         // left behind by an operation that failed partway through.

@@ -17,6 +17,8 @@ use super::pczt_common::{
     PROP_ADDRESS_INDEX, PROP_PRIVACY_POLICY, PROP_SCOPE, decode_key_scope, decode_pczt_base64,
     encode_pczt_base64, read_signing_hints,
 };
+use zcash_protocol::consensus::Parameters as _;
+
 use super::pczt_error::PcztError;
 use crate::{
     components::{
@@ -257,7 +259,7 @@ pub(crate) async fn call(
         },
     };
 
-    let mut signer = Signer::new(pczt).map_err(PcztError::SignerInit)?;
+    let mut signer = Signer::new(pczt, params.network_type()).map_err(PcztError::SignerInit)?;
 
     // Ironwood notes are Orchard-shaped, so both pools sign under the same
     // spend authorizing key. Both keys are absent exactly when the wallet does
