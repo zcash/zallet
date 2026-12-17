@@ -125,6 +125,7 @@ mod tests {
         CoinbasePolicy, TransparentSource,
     };
     use zcash_keys::{
+        address::TransparentReceiver,
         encoding::AddressCodec,
         keys::{UnifiedAddressRequest, UnifiedSpendingKey},
     };
@@ -264,7 +265,7 @@ mod tests {
             match transparent.source() {
                 TransparentSource::FromAddresses(addrs) => prop_assert_eq!(
                     addrs.iter().copied().collect::<Vec<_>>(),
-                    vec![taddr],
+                    vec![TransparentReceiver::Legacy(taddr)],
                 ),
                 other => prop_assert!(false, "expected named addresses, got {other:?}"),
             }

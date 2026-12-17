@@ -14,6 +14,8 @@ use zcash_client_backend::data_api::wallet::ConfirmationsPolicy;
 use zcash_protocol::consensus::NetworkType;
 
 use crate::commands::{lock_datadir, resolve_datadir_path};
+use crate::error::{Error, ErrorKind};
+use crate::fl;
 use crate::network::{Network, RegTestNuParam};
 
 #[cfg(zallet_build = "wallet")]
@@ -162,7 +164,7 @@ impl ZalletConfig {
     /// Ensures only a single Zallet process is using the data directory.
     ///
     /// This should be called inside any command that writes to the Zallet datadir.
-    pub(crate) fn lock_datadir(&self) -> Result<fmutex::Guard<'static>, crate::error::Error> {
+    pub(crate) fn lock_datadir(&self) -> Result<fmutex::Guard<'static>, Error> {
         lock_datadir(self.datadir())
     }
 
@@ -346,7 +348,9 @@ pub struct ConsensusSection {
 
     /// The parameters for regtest mode.
     ///
-    /// Ignored if `network` is not `NetworkType::Regtest`.
+    /// Ignored if `network` is not `NetworkType::Regtest`. An upgrade that is not
+    /// listed activates with the next listed upgrade, or never if none follows. Zallet
+    /// refuses to start if an upgrade activates below an earlier one.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub regtest_nuparams: Vec<RegTestNuParam>,
 }
@@ -362,8 +366,20 @@ impl Default for ConsensusSection {
 
 impl ConsensusSection {
     /// Returns the network parameters for this wallet.
-    pub fn network(&self) -> Network {
-        Network::from_type(self.network, &self.regtest_nuparams)
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if `regtest_nuparams` schedules a network upgrade below the
+    /// height of an earlier one.
+    pub fn network(&self) -> Result<Network, Error> {
+        Network::from_type(self.network, &self.regtest_nuparams).map_err(|e| {
+            ErrorKind::Init
+                .context(fl!(
+                    "err-init-invalid-regtest-nuparams",
+                    error = e.to_string()
+                ))
+                .into()
+        })
     }
 }
 
@@ -1309,8 +1325,43 @@ mod tests {
     use super::{BackendName, ZalletConfig};
     use zcash_protocol::consensus::NetworkType;
 
+    /// A descending `regtest_nuparams` schedule is refused with the config error that
+    /// names the field.
+    #[cfg(zallet_build = "wallet")]
+    #[test]
+    fn descending_regtest_nuparams_are_refused() {
+        /// Activation height of NU5 in the schedule below.
+        const NU5_HEIGHT: u32 = 200;
+        /// Activation height of NU6 in the schedule below, below NU5's.
+        const NU6_HEIGHT: u32 = 100;
+
+        let nuparam = |branch: BranchId, height: u32| {
+            RegTestNuParam::try_from(format!("{:08x}:{height}", u32::from(branch)))
+                .expect("a well-formed nuparam")
+        };
+        let section = ConsensusSection {
+            network: NetworkType::Regtest,
+            regtest_nuparams: vec![
+                nuparam(BranchId::Nu5, NU5_HEIGHT),
+                nuparam(BranchId::Nu6, NU6_HEIGHT),
+            ],
+        };
+        let order_error = Network::from_type(NetworkType::Regtest, &section.regtest_nuparams)
+            .expect_err("the schedule descends");
+        let expected = crate::fl!(
+            "err-init-invalid-regtest-nuparams",
+            error = order_error.to_string()
+        );
+        let error = section.network().expect_err("the schedule descends");
+        assert!(error.to_string().contains(&expected), "{error}");
+    }
+
     #[cfg(zallet_build = "wallet")]
     use super::{ConsensusSection, KeyStoreSection};
+    #[cfg(zallet_build = "wallet")]
+    use crate::network::{Network, RegTestNuParam};
+    #[cfg(zallet_build = "wallet")]
+    use zcash_protocol::consensus::BranchId;
 
     /// Builds a config whose only interesting content is the network and the
     /// `keystore.require_backup` setting.

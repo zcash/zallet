@@ -21,6 +21,21 @@ should be considered breaking changes.
 
 ## [Unreleased]
 
+### Changed
+
+- Migrated to the librustzcash NU8 release cohort: `zcash_protocol` 0.12,
+  `zcash_address` 0.15, `zcash_transparent` 0.13, `zcash_primitives` and
+  `zcash_proofs` 0.32, `zcash_keys` 0.18, `zcash_encoding` 0.6 and
+  `zcash_script` 0.7, together with `orchard` 0.17 and `sapling-crypto` 0.10,
+  and the wallet crates built on them: `zcash_client_backend` 0.26,
+  `zcash_client_sqlite` 0.24, `pczt` 0.11, `zcash_pool_migration` 0.3 and
+  `zip321` 0.11. A backend workspace must resolve the same versions
+  (`utils/check-lockstep.sh`).
+- `Network::from_type` returns `Result<Network, ActivationOrderError>` and
+  `ConsensusSection::network` returns `Result<Network, Error>`. A regtest
+  schedule that activates a network upgrade below the height of an earlier one
+  is now an error.
+
 ### Fixed
 
 - A backend that enables `transparent-key-import` without `zcashd-import` now

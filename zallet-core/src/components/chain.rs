@@ -383,6 +383,10 @@ fn detect_incompatibilities<P: consensus::Parameters>(
 /// differ when several upgrades activate at the same height, as on a regtest network that
 /// activates every upgrade at height 1: each earlier upgrade then has an empty epoch, which
 /// `height_bounds` reports as never in effect even though the upgrade is still scheduled.
+///
+/// For a [`consensus::Parameters`] that follows the trait's ordering rule, the carry-back
+/// returns `branch`'s own height. It matters only for an implementation that breaks the
+/// rule, which the tests below construct.
 fn scheduled_activation_height<P: consensus::Parameters>(
     params: &P,
     branch: consensus::BranchId,
@@ -903,7 +907,7 @@ mod tests {
     };
     use zcash_protocol::{
         TxId,
-        consensus::{BlockHeight, BranchId, Network, NetworkType},
+        consensus::{BlockHeight, BranchId, Network, NetworkType, NetworkUpgrade, Parameters},
     };
 
     use crate::network::RegTestNuParam;
@@ -1324,31 +1328,27 @@ mod tests {
         assert!(detect(&all_known()).is_empty());
     }
 
-    /// The only activation height set in [`sparse_regtest`].
+    /// The only activation height [`SparseNu5`] sets.
     const SPARSE_NU5_HEIGHT: u32 = 10;
 
-    /// A regtest network that sets only NU5's activation height, leaving every earlier and
-    /// later upgrade unset, unlike the schedules [`super::Network::from_type`] builds.
-    fn sparse_regtest() -> super::Network {
-        super::Network::RegTest(zcash_protocol::local_consensus::LocalNetwork {
-            overwinter: None,
-            sapling: None,
-            blossom: None,
-            heartwood: None,
-            canopy: None,
-            nu5: Some(BlockHeight::from_u32(SPARSE_NU5_HEIGHT)),
-            nu6: None,
-            nu6_1: None,
-            nu6_2: None,
-            nu6_3: None,
-            nu7: None,
-            nu8: None,
-        })
+    /// Consensus parameters that set only NU5's activation height, leaving every earlier
+    /// and later upgrade unset, unlike the schedules [`super::Network::from_type`] builds.
+    #[derive(Clone)]
+    struct SparseNu5;
+
+    impl Parameters for SparseNu5 {
+        fn network_type(&self) -> NetworkType {
+            NetworkType::Regtest
+        }
+
+        fn activation_height(&self, nu: NetworkUpgrade) -> Option<BlockHeight> {
+            (nu == NetworkUpgrade::Nu5).then(|| BlockHeight::from_u32(SPARSE_NU5_HEIGHT))
+        }
     }
 
     #[test]
     fn unset_upgrades_are_implied_by_a_later_scheduled_one() {
-        let params = sparse_regtest();
+        let params = SparseNu5;
         for branch in [
             BranchId::Overwinter,
             BranchId::Sapling,
@@ -1367,7 +1367,7 @@ mod tests {
 
     #[test]
     fn upgrades_after_the_last_scheduled_one_are_unscheduled() {
-        let params = sparse_regtest();
+        let params = SparseNu5;
         for branch in [
             BranchId::Nu6,
             BranchId::Nu6_1,
@@ -1387,14 +1387,15 @@ mod tests {
     #[test]
     fn sprout_activates_with_the_first_scheduled_upgrade_not_at_genesis() {
         assert_eq!(
-            scheduled_activation_height(&sparse_regtest(), BranchId::Sprout),
+            scheduled_activation_height(&SparseNu5, BranchId::Sprout),
             Some(SPARSE_NU5_HEIGHT),
         );
     }
 
     #[test]
     fn branch_with_no_scheduled_upgrade_is_unscheduled() {
-        let unscheduled = super::Network::from_type(NetworkType::Regtest, &[]);
+        let unscheduled = super::Network::from_type(NetworkType::Regtest, &[])
+            .expect("an empty schedule is ordered");
         assert_eq!(
             scheduled_activation_height(&unscheduled, BranchId::Sprout),
             None
@@ -1430,7 +1431,8 @@ mod tests {
                         .expect("well-formed regtest nuparam")
                 })
                 .collect();
-            let params = super::Network::from_type(NetworkType::Regtest, &nuparams);
+            let params = super::Network::from_type(NetworkType::Regtest, &nuparams)
+                .expect("coincident activations are ordered");
             let reported: Vec<ReportedUpgrade> = crate::network::NETWORK_UPGRADES
                 .iter()
                 .map(|&branch| upgrade(u32::from(branch), height, UpgradeStatus::Active))
@@ -1572,7 +1574,7 @@ mod tests {
         use zcash_protocol::consensus::{BlockHeight, NetworkType};
 
         fn mainnet() -> WalletNetwork {
-            WalletNetwork::from_type(NetworkType::Main, &[])
+            WalletNetwork::from_type(NetworkType::Main, &[]).expect("mainnet takes no nuparams")
         }
 
         fn h(height: u32) -> BlockHeight {
@@ -1658,7 +1660,8 @@ mod tests {
             // Regtest with no nuparams schedules nothing, so no pool ever activates and an
             // absent tree is always the empty tree. This is what keeps the guard from
             // firing on networks where Ironwood is simply not in play.
-            let unscheduled = WalletNetwork::from_type(NetworkType::Regtest, &[]);
+            let unscheduled = WalletNetwork::from_type(NetworkType::Regtest, &[])
+                .expect("an empty schedule is ordered");
             assert!(empty_tree_is_legitimate(
                 &unscheduled,
                 TreePool::Ironwood,

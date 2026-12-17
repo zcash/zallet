@@ -16,18 +16,19 @@ use zcash_client_backend::{
     data_api::{
         Account as _, CoinbaseFilter, InputSource, WalletRead,
         wallet::{
-            ConfirmationsPolicy, SpendingKeys, TargetHeight, create_proposed_transactions,
+            ConfirmationsPolicy, SpendPurpose, SpendingKeys, TargetHeight,
+            create_proposed_transactions,
             input_selection::{GreedyInputSelector, LockFilter, LockedInputPolicy},
             propose_shielding_coinbase,
         },
     },
     fees::StandardFeeRule,
-    proposal::Proposal,
+    proposal::{MaxTransactionSize, Proposal},
     wallet::OvkPolicy,
 };
 use zcash_client_sqlite::{AccountUuid, util::SystemClock};
 use zcash_keys::{
-    address::Address,
+    address::{Address, TransparentReceiver},
     keys::{UnifiedFullViewingKey, UnifiedSpendingKey},
 };
 use zcash_proofs::prover::LocalTxProver;
@@ -243,6 +244,9 @@ pub(crate) async fn call<C: Chain>(
             to_zcash_address,
             memo,
             limit_usize,
+            // A larger transaction can be valid in a block, but nodes following ZIP 273
+            // refuse to relay it.
+            MaxTransactionSize::ZIP_273_DEFAULT,
             // Inputs are not locked: the proposal is built, signed and stored within this
             // operation, and Zallet exposes no RPC by which a caller could release a lock
             // left behind by an operation that failed partway through.
@@ -467,6 +471,7 @@ fn resolve_fromaddress_input(
                 .get_transparent_receivers(account_id, true, true)
                 .map_err(|e| LegacyCode::Database.with_message(e.to_string()))?
                 .into_keys()
+                .filter_map(|receiver| receiver.legacy().copied())
                 .collect();
             Ok((account_id, from_addrs))
         }
@@ -549,9 +554,10 @@ fn enumerate_eligible(
     for addr in from_addrs {
         let utxos = wallet
             .get_spendable_transparent_outputs(
-                addr,
+                &TransparentReceiver::Legacy(*addr),
                 target_height,
                 ConfirmationsPolicy::MIN,
+                SpendPurpose::Shielding,
                 CoinbaseFilter::CoinbaseOnly,
                 // This enumeration is subtracted from the proposal's selected inputs to
                 // report what remains shieldable, so it must mirror the candidate set the

@@ -48,7 +48,7 @@ use tokio::{sync::Notify, task::AbortHandle, time};
 #[cfg(not(feature = "spend-index"))]
 use zcash_client_backend::data_api::{
     CoinbaseFilter, InputSource, TransactionsInvolvingAddress,
-    wallet::{ConfirmationsPolicy, TargetHeight, input_selection::LockFilter},
+    wallet::{ConfirmationsPolicy, SpendPurpose, TargetHeight, input_selection::LockFilter},
 };
 use zcash_client_backend::{
     data_api::{
@@ -166,7 +166,7 @@ impl WalletSync {
         decryptor_engine: WalletDecryptorEngine,
         status: SyncStatusWriter,
     ) -> Result<(TaskHandle, TaskHandle, TaskHandle, TaskHandle), Error> {
-        let params = config.consensus.network();
+        let params = config.consensus.network()?;
         let recover_batch_size = config.sync.recover_batch_size();
 
         // Spawn the processing tasks. Each long-lived task holds one pooled connection
@@ -1285,7 +1285,12 @@ async fn service_address_request<V: ChainView>(
     request: TransactionsInvolvingAddress,
     view_tip: BlockHeight,
 ) -> Result<(), SyncError> {
-    let address = request.address();
+    // The chain view indexes P2PKH and P2SH addresses only. Zallet stores no
+    // post-quantum receivers, so the wallet issues no request for one.
+    let receiver = request.address();
+    let Some(&address) = receiver.legacy() else {
+        return Ok(());
+    };
     let (range, as_of_height) = address_request_bounds(
         request.block_range_start(),
         request.block_range_end(),
@@ -1299,9 +1304,12 @@ async fn service_address_request<V: ChainView>(
         .into_iter()
         .collect();
     let our_outputs = db_data.get_spendable_transparent_outputs(
-        &address,
+        &receiver,
         TargetHeight::from(view_tip + 1),
         ConfirmationsPolicy::MIN,
+        // `MIN` admits unconfirmed transparent outputs only for shielding spends, and
+        // spend detection must compare every tracked output.
+        SpendPurpose::Shielding,
         CoinbaseFilter::AllTransparentOutputs,
         // This is spend detection, not input selection: we need every tracked output
         // regardless of lock state to compare against the chain's unspent set, so a
@@ -1805,7 +1813,10 @@ mod tests {
         // every iteration takes the `tip_changed` branch and lands in the
         // `None if tip_changed` arm — the exact no-yield fast path from #136.
         let chain = MockChain::reporting(Vec::new(), 100);
-        let params = config.consensus.network();
+        let params = config
+            .consensus
+            .network()
+            .expect("the default config schedules no regtest upgrades");
         // The status channel is write-only here; the reader half is dropped and the
         // steady-state task's status writes go unobserved.
         let (status, _status_reader) = status::channel(config.sync.lock_threshold());

@@ -15,6 +15,7 @@ use zcash_address::{
 };
 use zcash_client_backend::data_api::WalletRead;
 use zcash_client_sqlite::{AccountUuid, error::SqliteClientError};
+use zcash_keys::address::TransparentReceiver;
 use zcash_keys::encoding::AddressCodec;
 use zcash_keys::keys::transparent::TransparentKeyScope;
 use zcash_note_encryption::{try_note_decryption, try_output_recovery_with_ovk};
@@ -765,14 +766,16 @@ pub(crate) async fn call<C: Chain>(
                 };
                 let address = output.recipient_address();
 
-                let account_id = address.as_ref().and_then(|address| {
-                    account_ids.iter().find(|account| {
-                        wallet
-                            .get_transparent_address_metadata(**account, address)
-                            .transpose()
-                            .is_some()
-                    })
-                });
+                let account_id = address
+                    .map(TransparentReceiver::Legacy)
+                    .and_then(|receiver| {
+                        account_ids.iter().find(|account| {
+                            wallet
+                                .get_transparent_address_metadata(**account, &receiver)
+                                .transpose()
+                                .is_some()
+                        })
+                    });
 
                 let (account_uuid, address, value) = (
                     account_id.map(|account| account.expose_uuid().to_string()),
@@ -855,7 +858,10 @@ pub(crate) async fn call<C: Chain>(
                         let (account_uuid, wallet_scope) = account_ids
                             .iter()
                             .find_map(|account| {
-                                match wallet.get_transparent_address_metadata(*account, &address) {
+                                match wallet.get_transparent_address_metadata(
+                                    *account,
+                                    &TransparentReceiver::Legacy(address),
+                                ) {
                                     Ok(Some(metadata)) => {
                                         Some((account.expose_uuid().to_string(), metadata.scope()))
                                     }

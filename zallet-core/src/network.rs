@@ -17,9 +17,8 @@ pub enum Network {
 
 /// The network upgrades this build of Zallet recognizes, in activation order. Sprout
 /// (branch ID 0) and ZFuture are excluded: they are not configurable network upgrades and a
-/// full node never reports them. This is the single source of truth for the set of upgrades;
-/// both regtest configuration (here) and the consensus-compatibility check
-/// ([`crate::components::chain`]) iterate it.
+/// full node never reports them. The consensus-compatibility check
+/// ([`crate::components::chain`]) iterates it.
 pub(crate) const NETWORK_UPGRADES: &[consensus::BranchId] = &[
     consensus::BranchId::Overwinter,
     consensus::BranchId::Sapling,
@@ -38,51 +37,35 @@ pub(crate) const NETWORK_UPGRADES: &[consensus::BranchId] = &[
 impl Network {
     /// Constructs the network parameters for the given network type, using the
     /// provided network-upgrade parameters for regtest.
-    pub fn from_type(network_type: consensus::NetworkType, nuparams: &[RegTestNuParam]) -> Self {
+    ///
+    /// An upgrade omitted from `nuparams` activates at the height of the next
+    /// specified upgrade, and never activates if no later upgrade is specified.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if `nuparams` schedules an upgrade below the height of an
+    /// earlier one.
+    pub fn from_type(
+        network_type: consensus::NetworkType,
+        nuparams: &[RegTestNuParam],
+    ) -> Result<Self, local_consensus::ActivationOrderError> {
         match network_type {
-            consensus::NetworkType::Main => Self::Consensus(consensus::Network::MainNetwork),
-            consensus::NetworkType::Test => Self::Consensus(consensus::Network::TestNetwork),
+            consensus::NetworkType::Main => Ok(Self::Consensus(consensus::Network::MainNetwork)),
+            consensus::NetworkType::Test => Ok(Self::Consensus(consensus::Network::TestNetwork)),
             consensus::NetworkType::Regtest => {
-                let find_nu = |nu: consensus::BranchId| {
-                    nuparams
-                        .iter()
-                        .find(|p| p.consensus_branch_id == nu)
-                        .map(|p| p.activation_height)
-                };
-
-                // Resolve each upgrade's activation height. If a NU is omitted from
-                // `nuparams`, it activates at the same height as the next specified NU, so
-                // walk from the latest upgrade to the earliest, carrying that height back.
-                let mut next = None;
-                let heights: Vec<(consensus::BranchId, Option<BlockHeight>)> = NETWORK_UPGRADES
+                // One step per specified upgrade, in activation order. A step also
+                // activates the earlier upgrades that no step before it activates.
+                let steps = consensus::UPGRADES_IN_ORDER
                     .iter()
-                    .rev()
-                    .map(|&nu| {
-                        next = find_nu(nu).or(next);
-                        (nu, next)
+                    .filter_map(|&upgrade| {
+                        nuparams
+                            .iter()
+                            .find(|p| p.consensus_branch_id == upgrade.branch_id())
+                            .map(|p| (upgrade, p.activation_height))
                     })
-                    .collect();
-                let height = |nu| {
-                    heights
-                        .iter()
-                        .find(|(branch, _)| *branch == nu)
-                        .and_then(|&(_, h)| h)
-                };
+                    .collect::<Vec<_>>();
 
-                Self::RegTest(local_consensus::LocalNetwork {
-                    overwinter: height(consensus::BranchId::Overwinter),
-                    sapling: height(consensus::BranchId::Sapling),
-                    blossom: height(consensus::BranchId::Blossom),
-                    heartwood: height(consensus::BranchId::Heartwood),
-                    canopy: height(consensus::BranchId::Canopy),
-                    nu5: height(consensus::BranchId::Nu5),
-                    nu6: height(consensus::BranchId::Nu6),
-                    nu6_1: height(consensus::BranchId::Nu6_1),
-                    nu6_2: height(consensus::BranchId::Nu6_2),
-                    nu6_3: height(consensus::BranchId::Nu6_3),
-                    nu7: height(consensus::BranchId::Nu7),
-                    nu8: height(consensus::BranchId::Nu8),
-                })
+                local_consensus::LocalNetwork::new(&steps).map(Self::RegTest)
             }
         }
     }
@@ -149,27 +132,89 @@ impl From<RegTestNuParam> for String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use zcash_protocol::consensus::NetworkType;
+    use zcash_protocol::{
+        consensus::{NetworkType, NetworkUpgrade, Parameters, UPGRADES_IN_ORDER},
+        local_consensus::ActivationOrderError,
+    };
+
+    /// Activation height of the first upgrade in the schedules below.
+    const LOWER_HEIGHT: u32 = 100;
+    /// Activation height of the second upgrade in the schedules below.
+    const UPPER_HEIGHT: u32 = 200;
+
+    fn nuparam(branch: consensus::BranchId, height: u32) -> RegTestNuParam {
+        RegTestNuParam {
+            consensus_branch_id: branch,
+            activation_height: BlockHeight::from_u32(height),
+        }
+    }
 
     #[test]
     fn regtest_omitted_upgrades_default_to_next_specified() {
         // Specify only Nu6; earlier upgrades inherit its height, later ones stay unset.
-        let params = [RegTestNuParam {
-            consensus_branch_id: consensus::BranchId::Nu6,
-            activation_height: BlockHeight::from_u32(200),
-        }];
-        let Network::RegTest(local) = Network::from_type(NetworkType::Regtest, &params) else {
-            panic!("expected a regtest network");
-        };
-        let h200 = Some(BlockHeight::from_u32(200));
-        assert_eq!(local.overwinter, h200);
-        assert_eq!(local.sapling, h200);
-        assert_eq!(local.nu5, h200);
-        assert_eq!(local.nu6, h200);
-        assert_eq!(local.nu6_1, None);
-        assert_eq!(local.nu6_2, None);
+        let params = [nuparam(consensus::BranchId::Nu6, UPPER_HEIGHT)];
+        let network =
+            Network::from_type(NetworkType::Regtest, &params).expect("a one-step schedule");
+        let nu6_index = UPGRADES_IN_ORDER
+            .iter()
+            .position(|upgrade| *upgrade == NetworkUpgrade::Nu6)
+            .expect("Nu6 is a network upgrade");
+        let expected = UPGRADES_IN_ORDER
+            .iter()
+            .enumerate()
+            .map(|(i, upgrade)| {
+                (
+                    *upgrade,
+                    (i <= nu6_index).then(|| BlockHeight::from_u32(UPPER_HEIGHT)),
+                )
+            })
+            .collect::<Vec<_>>();
+        let actual = UPGRADES_IN_ORDER
+            .iter()
+            .map(|upgrade| (*upgrade, network.activation_height(*upgrade)))
+            .collect::<Vec<_>>();
+        assert_eq!(actual, expected);
+    }
+
+    #[test]
+    fn regtest_schedule_ignores_the_order_of_the_config() {
+        // Listed NU6 first, but the heights ascend in upgrade order.
+        let params = [
+            nuparam(consensus::BranchId::Nu6, UPPER_HEIGHT),
+            nuparam(consensus::BranchId::Nu5, LOWER_HEIGHT),
+        ];
+        let network = Network::from_type(NetworkType::Regtest, &params)
+            .expect("heights ascend in upgrade order");
+        assert_eq!(
+            (
+                network.activation_height(NetworkUpgrade::Nu5),
+                network.activation_height(NetworkUpgrade::Nu6),
+            ),
+            (
+                Some(BlockHeight::from_u32(LOWER_HEIGHT)),
+                Some(BlockHeight::from_u32(UPPER_HEIGHT)),
+            )
+        );
+    }
+
+    #[test]
+    fn regtest_rejects_an_upgrade_scheduled_below_an_earlier_one() {
+        let params = [
+            nuparam(consensus::BranchId::Nu5, UPPER_HEIGHT),
+            nuparam(consensus::BranchId::Nu6, LOWER_HEIGHT),
+        ];
+        assert_eq!(
+            Network::from_type(NetworkType::Regtest, &params),
+            Err(ActivationOrderError::HeightBelowEarlierUpgrade {
+                upgrade: NetworkUpgrade::Nu6,
+                height: BlockHeight::from_u32(LOWER_HEIGHT),
+                earlier_upgrade: NetworkUpgrade::Nu5,
+                earlier_height: BlockHeight::from_u32(UPPER_HEIGHT),
+            })
+        );
     }
 }
+
 pub(crate) mod kind {
     use std::fmt;
 

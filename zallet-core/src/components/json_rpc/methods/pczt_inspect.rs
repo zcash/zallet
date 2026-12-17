@@ -25,6 +25,7 @@ use zcash_script::script;
 use super::pczt_common::{
     PROP_BACKEND_PROPOSAL_INFO, PROP_PRIVACY_POLICY, decode_pczt_base64, read_signing_hints,
 };
+use super::pczt_error::PcztError;
 use crate::network::Network;
 
 pub(crate) type Response = RpcResult<ResultType>;
@@ -285,7 +286,7 @@ pub(crate) fn call(params: &Network, pczt_base64: &str) -> Response {
         .sum();
 
     // The Prover reports which proofs are still missing.
-    let prover = Prover::new(pczt.clone());
+    let prover = Prover::new(pczt.clone()).map_err(PcztError::from)?;
 
     let orchard = orchard_info(
         pczt.orchard(),

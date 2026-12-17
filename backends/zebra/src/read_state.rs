@@ -245,7 +245,8 @@ mod tests {
             nuparam(BranchId::Nu6_3, NU6_3_HEIGHT),
             nuparam(BranchId::Nu7, NU7_HEIGHT),
         ];
-        let params = Network::from_type(NetworkType::Regtest, &nuparams);
+        let params = Network::from_type(NetworkType::Regtest, &nuparams)
+            .expect("the heights ascend with the upgrades");
         let zebra_network = network_to_zebra(&params).expect("regtest maps to a Zebra network");
         let activations = zebra_network.activation_list();
 
@@ -265,10 +266,11 @@ mod tests {
     #[test]
     fn public_network_activation_heights_match_zebra() {
         for network_type in [NetworkType::Main, NetworkType::Test] {
-            let params = Network::from_type(network_type, &[]);
+            let params =
+                Network::from_type(network_type, &[]).expect("public networks take no nuparams");
             assert!(
-                params.activation_height(WalletUpgrade::Nu7).is_some(),
-                "NU7 is scheduled on {network_type:?}",
+                params.activation_height(WalletUpgrade::Nu8).is_some(),
+                "NU8 is scheduled on {network_type:?}",
             );
 
             let zebra_network =

@@ -118,7 +118,8 @@ pub(super) fn standalone_transparent_receivers(
         .get_transparent_receivers(account_id, true, true)
         .map_err(|e| LegacyCode::Database.with_message(e.to_string()))?
         .into_iter()
-        .filter_map(|(addr, metadata)| {
+        .filter_map(|(receiver, metadata)| {
+            let addr = *receiver.legacy()?;
             standalone_address_pubkeys(metadata.source()).map(|pubkeys| (addr, pubkeys))
         })
         .collect())
@@ -141,11 +142,8 @@ pub(super) async fn decrypt_standalone_transparent_keys<NoteRef>(
     let mut keys: HashMap<TransparentAddress, Vec<secp256k1::SecretKey>> = HashMap::new();
     for step in proposal.steps() {
         for input in step.transparent_inputs() {
-            let Some(address) = script::FromChain::parse(&input.txout().script_pubkey().0)
-                .ok()
-                .as_ref()
-                .and_then(TransparentAddress::from_script_from_chain)
-            else {
+            // A standalone key spends a P2PKH or P2SH output only.
+            let Some(&address) = input.recipient().legacy() else {
                 continue;
             };
 
@@ -184,7 +182,9 @@ fn standalone_address_pubkeys(
         // No key material exists for an address-only import, so there is no standalone key
         // to collect; spends from it are rejected upstream.
         TransparentAddressSource::StandaloneAddress => None,
-        TransparentAddressSource::Derived { .. } | TransparentAddressSource::Zip48 { .. } => None,
+        TransparentAddressSource::Derived { .. }
+        | TransparentAddressSource::Zip48 { .. }
+        | TransparentAddressSource::PqP2sh { .. } => None,
     }
 }
 
@@ -1043,6 +1043,7 @@ mod tests {
         use zcash_primitives::{
             block::BlockHash,
             transaction::{
+                TxVersion,
                 builder::Error as BuilderError,
                 fees::{
                     FeeRule,
@@ -1053,7 +1054,7 @@ mod tests {
         use zcash_proofs::prover::LocalTxProver;
         use zcash_protocol::{
             PoolType,
-            consensus::{H0, NetworkUpgrade, Parameters},
+            consensus::{BranchId, H0, NetworkUpgrade, Parameters},
         };
         use zcash_script::{
             pattern::{check_multisig, pay_to_script_hash},
@@ -1120,12 +1121,12 @@ mod tests {
                     .get_transparent_receivers(account, true, true)
                     .unwrap()
                     .into_iter()
-                    .find_map(|(address, metadata)| match metadata.source() {
+                    .find_map(|(receiver, metadata)| match metadata.source() {
                         TransparentAddressSource::Derived {
                             scope,
                             address_index,
                         } => Some((
-                            address,
+                            *receiver.legacy()?,
                             usk.transparent()
                                 .expect("a seed-derived key holds a transparent key")
                                 .derive_secret_key(*scope, *address_index)
@@ -1173,13 +1174,15 @@ mod tests {
                 .activation_height(NetworkUpgrade::Nu5)
                 .expect("NU5 is active on the test network");
             let fee_rule = StandardFeeRule::Zip317;
+            let tx_version =
+                TxVersion::suggested_for_branch(BranchId::for_height(&params, target_height));
             let recipient_output_size =
                 TxOut::new(Zatoshis::ZERO, recipient.script().into()).serialized_size();
             let fee = fee_rule
                 .fee_required(
                     &params,
                     target_height,
-                    inputs.iter().map(InputView::serialized_size),
+                    inputs.iter().map(|input| input.serialized_size(tx_version)),
                     [recipient_output_size],
                     0,
                     0,

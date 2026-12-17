@@ -12,7 +12,7 @@ use zcash_client_backend::{
     address::UnifiedAddress,
     data_api::{
         Account, AccountPurpose, CoinbaseFilter, InputSource, WalletRead,
-        wallet::{ConfirmationsPolicy, TargetHeight, input_selection::LockFilter},
+        wallet::{ConfirmationsPolicy, SpendPurpose, TargetHeight, input_selection::LockFilter},
     },
     encoding::AddressCodec,
     fees::{orchard::InputView as _, sapling::InputView as _},
@@ -253,6 +253,10 @@ pub(crate) fn call(
                             addr,
                             target_height,
                             confirmations_policy,
+                            // `minconf = 0` maps to the policy's zero-confirmation allowance,
+                            // which applies only to shielding spends. With `minconf >= 1` the
+                            // allowance is off and the purpose has no effect.
+                            SpendPurpose::Shielding,
                             coinbase_filter,
                             // A locked output is still an unspent output belonging to the
                             // wallet, and this RPC reports the wallet's holdings rather than
@@ -282,7 +286,7 @@ pub(crate) fn call(
             }
 
             let wallet_internal = wallet
-                .get_transparent_address_metadata(account_id, utxo.recipient_address())
+                .get_transparent_address_metadata(account_id, &utxo.recipient())
                 .map_err(|e| {
                     RpcError::owned(
                         LegacyCode::Database.into(),
@@ -297,8 +301,8 @@ pub(crate) fn call(
                 utxo.outpoint().n(),
                 confirmations,
                 is_watch_only,
-                utxo.txout()
-                    .recipient_address()
+                utxo.recipient()
+                    .legacy()
                     .map(|addr| addr.encode(wallet.params())),
                 account_id.expose_uuid().to_string(),
                 wallet_internal,

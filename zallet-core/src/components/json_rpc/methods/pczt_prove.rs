@@ -56,7 +56,7 @@ pub(crate) async fn call(pczt_base64: &str) -> Response {
     // same for the Orchard and Ironwood bundles of a given PCZT.
     let circuit_version = circuit_version_for_branch(*pczt.global().consensus_branch_id());
 
-    let prover = Prover::new(pczt);
+    let prover = Prover::new(pczt).map_err(PcztError::from)?;
     let need_sapling = prover.requires_sapling_proofs();
     let need_orchard = prover.requires_orchard_proof();
     let need_ironwood = prover.requires_ironwood_proof();

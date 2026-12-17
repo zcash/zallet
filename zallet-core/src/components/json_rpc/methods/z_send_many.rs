@@ -326,7 +326,7 @@ mod tests {
         fees::TransparentChangePolicy,
     };
     use zcash_keys::{
-        address::{Address, UnifiedAddress},
+        address::{Address, TransparentReceiver, UnifiedAddress},
         keys::{UnifiedAddressRequest, UnifiedSpendingKey},
     };
     use zcash_protocol::{ShieldedPool, consensus::Network};
@@ -432,7 +432,7 @@ mod tests {
             match transparent.source() {
                 TransparentSource::FromAddresses(addrs) => prop_assert_eq!(
                     addrs.iter().copied().collect::<Vec<_>>(),
-                    vec![taddr],
+                    vec![TransparentReceiver::Legacy(taddr)],
                     "selection must be confined to the named address",
                 ),
                 other => prop_assert!(

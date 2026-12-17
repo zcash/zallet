@@ -93,11 +93,10 @@ impl Database {
             ))
         })?;
 
+        let params = config.consensus.network()?;
         let db_data_pool = match max_connections {
-            None => connection::pool(&path, config.consensus.network())?,
-            Some(max_size) => {
-                connection::pool_with_size(&path, config.consensus.network(), max_size)?
-            }
+            None => connection::pool(&path, params)?,
+            Some(max_size) => connection::pool_with_size(&path, params, max_size)?,
         };
 
         let database = Self { db_data_pool };
