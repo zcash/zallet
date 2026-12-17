@@ -268,8 +268,13 @@ pub(super) fn build_pczt(
     // Redactor, which clears it. An offline `pczt_sign` therefore cannot use
     // it. These `zallet.v1.*` fields are a stand-in for that native path until
     // the upstream accessors land.
+    // The wallet built this PCZT, so an invalid one is an internal error.
     let pczt = Updater::new(pczt)
-        .map_err(PcztError::from)?
+        .map_err(|e| {
+            LegacyCode::Wallet.with_message(format!(
+                "Internal error: the wallet built an invalid PCZT: {e}"
+            ))
+        })?
         .update_global_with(|mut global| {
             global.set_proprietary(
                 PROP_PRIVACY_POLICY.to_string(),
