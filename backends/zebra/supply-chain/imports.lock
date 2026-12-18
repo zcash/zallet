@@ -626,8 +626,8 @@ user-login = "nuttycom"
 user-name = "Kris Nuttycombe"
 
 [[publisher.zewif-zcashd]]
-version = "0.1.0-rc.8"
-when = "2026-12-15"
+version = "0.1.0-rc.9"
+when = "2026-12-17"
 user-id = 169181
 user-login = "nuttycom"
 user-name = "Kris Nuttycombe"
