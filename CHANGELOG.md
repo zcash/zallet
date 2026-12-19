@@ -26,6 +26,12 @@ be considered breaking changes.
 
 ## [Unreleased]
 
+### Changed
+
+- From NU8 activation, `z_getaddressforaccount` no longer includes a Sapling
+  receiver by default, and rejects `"sapling"` in `receiver_types`, as ZIP 219
+  requires (#1035). New accounts' default addresses are not yet covered.
+
 ### Fixed
 
 - Accounts representing legacy Sapling child keys are no longer mistaken for
