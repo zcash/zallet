@@ -1,18 +1,24 @@
-use std::fmt;
+use std::{collections::HashSet, fmt};
 
 use abscissa_core::tracing::info;
+use rand::{rand_core::UnwrapErr, rngs::SysRng};
 use rusqlite::{OptionalExtension, named_params};
 use schemerz_rusqlite::RusqliteMigration;
 use semver::Version;
 use tokio::fs;
 
-use zcash_client_sqlite::wallet::init::{WalletMigrationError, WalletMigrator};
-use zcash_protocol::consensus::{NetworkType, Parameters};
+use zcash_client_sqlite::{
+    WalletDb,
+    util::SystemClock,
+    wallet::init::{WalletMigrationError, WalletMigrator},
+};
+use zcash_protocol::consensus::{self, NetworkType, Parameters};
 
 use crate::{
     config::ZalletConfig,
     error::{Error, ErrorKind},
     fl,
+    network::Network,
 };
 
 #[cfg(zallet_build = "wallet")]
@@ -243,6 +249,7 @@ fn verify_existing_database(
     db_path: &std::path::Path,
 ) -> Result<(), Error> {
     verify_alpha_db_compatibility(conn)?;
+    verify_no_unknown_migrations(conn, config.consensus.network)?;
     verify_wallet_network_type(conn, config, db_path)
 }
 
@@ -285,6 +292,55 @@ fn verify_alpha_db_compatibility(conn: &rusqlite::Connection) -> Result<(), Erro
     } else {
         Err(incompatible_alpha_database_error())
     }
+}
+
+/// Refuses a database that records migrations this binary doesn't have, which means a
+/// newer release wrote it. The migrator would skip them and run against a schema that
+/// this binary wasn't built for.
+fn verify_no_unknown_migrations(
+    conn: &rusqlite::Connection,
+    network_type: NetworkType,
+) -> Result<(), Error> {
+    let known = known_migration_ids(network_type)?;
+    let applied = applied_migration_ids(conn)?;
+
+    if applied.is_subset(&known) {
+        Ok(())
+    } else {
+        Err(ErrorKind::Init
+            .context(fl!(
+                "err-init-db-newer-version",
+                version = latest_recorded_zallet_version(conn)?,
+            ))
+            .into())
+    }
+}
+
+/// Returns the IDs of every migration this binary applies.
+///
+/// `zcash_client_sqlite` doesn't expose its own list, so this migrates an empty
+/// in-memory database and reads back what was recorded.
+fn known_migration_ids(network_type: NetworkType) -> Result<HashSet<Vec<u8>>, Error> {
+    let mut conn =
+        rusqlite::Connection::open_in_memory().map_err(|e| ErrorKind::Init.context(e))?;
+    // Migration IDs depend only on the network type, not on the exact network.
+    let params = match network_type {
+        NetworkType::Main => Network::Consensus(consensus::Network::MainNetwork),
+        _ => Network::Consensus(consensus::Network::TestNetwork),
+    };
+    let mut db_data = WalletDb::from_connection(&mut conn, params, SystemClock, UnwrapErr(SysRng));
+    WalletMigrator::new()
+        .with_external_migrations(all_external_migrations(network_type))
+        .init_or_migrate(&mut db_data)
+        .map_err(|e| ErrorKind::Init.context(e))?;
+
+    applied_migration_ids(&conn)
+}
+
+fn applied_migration_ids(conn: &rusqlite::Connection) -> Result<HashSet<Vec<u8>>, Error> {
+    conn.prepare("SELECT id FROM schemer_migrations")
+        .and_then(|mut stmt| stmt.query_map([], |row| row.get(0))?.collect())
+        .map_err(|e| ErrorKind::Init.context(e).into())
 }
 
 fn latest_recorded_zallet_version(conn: &rusqlite::Connection) -> Result<String, Error> {

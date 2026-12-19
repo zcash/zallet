@@ -236,6 +236,10 @@ err-init-db-incompatible-alpha =
     This wallet database was created by an incompatible earlier version of {-zallet}.
     To use this {-zallet} release, start again with a fresh Zallet wallet or a
     new data directory.
+err-init-db-newer-version =
+    This wallet database was written by a newer version of {-zallet} ({$version}).
+    Restore a backup made before the upgrade, or upgrade {-zallet} to that version
+    or later.
 err-init-db-invalid-zallet-version =
     The wallet database recorded an invalid {-zallet} version '{$version}':
     {$err}

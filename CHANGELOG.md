@@ -26,6 +26,11 @@ be considered breaking changes.
 
 ## [Unreleased]
 
+### Changed
+
+- Zallet now refuses to open a wallet database that a newer release has migrated,
+  instead of running against a schema it was not built for (#1033).
+
 ### Fixed
 
 - Accounts representing legacy Sapling child keys are no longer mistaken for
