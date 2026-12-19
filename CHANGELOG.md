@@ -44,6 +44,9 @@ be considered breaking changes.
   fingerprint other than its own, a mnemonic that is invalid in its recorded
   language, plaintext and encrypted seed records that name different seeds, or
   a unified full viewing key for another network.
+- From NU8 activation, `z_getaddressforaccount` no longer includes a Sapling
+  receiver by default, and rejects `"sapling"` in `receiver_types`, as ZIP 219
+  requires (#1035). New accounts' default addresses are not yet covered.
 
 ### Fixed
 

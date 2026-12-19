@@ -163,6 +163,9 @@ pub(crate) trait Rpc {
     /// types. An error will be returned if a different list of receiver types is
     /// requested, including when the empty list `[]` is provided (if the default receiver
     /// types don't match).
+    ///
+    /// The default receiver types are Orchard, Sapling and P2PKH. From NU8 activation they
+    /// are Orchard and P2PKH, and requesting "sapling" is an error (ZIP 219).
     #[method(name = "z_getaddressforaccount")]
     async fn get_address_for_account(
         &self,
