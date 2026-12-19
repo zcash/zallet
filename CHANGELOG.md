@@ -44,6 +44,8 @@ be considered breaking changes.
   fingerprint other than its own, a mnemonic that is invalid in its recorded
   language, plaintext and encrypted seed records that name different seeds, or
   a unified full viewing key for another network.
+- Zallet now refuses to open a wallet database that a newer release has migrated,
+  instead of running against a schema it was not built for (#1033).
 
 ### Fixed
 
