@@ -158,7 +158,7 @@ version = "0.12.1"
 criteria = "safe-to-deploy"
 
 [[exemptions.block-padding]]
-version = "0.3.3"
+version = "0.4.2"
 criteria = "safe-to-deploy"
 
 [[exemptions.bs58]]
@@ -267,6 +267,10 @@ criteria = "safe-to-deploy"
 
 [[exemptions.const-oid]]
 version = "0.9.6"
+criteria = "safe-to-deploy"
+
+[[exemptions.const-oid]]
+version = "0.10.3"
 criteria = "safe-to-deploy"
 
 [[exemptions.const_format]]
