@@ -1107,6 +1107,39 @@ impl KeyStore {
         Ok(None)
     }
 
+    /// Returns how many of the given standalone transparent public keys the keystore
+    /// holds a spending key for. A public key listed more than once is counted each time,
+    /// as it would sign once per listing.
+    ///
+    /// This reads no key material, so it works while the wallet is locked.
+    #[cfg(feature = "transparent-key-import")]
+    pub(crate) async fn count_standalone_transparent_keys(
+        &self,
+        pubkeys: &[secp256k1::PublicKey],
+    ) -> Result<usize, Error> {
+        self.with_db(|conn, _| {
+            let mut stmt = conn
+                .prepare(
+                    "SELECT EXISTS(
+                        SELECT 1
+                        FROM ext_zallet_keystore_standalone_transparent_keys
+                        WHERE pubkey = :pubkey
+                    )",
+                )
+                .map_err(|e| ErrorKind::Generic.context(e))?;
+
+            pubkeys.iter().try_fold(0, |held, pubkey| {
+                let exists: bool = stmt
+                    .query_row(named_params! { ":pubkey": pubkey.serialize() }, |row| {
+                        row.get(0)
+                    })
+                    .map_err(|e| ErrorKind::Generic.context(e))?;
+                Ok(held + usize::from(exists))
+            })
+        })
+        .await
+    }
+
     /// Decrypts the standalone (non-HD) transparent spending keys corresponding to the
     /// given public keys.
     ///
