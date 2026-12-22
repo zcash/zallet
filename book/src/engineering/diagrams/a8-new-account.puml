@@ -1,0 +1,69 @@
+@startuml
+!include ../../../engineering-tools/style.puml
+title z_getnewaccount: checks, birthday choice and account creation
+' evidence: zallet zallet-core/src/components/json_rpc/methods/get_new_account.rs § `call` `create_account_below_scanned_tip` `new_account_birthday_height` `MAX_BIRTHDAY_ATTEMPTS` `ScannedPastBirthday`
+' evidence: zallet zallet-core/src/components/json_rpc/utils.rs § `ensure_wallet_is_unlocked` `ensure_seed_is_backed_up` `fetch_account_birthday` `wallet_handle` `parse_seedfp_parameter`
+' evidence: zallet zallet-core/src/components/keystore.rs § `is_locked` `select_seed` `backup_required` `decrypt_seed`
+' evidence: zallet zallet-core/src/components/chain.rs § `snapshot` `tip` `tree_state_as_of`
+' evidence: zallet zallet-core/src/components/database/connection.rs § `with_mut`
+' evidence: zcash_client_sqlite-0.24.0 src/lib.rs § `transactionally` `create_account` `block_max_scanned`
+' evidence: zcash_client_backend-0.26.0 src/sync/decryptor.rs § `reload_keys`
+
+actor "RPC client" as client
+participant "get_new_account::call" as call #F4B728
+participant KeyStore
+participant "Chain / ChainView" as chain
+participant DbConnection
+participant WalletDecryptorHandle as dec
+
+client -> call : z_getnewaccount(account_name, seedfp?)
+call -> KeyStore : is_locked()
+break locked
+  call --> client : WalletUnlockNeeded
+end
+call -> call : parse_seedfp_parameter(seedfp)
+break invalid fingerprint
+  call --> client : InvalidParameter
+end
+call -> KeyStore : select_seed(seedfp)
+break NoSeeds, Ambiguous, Unknown or Database
+  call --> client : Wallet, InvalidParameter or Database
+end
+call -> KeyStore : backup_required(seed_fp)
+break require_backup and not confirmed
+  call --> client : WalletBackupRequired
+end
+call -> KeyStore : decrypt_seed(seed_fp)
+break decryption fails (locked after the check included)
+  call --> client : Database
+end
+KeyStore --> call : seed
+
+loop at most MAX_BIRTHDAY_ATTEMPTS = 3
+  call -> chain : snapshot()
+  call -> DbConnection : chain_height()
+  break None
+    call --> client : InWarmup "Wallet sync required"
+  end
+  call -> chain : tip()
+  note right of call
+    birthday = min(wallet height, chain tip) + 1
+    (saturating)
+  end note
+  call -> chain : tree_state_as_of(birthday - 1)
+  group one wallet database transaction per attempt: with_mut(transactionally)
+    call -> DbConnection : block_max_scanned()
+    alt None, or scanned < birthday
+      call -> DbConnection : create_account(name, seed, birthday, None)
+      DbConnection --> call : Created(account_id): leave loop
+    else scanned >= birthday
+      DbConnection --> call : ScannedPastBirthday: nothing written
+    end
+  end
+  break ScannedPastBirthday on the third attempt
+    call --> client : InWarmup
+  end
+end
+call -> dec : reload_keys(): completion not awaited
+call --> client : { account_uuid }
+@enduml

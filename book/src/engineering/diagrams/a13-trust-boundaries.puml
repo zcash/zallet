@@ -1,0 +1,85 @@
+@startuml a13-trust-boundaries
+!include ../../../engineering-tools/style.puml
+title Trust boundaries of a running Zallet (Zebra backend, wallet build)
+
+' evidence: zallet zallet/src/main.rs § `select_backend`
+' evidence: zallet zallet/src/main.rs § `locate_backend_binary`
+' evidence: zallet zallet/src/main.rs § `dispatch`
+' evidence: zallet zallet-core/src/application.rs § `after_config`
+' evidence: zallet zallet-core/src/commands.rs § `lock_datadir`
+' evidence: zallet zallet-core/src/fs.rs § `restrict_dir`
+' evidence: zallet zallet-core/src/fs.rs § `create_or_restrict_private_file`
+' evidence: zallet zallet-core/src/components/database.rs § `Database::open`
+' evidence: zallet zallet-core/src/components/keystore.rs § `KeyStore::new`
+' evidence: zallet zallet-core/src/components/keystore.rs § `mnemonic_matches_fingerprint`
+' evidence: zallet zallet-core/src/components/json_rpc.rs § `BindPolicy::for_addr`
+' evidence: zallet zallet-core/src/components/json_rpc/server/authorization.rs § `AuthorizationLayer`
+' evidence: zallet zallet-core/src/components/json_rpc/server/cookie.rs § `generate_cookie`
+' evidence: zallet zallet-core/src/components/json_rpc/server/method_logger.rs § `MethodLoggerMiddleware`
+' evidence: zallet zallet-core/src/components/json_rpc/payments.rs § `check_transparent_outputs`
+' evidence: zallet zallet-core/src/components/chain.rs § `check_consensus_compatibility`
+' evidence: zallet backends/zebra/src/read_state.rs § `init_read_state_service`
+' evidence: zallet backends/zebra/src/chain/rpc.rs § `ValidatorRpcClient::new`
+' evidence: zallet backends/zebra/src/chain/rpc.rs § `build_client`
+' evidence: zallet backends/zebra/src/chain/rpc.rs § `Auth::Cookie`
+' evidence: zallet zallet-core/src/commands/rpc_cli.rs § `RpcCliError::FailedToConnect`
+' evidence: zallet zallet-core/src/components/json_rpc/methods/unlock_wallet.rs § `call`
+' evidence: zallet zallet-core/src/commands/generate_encryption_identity.rs § `write_identity_file`
+' evidence: zebra-rpc-25.0.0 src/sync.rs § `TrustedChainSync`
+' evidence: age-0.12.1 src/identity.rs § `into_identity`
+' evidence: age-0.12.1 src/plugin.rs § `which::which`
+
+left to right direction
+skinparam linetype polyline
+skinparam rectangle {
+  BorderStyle dashed
+  BackgroundColor #FFFFFF
+}
+
+actor "Operator" as operator
+actor "Remote RPC client\n(optional)" as remote
+
+rectangle "Host, wallet OS user" as host {
+  actor "Local RPC client\n(e.g. zallet rpc)" as client
+  rectangle "Data directory\n(Unix: 0700 at each lock)" as dd {
+    file "zallet.toml\n(default location)" as toml
+    database "wallet.db (default location)\nUnix: 0600; Windows: new file owner-only" as walletdb
+    file ".cookie\n(owner-only at creation)" as cookie
+    file ".lock" as lock
+  }
+  file "encryption identity file\n(generated: owner-only;\noperator-supplied: permissions trusted)" as ident
+  component "zallet (launcher)" as launcher
+  component "zallet-zebra" as backend #F4B728
+  component "age plugin executable\n(optional)" as plugin #E8E8E8
+}
+
+rectangle "zebrad, co-located\n(deployment assumption)" as zebra {
+  database "zebra-state RocksDB" as rocks #E8E8E8
+  component "indexer gRPC" as grpc #E8E8E8
+  component "JSON-RPC" as zrpc #E8E8E8
+  file "zebrad cookie" as zcookie #E8E8E8
+}
+
+operator --> launcher : argv; select_backend
+launcher --> toml : reads backend key
+launcher --> backend : Unix: exec; otherwise spawn and wait\n(locate_backend_binary)
+backend --> toml : load config; after_config backend check
+backend --> lock : lock_datadir (fmutex)
+backend --> walletdb : Database::open\n(create_or_restrict_private_file)
+backend --> ident : KeyStore::new reads identities
+backend ..> plugin : plugin identity only\n(age resolves and runs it)
+backend --> cookie : generate_cookie (if rpc.bind set)
+client ..> cookie : reads credential
+client --> backend : HTTP Basic per request (AuthorizationLayer);\noptional walletpassphrase RPC
+remote --> backend : listener refused unless allowed\n(BindPolicy::for_addr at start)
+backend --> rocks : read-only secondary\n(init_read_state_service)
+backend --> grpc : plaintext http://: tip notifications,\nnon-finalized blocks, finalized-gap fetches
+backend --> zrpc : plaintext HTTP Basic\n(ValidatorRpcClient)
+backend ..> zcookie : re-read per client, cookie auth only\n(build_client)
+
+legend bottom
+  An arrow points from the party that initiates the access.
+  Dashed arrows are conditional.
+endlegend
+
+@enduml

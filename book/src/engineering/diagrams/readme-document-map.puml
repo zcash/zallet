@@ -1,0 +1,39 @@
+@startuml
+' evidence: none (concept diagram)
+!include ../../../engineering-tools/style.puml
+skinparam linetype polyline
+title Engineering guide: document map
+left to right direction
+
+package "Front matter" as front {
+  rectangle "README (this page)" as readme $ACCENT
+}
+package "protocol/" as protocol {
+  rectangle "P1 overview\nP2 keys-and-addresses\nP3 notes-and-trees\nP4 transactions\nP5 fees-and-policy\nP6 network-upgrades\nP7 transparent" as ppages
+}
+package "architecture/" as architecture {
+  rectangle "A1 context\nA2 building-blocks\nA3 startup-and-supervision\nA4 end-to-end-traces\nA5 chain-interface\nA6 sync-engine\nA7 data-model\nA8 keystore\nA9 json-rpc\nA10 transaction-construction\nA11 cli-and-config\nA12 zcashd-migration\nA13 crosscutting\nA14 operations-and-diagnosis\nA15 dependencies" as apages
+}
+package "zcashd-gap/" as gap {
+  rectangle "G1 README\nG2 wallet-architecture\nG3 rpc\nG4 storage-and-keys\nG5 behaviour\nG6 config-options" as gpages
+}
+package "adr/" as adr {
+  rectangle "README: index\n0001 to 0013: decision records" as adrs
+}
+package "Practice" as practice {
+  rectangle "working-on-zallet" as working
+}
+package "Lookup" as lookup {
+  rectangle "glossary\nconventions\nreferences" as lpages
+}
+
+readme --> ppages : introduces
+ppages --> apages : rules that the\narchitecture implements
+apages --> gpages : baseline for\nthe comparison
+apages --> adrs : decisions\nexplained
+gpages --> working : exercises
+adrs --> working : exercises
+ppages ..> lpages : «import»
+apages ..> lpages : «import»
+gpages ..> lpages : «import»
+@enduml

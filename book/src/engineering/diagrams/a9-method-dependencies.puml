@@ -1,0 +1,105 @@
+@startuml
+!include ../../../engineering-tools/style.puml
+title A9-4. Components used by each method family (wallet build)
+' evidence: zallet zallet-core/src/components/json_rpc/methods.rs § `RpcImpl`
+' evidence: zallet zallet-core/src/components/json_rpc/methods.rs § `WalletRpcImpl`
+' evidence: zallet zallet-core/src/components/json_rpc/methods.rs § `ensure_synced`
+' evidence: zallet zallet-core/src/components/json_rpc/utils.rs § `wallet_handle`
+' evidence: zallet zallet-core/src/components/json_rpc/utils.rs § `ensure_seed_is_backed_up`
+' evidence: zallet zallet-core/src/components/json_rpc/utils.rs § `ensure_wallet_is_unlocked`
+' evidence: zallet zallet-core/src/components/json_rpc/methods/get_wallet_status.rs § `get_wallet_summary`
+' evidence: zallet zallet-core/src/components/json_rpc/methods/get_wallet_status.rs § `snapshot`
+' evidence: zallet zallet-core/src/components/json_rpc/methods/get_balances.rs § `get_wallet_summary`
+' evidence: zallet zallet-core/src/components/json_rpc/methods/list_unspent.rs § `select_unspent_notes`
+' evidence: zallet zallet-core/src/components/json_rpc/methods/list_transactions.rs § `v_transactions`
+' evidence: zallet zallet-core/src/components/json_rpc/methods/view_transaction.rs § `decrypt_seed`
+' evidence: zallet zallet-core/src/components/json_rpc/methods/get_address_for_account.rs § `get_next_available_address`
+' evidence: zallet zallet-core/src/components/json_rpc/methods/get_new_account.rs § `reload_keys`
+' evidence: zallet zallet-core/src/components/json_rpc/methods/import_key.rs § `encrypt_standalone_sapling_key`
+' evidence: zallet zallet-core/src/components/json_rpc/methods/unlock_wallet.rs § `unlock`
+' evidence: zallet zallet-core/src/components/json_rpc/methods/z_send_many.rs § `create_proposed_transactions`
+' evidence: zallet zallet-core/src/components/json_rpc/payments.rs § `broadcast_transaction`
+' evidence: zallet zallet-core/src/components/json_rpc/payments.rs § `broadcast`
+' evidence: zallet zallet-core/src/components/json_rpc/utils.rs § `list_legacy_seed_fingerprints`
+' evidence: zallet zallet-core/src/components/json_rpc/methods/z_get_balance_for_account.rs § `parse_account_parameter`
+' evidence: zallet zallet-core/src/components/json_rpc/asyncop.rs § `check_capacity`
+' evidence: zallet zallet-core/src/components/json_rpc/asyncop.rs § `collect_finished`
+' evidence: zallet zallet-core/src/components/json_rpc/methods/pczt_sign.rs § `decrypt_seed`
+' evidence: zallet zallet-core/src/components/json_rpc/methods/pczt_create.rs § `create_pczt_from_proposal`
+' evidence: zallet zallet-core/src/components/json_rpc/methods/pczt_extract.rs § `extract_and_store_transaction_from_pczt`
+' evidence: zallet zallet-core/src/components/json_rpc/methods/get_new_account.rs § `create_account`
+' evidence: zallet zallet-core/src/components/json_rpc/methods/recover_accounts.rs § `import_account_hd`
+' evidence: zallet zallet-core/src/components/json_rpc/methods/import_viewing_key.rs § `import_account_ufvk`
+' evidence: zallet zallet-core/src/components/json_rpc/methods/view_transaction.rs § `get_transaction`
+' evidence: zallet zallet-core/src/components/json_rpc/methods/lock_wallet.rs § `lock`
+' evidence: zallet zallet-core/src/components/json_rpc/methods/sign_message.rs § `get_account`
+' evidence: zallet zallet-core/src/components/json_rpc/methods/z_export_viewing_key.rs § `get_account`
+
+skinparam linetype polyline
+skinparam nodesep 30
+skinparam ranksep 120
+left to right direction
+
+together {
+  component "Status\ngetwalletstatus" as Fstat #F4B728
+  component "Accounts and addresses\nz_listaccounts, z_getaccount,\nz_getaddressforaccount,\nlistaddresses, z_listunifiedreceivers" as Facct #F4B728
+  component "Transaction reads\nz_listtransactions, z_viewtransaction,\ngetrawtransaction" as Ftx #F4B728
+  component "Balances and unspent outputs\nz_getbalances, z_getbalanceforaccount,\nz_gettotalbalance, z_listunspent,\nz_getnotescount" as Fbal #F4B728
+  component "Operation polling\nz_listoperationids, z_getoperationstatus,\nz_getoperationresult" as Fops #F4B728
+}
+
+together {
+  component "SyncStatusReader" as SS
+  database "Database" as DB #DDEBF7
+  component "Chain" as CH #E8E8E8
+  component "KeyStore" as KS
+  component "OperationQueue" as OQ
+  component "WalletDecryptorHandle" as WD
+}
+
+together {
+  component "Account creation and key import\nz_getnewaccount, z_recoveraccounts,\nz_importkey, z_importviewingkey,\nz_importaddress" as Fimp #F4B728
+  component "Keystore and key export\nwalletpassphrase, walletlock, getwalletinfo,\nz_exportkey, z_exportviewingkey, signmessage" as Fkey #F4B728
+  component "Sends\nz_sendmany, z_shieldcoinbase,\nz_sendfromaccount" as Fsend #F4B728
+  component "Wallet PCZT\npczt_create, pczt_sign, pczt_extract" as Fpczt #F4B728
+}
+
+Fstat --> SS : status
+Fstat --> DB : get_wallet_summary
+Fstat --> CH : snapshot
+
+Facct --> DB : get_next_available_address
+Facct --> KS : backup_required
+
+Ftx --> DB : get_transaction,\nv_transactions
+Ftx --> CH : snapshot
+Ftx --> KS : decrypt_seed
+
+Fbal --> SS : ensure_available
+Fbal --> DB : get_wallet_summary,\nselect_unspent_notes
+Fbal --> KS : list_legacy_seed_fingerprints\n(numeric account)
+
+Fops --> OQ : read,\ncollect_finished
+
+SS <-- Fsend : ensure_available (1)
+DB <-- Fsend : create_proposed_transactions
+CH <-- Fsend : broadcast_transaction\n[external.broadcast]
+KS <-- Fsend : decrypt_seed
+OQ <-- Fsend : check_capacity, insert (1)
+
+SS <-- Fpczt : ensure_available (2)
+DB <-- Fpczt : create_pczt_from_proposal,\nextract_and_store_transaction_from_pczt
+KS <-- Fpczt : decrypt_seed (3)
+
+DB <-- Fimp : create_account, import_account_hd,\nimport_account_ufvk
+CH <-- Fimp : snapshot
+KS <-- Fimp : decrypt_seed,\nencrypt_standalone_sapling_key
+WD <-- Fimp : reload_keys
+
+KS <-- Fkey : unlock, lock, decrypt_*
+DB <-- Fkey : get_account (4)
+
+legend bottom
+(1) not z_sendfromaccount  (2) pczt_create, pczt_extract  (3) pczt_sign  (4) signmessage, z_exportviewingkey
+endlegend
+@enduml

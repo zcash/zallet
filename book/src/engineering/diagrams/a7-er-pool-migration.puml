@@ -1,0 +1,69 @@
+@startuml
+!include ../../../engineering-tools/style.puml
+title Upstream schema, group 7: Orchard-to-Ironwood migration state
+' evidence: zcash_client_sqlite-0.24.0 src/wallet/db.rs § `TABLE_ORCHARD_IRONWOOD_MIGRATIONS`
+' evidence: zcash_client_sqlite-0.24.0 src/wallet/db.rs § `TABLE_ORCHARD_IRONWOOD_MIGRATION_CROSSING_VALUES`
+' evidence: zcash_client_sqlite-0.24.0 src/wallet/db.rs § `TABLE_ORCHARD_IRONWOOD_MIGRATION_PREP_INPUTS`
+' evidence: zcash_client_sqlite-0.24.0 src/wallet/db.rs § `TABLE_ORCHARD_IRONWOOD_MIGRATION_PREP_OUTPUTS`
+' evidence: zcash_client_sqlite-0.24.0 src/wallet/db.rs § `TABLE_ORCHARD_IRONWOOD_MIGRATION_PREP_DIRECT_FUNDING`
+' evidence: zcash_client_sqlite-0.24.0 src/wallet/db.rs § `TABLE_ORCHARD_IRONWOOD_MIGRATION_TRANSACTIONS`
+' evidence: zcash_client_sqlite-0.24.0 src/wallet/db.rs § `TABLE_ORCHARD_IRONWOOD_MIGRATION_TRANSACTION_DEPS`
+' evidence: zcash_client_sqlite-0.24.0 src/wallet/db.rs § `TABLE_ORCHARD_IRONWOOD_MIGRATION_SPEND_NULLIFIERS`
+' evidence: zcash_client_sqlite-0.24.0 src/wallet/db.rs § `INDEX_ORCHARD_IRONWOOD_MIGRATIONS_ACCOUNT`
+hide circle
+skinparam linetype polyline
+
+entity accounts #E8E8E8 {
+  * id <<PK>>
+}
+entity orchard_ironwood_migrations #DDEBF7 {
+  * id <<PK>>
+  --
+  * account_id <<FK>>
+  * status
+  * anchor_bucket_interval
+  committed_height
+}
+entity orchard_ironwood_migration_crossing_values #DDEBF7 {
+  * (migration_id, ordinal) <<PK>>
+}
+entity orchard_ironwood_migration_prep_inputs #DDEBF7 {
+  * (migration_id, layer, tx_index, ordinal) <<PK>>
+}
+entity orchard_ironwood_migration_prep_outputs #DDEBF7 {
+  * (migration_id, layer, tx_index, ordinal) <<PK>>
+}
+entity orchard_ironwood_migration_prep_direct_funding #DDEBF7 {
+  * (migration_id, ordinal) <<PK>>
+}
+entity orchard_ironwood_migration_transactions #DDEBF7 {
+  * (migration_id, transfer_id) <<PK>>
+  --
+  * kind
+  pczt
+  * scheduled_height
+  * expiry_height
+  * state
+  txid
+  mined_height
+}
+entity orchard_ironwood_migration_transaction_deps #DDEBF7 {
+  * (migration_id, transfer_id, ordinal) <<PK>>
+  --
+  * depends_on_transfer_id
+}
+entity orchard_ironwood_migration_spend_nullifiers #DDEBF7 {
+  * (migration_id, transfer_id, ordinal) <<PK>>
+  --
+  * nullifier
+}
+
+accounts ||--o{ orchard_ironwood_migrations : "account_id (at most one active)"
+orchard_ironwood_migrations ||--o{ orchard_ironwood_migration_crossing_values : migration_id
+orchard_ironwood_migrations ||--o{ orchard_ironwood_migration_prep_inputs : migration_id
+orchard_ironwood_migrations ||--o{ orchard_ironwood_migration_prep_outputs : migration_id
+orchard_ironwood_migrations ||--o{ orchard_ironwood_migration_prep_direct_funding : migration_id
+orchard_ironwood_migrations ||--o{ orchard_ironwood_migration_transactions : migration_id
+orchard_ironwood_migration_transactions ||--o{ orchard_ironwood_migration_transaction_deps : "(migration_id, transfer_id)"
+orchard_ironwood_migration_transactions ||--o{ orchard_ironwood_migration_spend_nullifiers : "(migration_id, transfer_id)"
+@enduml

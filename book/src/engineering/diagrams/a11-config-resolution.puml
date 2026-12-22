@@ -1,0 +1,103 @@
+@startuml
+!include ../../../engineering-tools/style.puml
+skinparam wrapWidth 300
+title Configuration resolution, from the command line to ZalletConfig
+
+' evidence: zallet zallet/src/main.rs § `scan_locator_args`
+' evidence: zallet zallet/src/main.rs § `select_backend`
+' evidence: zallet zallet/src/main.rs § `backend_from_config`
+' evidence: zallet zallet/src/main.rs § `locate_backend_binary`
+' evidence: zallet zallet/src/main.rs § `dispatch`
+' evidence: zallet zallet-core/src/application.rs § `boot`
+' evidence: zallet zallet-core/src/application.rs § `register_components`
+' evidence: zallet zallet-core/src/application.rs § `load_config`
+' evidence: zallet zallet-core/src/application.rs § `after_config`
+' evidence: zallet zallet-core/src/commands.rs § `EntryPoint::datadir`
+' evidence: zallet zallet-core/src/commands.rs § `resolve_config_path`
+' evidence: zallet zallet-core/src/commands.rs § `config_path`
+' evidence: zallet zallet-core/src/commands.rs § `process_config`
+' evidence: abscissa_core-0.9.0 src/application.rs § `init`
+' evidence: abscissa_core-0.9.0 src/command.rs § `parse_args`
+
+|zallet launcher|
+start
+:scan_locator_args (best effort):
+~-d / ~-~-datadir and ~-c / ~-~-config
+before an unconsumed ~-~- token, no short-option clusters;
+if (config path resolves and\nthe file is readable?) then (yes)
+  if (backend_from_config parses the TOML\nand the backend value?) then (no)
+    :print "error: ..." and exit 1;
+    stop
+  else (yes)
+    :backend = the key,
+    or "zebra" if absent;
+  endif
+else (no)
+  :DEFAULT_BACKEND = "zebra";
+endif
+:locate_backend_binary:
+sibling zallet-<backend>, else the name for PATH lookup;
+:dispatch:
+Unix: exec; elsewhere: run as a child
+and return its status clamped to 0..255;
+if (dispatch failed?) then (yes)
+  :print "error: failed to run the backend binary", exit 1;
+  stop
+else (no)
+endif
+
+|zallet-<backend> (Abscissa)|
+:Command::parse_args (clap);
+if (result?) then (help or version)
+  :print, exit 0;
+  stop
+elseif () then (usage error)
+  :print, exit 2;
+  stop
+else (parsed)
+endif
+:register_components:
+terminal, Tracing, Tokio runtime;
+:config_path() (first probe);
+if (EntryPoint::datadir resolves?\n(~-~-datadir, else home_dir()/.zallet)) then (no)
+  :ZalletConfig::default();
+  :process_config: err-init-cannot-find-home-dir, exit 1;
+  stop
+else (yes)
+endif
+:resolve_config_path:
+absolute ~-~-config as given, relative ~-~-config
+or zallet.toml joined to the datadir;
+if (~-~-config given, or the file exists?) then (yes)
+  :ZalletApp::load_config;
+  if (path exists?) then (no)
+    :err-config-file-not-found, exit 1;
+    stop
+  elseif (read_to_string succeeds?) then (no)
+    :FrameworkErrorKind::IoError, exit 1;
+    stop
+  elseif (toml::from_str succeeds?) then (no)
+    :err-config-file-invalid, exit 1;
+    stop
+  else (yes)
+  endif
+else (no)
+  :ZalletConfig::default();
+endif
+:EntryPoint::process_config:
+set datadir; loaded_from_file =
+second config_path() probe;
+:ZalletApp::after_config;
+if (loaded_from_file and backend set\nand backend != backend_name()?) then (yes)
+  :err-config-backend-mismatch, exit 1;
+  stop
+elseif (components.after_config(&config) fails?) then (yes)
+  :error, exit 1;
+  stop
+else (no)
+endif
+:CfgCell::set_once(config); <<#F4B728>>
+:command runs; other checks run when
+a component reads its keys;
+stop
+@enduml

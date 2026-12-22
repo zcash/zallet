@@ -1,0 +1,77 @@
+@startuml
+!include ../../../engineering-tools/style.puml
+title A9-1. One JSON-RPC request through the server layers
+' evidence: zallet zallet-core/src/components/json_rpc/server.rs § `spawn`
+' evidence: zallet zallet-core/src/components/json_rpc/server.rs § `ServiceBuilder`
+' evidence: zallet zallet-core/src/components/json_rpc/server.rs § `RpcServiceBuilder`
+' evidence: zallet zallet-core/src/components/json_rpc/server/authorization.rs § `Authorization`
+' evidence: zallet zallet-core/src/components/json_rpc/server/authorization.rs § `is_authorized`
+' evidence: zallet zallet-core/src/components/json_rpc/server/authorization.rs § `unauthorized`
+' evidence: zallet zallet-core/src/components/json_rpc/server/http_request_compatibility.rs § `HttpRequestMiddleware`
+' evidence: zallet zallet-core/src/components/json_rpc/server/http_request_compatibility.rs § `insert_or_replace_content_type_header`
+' evidence: zallet zallet-core/src/components/json_rpc/server/http_request_compatibility.rs § `request_to_json_rpc_2`
+' evidence: zallet zallet-core/src/components/json_rpc/server/http_request_compatibility.rs § `response_from_json_rpc_2`
+' evidence: zallet zallet-core/src/components/json_rpc/server/method_logger.rs § `MethodLoggerMiddleware`
+' evidence: zallet zallet-core/src/components/json_rpc/server/rpc_call_compatibility.rs § `FixRpcResponseMiddleware`
+' evidence: zallet zallet-core/src/components/json_rpc/methods.rs § `ensure_synced`
+' evidence: zallet zallet-core/src/components/json_rpc/methods.rs § `WalletRpcServer`
+' evidence: jsonrpsee-proc-macros-0.24.11 src/render_server.rs § `render_params_decoding`
+' evidence: jsonrpsee-proc-macros-0.24.11 src/render_server.rs § `register_async_method`
+' evidence: jsonrpsee-core-0.24.11 src/server/rpc_module.rs § `register_async_method`
+' evidence: jsonrpsee-server-0.24.11 src/middleware/rpc/layer/rpc_service.rs § `call`
+' evidence: tower-0.4.13 src/timeout/future.rs § `Elapsed`
+
+participant "Client" as C #E8E8E8
+participant "Authorization" as A
+participant "HttpRequestMiddleware" as H
+participant "Timeout\n(tower)" as T #E8E8E8
+participant "Server\n(jsonrpsee)" as S #E8E8E8
+participant "MethodLoggerMiddleware" as L
+participant "FixRpcResponseMiddleware" as F
+participant "generated\ncallback" as G #E8E8E8
+participant "RpcImpl /\nWalletRpcImpl" as R #F4B728
+
+C -> A : HTTP POST\n[Authorization header optional]
+alt header absent
+  A --> C : 401, WWW-Authenticate: Basic realm="jsonrpc"
+else is_authorized() == false
+  A -> A : sleep 250 ms
+  A --> C : 401, WWW-Authenticate: Basic realm="jsonrpc"
+else is_authorized() == true
+  A -> H : call(request)
+  H -> H : insert_or_replace_content_type_header()
+  H -> H : request_to_json_rpc_2()\nbuffer body, at most MAX_REQUEST_BODY_SIZE
+  alt body over limit / unreadable
+    H --> C : 413 / 400, empty body
+  else body buffered
+    H -> H : detect JsonRpcVersion;\n[recognised] rewrite to "2.0"
+    H -> T : call(request)
+    note right of T : rpc.timeout, default 30 s
+    T -> S : call(request)
+    S -> L : call(Request)
+    L -> F : call(Request)
+    F -> G : RpcService::call\n(select registered method)
+    G -> G : decode params\n(array or object)
+    G -> R : method(params)
+    opt one of the nine gated methods
+      R -> R : ensure_synced()
+    end
+    R --> G : RpcResult<T>
+    G --> F : MethodResponse
+    F -> F : [InvalidParams, data not "No more params"]\n-> LegacyCode::InvalidParameter (-8)
+    F --> L : MethodResponse
+    L -> L : debug!(method, is_error)
+    L --> S : MethodResponse
+    alt rpc.timeout elapsed first
+      T --> H : Err(Elapsed)
+      H --> C : service error; no JSON-RPC response
+    else response in time
+      S --> T : HTTP response
+      T --> H : HTTP response
+      H -> H : response_from_json_rpc_2()\n[legacy caller and RPC error] status 400 / 404 / 500;\nresponse fields per version
+      H --> A : HTTP response
+      A --> C : HTTP response
+    end
+  end
+end
+@enduml

@@ -1,0 +1,55 @@
+@startuml
+!include ../../../engineering-tools/style.puml
+title Upstream schema, group 2: blocks, transactions and sent outputs
+' evidence: zcash_client_sqlite-0.24.0 src/wallet/db.rs § `TABLE_BLOCKS`
+' evidence: zcash_client_sqlite-0.24.0 src/wallet/db.rs § `TABLE_TRANSACTIONS`
+' evidence: zcash_client_sqlite-0.24.0 src/wallet/db.rs § `TABLE_SENT_NOTES`
+hide circle
+skinparam linetype polyline
+
+entity blocks #DDEBF7 {
+  * height <<PK>>
+  --
+  * hash
+  * time
+  sapling_commitment_tree_size
+  orchard_commitment_tree_size
+  ironwood_commitment_tree_size
+}
+
+entity transactions #DDEBF7 {
+  * id_tx <<PK>>
+  --
+  * txid <<unique>>
+  block <<FK>>
+  mined_height
+  tx_index
+  expiry_height
+  raw
+  * min_observed_height
+  confirmed_unmined_at_height
+  trust_status
+}
+
+entity sent_notes #DDEBF7 {
+  * id <<PK>>
+  --
+  * transaction_id <<FK>>
+  * output_pool
+  * output_index
+  * from_account_id <<FK>>
+  to_address
+  to_account_id <<FK>>
+  * value
+  memo
+}
+
+entity accounts #E8E8E8 {
+  * id <<PK>>
+}
+
+blocks |o--o{ transactions : "block (nullable)"
+transactions ||--o{ sent_notes : "transaction_id\nCASCADE"
+accounts ||--o{ sent_notes : "from_account_id\nCASCADE"
+accounts |o--o{ sent_notes : "to_account_id\nSET NULL"
+@enduml

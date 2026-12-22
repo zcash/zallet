@@ -1,0 +1,82 @@
+@startuml
+!include ../../../engineering-tools/style.puml
+title Protocol concepts a wallet handles, and how they relate
+
+' evidence: none (concept diagram)
+' Sources: protocol specification, sections Payment Addresses and Keys,
+' Notes, Shielded Pools and Notes, Transactions and Treestates, Note
+' Commitment Trees, Nullifier Sets, Transaction Encoding and Consensus;
+' ZIP 229; ZIP 248; ZIP 273; ZIP 316; ZIP 1018.
+
+skinparam linetype polyline
+hide circle
+skinparam nodesep 55
+skinparam ranksep 60
+
+abstract class "Value pool" as Pool {
+  {field} chain value pool balance
+}
+class "Transparent pool" as TPool
+class "Shielded pool" as SPool
+class "Funding lockbox" as DPool {
+  {field} Deferred (from NU6)
+  {field} Future Dev and Legal Defense
+  {field} Fund (NU8, Draft)
+  {field} each a separate balance
+}
+
+class "Transaction" as Tx {
+  {field} version
+  {field} expiry height (v3+)
+  {field} encoded consensus branch ID (v5+)
+}
+class "Pool transfer bundle" as Bundle {
+  {field} net pool effect (possibly zero)
+}
+class "Transparent output" as Utxo {
+  {field} value
+  {field} script (legacy form)
+  {field} commitment, no script
+  {field} (post-quantum form, NU8, Draft)
+}
+class "Shielded note" as Note {
+  {field} recipient (diversified receiver)
+  {field} value
+  {field} randomness
+  {field} / note commitment
+  {field} / nullifier (needs nullifier key;
+  {field} Sapling also needs position)
+}
+class "Note commitment tree" as Tree {
+  {field} tree anchor (root)
+}
+class "Nullifier set" as NfSet
+
+class "Spending key" as Sk
+class "Full viewing key" as Fvk
+class "Incoming viewing key" as Ivk
+class "Shielded receiver" as SRecv
+class "Transparent address" as TAddr
+
+Pool <|-- TPool
+Pool <|-- SPool
+Pool <|-- DPool
+
+Tx "1" *-- "0..1 per pool" Bundle : contains
+Bundle --> Pool : changes the balance of
+Bundle ..> Utxo : transparent bundle creates and spends
+Bundle ..> Note : shielded bundle creates and spends
+TPool o-- Utxo : holds unspent
+SPool o-- Note : holds unspent
+SPool "1" *-- "1" Tree : has
+SPool "1" *-- "1" NfSet : has
+Note --> Tree : commitment is a leaf of
+Note --> NfSet : nullifier is added when spent
+
+Sk --> Fvk : derives
+Fvk --> Ivk : derives
+Ivk --> SRecv : derives with\ndiversifier / index
+Note --> SRecv : is addressed to
+Utxo --> "0..1" TAddr : recognized address-bearing\nscript pays to
+Sk ..> Bundle : authorizes spends in
+@enduml

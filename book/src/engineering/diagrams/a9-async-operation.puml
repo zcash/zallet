@@ -1,0 +1,27 @@
+@startuml
+!include ../../../engineering-tools/style.puml
+title A9-2. States of one asynchronous operation (OperationState)
+' evidence: zallet zallet-core/src/components/json_rpc/asyncop.rs § `OperationState`
+' evidence: zallet zallet-core/src/components/json_rpc/asyncop.rs § `AsyncOperation::new`
+' evidence: zallet zallet-core/src/components/json_rpc/asyncop.rs § `OperationQueue::insert`
+' evidence: zallet zallet-core/src/components/json_rpc/asyncop.rs § `collect_finished`
+' evidence: zallet zallet-core/src/components/json_rpc/asyncop.rs § `catch_unwind`
+' evidence: zallet zallet-core/src/components/json_rpc/asyncop.rs § `is_finished`
+' evidence: zallet zallet-core/src/components/json_rpc/methods/get_operation.rs § `result`
+
+state "Ready\n'queued'" as Ready
+state "Executing\n'executing'" as Executing
+state "Success\n'success'" as Success
+state "Failed\n'failed'" as Failed
+state "Cancelled\n'cancelled'" as Cancelled #F2F2F2 : enum value only;\nno producer at this baseline
+
+[*] --> Ready : OperationQueue::insert\n[len < limit, or a finished\noperation was evicted]
+Ready --> Executing : spawned task starts\n[state != Cancelled]
+Executing --> Success : [future Ok and\nresult serialises]
+Executing --> Failed : [future Err, or\nserialisation error, or\npanic caught (-1)]
+
+Success --> [*] : z_getoperationresult matches it,\nor evicted by insert when the queue is full
+Failed --> [*] : z_getoperationresult matches it,\nor evicted by insert when the queue is full
+
+note "On process exit every operation,\nin any state, is lost:\nthe queue is held in memory only." as N1
+@enduml

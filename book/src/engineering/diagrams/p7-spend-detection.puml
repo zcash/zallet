@@ -1,0 +1,61 @@
+@startuml
+!include ../../../engineering-tools/style.puml
+title Detection of a spend by the block scan and by outpoint requests
+
+' evidence: zallet zallet-core/src/components/sync/steps.rs § `scan_blocks`
+' evidence: zallet zallet-core/src/components/sync.rs § `data_requests`
+' evidence: zallet zallet-core/src/components/chain.rs § `ChainView::outpoint_spend_status`
+' evidence: zallet zallet-core/src/components/chain.rs § `SpendStatus`
+' evidence: zallet backends/zebra/src/chain.rs § `outpoint_spend_status`
+' evidence: zcash_client_backend-0.26.0 src/scanning.rs § `find_transparent_spends`
+' evidence: zcash_client_backend-0.26.0 src/data_api/ll/wallet.rs § `spend_tracking_floor`
+' evidence: zcash_client_backend-0.26.0 src/data_api/ll/wallet.rs § `put_blocks_rows`
+' evidence: zcash_client_backend-0.26.0 src/data_api.rs § `TransactionDataRequest::GetSpendingTx`
+' evidence: zcash_client_backend-0.26.0 src/data_api/wallet.rs § `decrypt_and_store_transaction`
+' evidence: zcash_client_sqlite-0.24.0 src/lib.rs § `transaction_data_requests`
+' evidence: zcash_client_sqlite-0.24.0 src/wallet/transparent.rs § `transaction_data_requests`
+' evidence: zcash_client_sqlite-0.24.0 src/lib.rs § `notify_output_verified_unspent`
+
+partition "Block scan (scan_blocks, scan_block)" {
+  start
+  :SpendIdentifiers::unspent\n(outputs with no mined spender);
+  repeat :full::scan_block calls find_transparent_spends\non the inputs of each non-coinbase transaction;
+    :spend_ids.update_with(scanned block);
+  repeat while (more blocks in the call?) is (yes)
+  ->no;
+  :put_blocks records the matched spends;
+  if (put_blocks: block at or above\nthe spend-tracking floor?) then (yes)
+    :keep its unmatched prevouts\nin transparent_spend_locator_map;
+  else (no)
+  endif
+  stop
+}
+
+partition "data_requests task, feature spend-index" {
+  start
+  :data_request_signal.notified()\n(raised by sync tasks and the mempool stream);
+  :transaction_data_requests\n[wallet chain tip known];
+  :GetSpendingTx(outpoint) for each queued output\nwith no spend row and watermark null or below the tip;
+  :ChainView::outpoint_spend_status(outpoint);
+  switch (Result<SpendStatus, ChainError>)
+  case (Ok(Unspent))
+    :notify_output_verified_unspent\n(outpoint, view_tip);
+  case (Ok(SpentBy(txid)))
+    :ChainView::get_transaction(txid);
+    if (result?) then (Ok(Some(tx)))
+      :decrypt_and_store_transaction;
+    elseif () then (Ok(None))
+      :no write; eligible for retry\non the next wake;
+    else (Err)
+      :error returned from the task;
+      kill
+    endif
+  case (Ok(SpentSpenderUnknown))
+    :no write; eligible for retry\non the next wake;
+  case (Err)
+    :log a warning; eligible for retry\non the next wake;
+  endswitch
+  :TransactionsInvolvingAddress (ephemeral):\ndropped without a notification;
+  stop
+}
+@enduml

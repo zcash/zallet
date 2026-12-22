@@ -1,0 +1,68 @@
+@startuml
+!include ../../../engineering-tools/style.puml
+title zcashd wallet: principal classes
+
+' evidence: zcashd src/validationinterface.h § `CValidationInterface`
+' evidence: zcashd src/keystore.h § `CKeyStore`
+' evidence: zcashd src/keystore.h § `CBasicKeyStore`
+' evidence: zcashd src/wallet/crypter.h § `CCryptoKeyStore`
+' evidence: zcashd src/wallet/crypter.h § `CMasterKey`
+' evidence: zcashd src/wallet/wallet.h § `CWallet`
+' evidence: zcashd src/wallet/wallet.h § `CWalletTx`
+' evidence: zcashd src/wallet/wallet.h § `CMerkleTx`
+' evidence: zcashd src/wallet/wallet.h § `mapWallet`
+' evidence: zcashd src/wallet/wallet.h § `mapMasterKeys`
+' evidence: zcashd src/wallet/wallet.h § `mnemonicHDChain`
+' evidence: zcashd src/wallet/wallet.h § `orchardWallet`
+' evidence: zcashd src/wallet/wallet.h § `validationInterfaceBatchScanner`
+' evidence: zcashd src/wallet/wallet.cpp § `CWallet::GetBatchScanner`
+' evidence: zcashd src/wallet/wallet.h § `setKeyPool`
+' evidence: zcashd src/wallet/wallet.h § `WalletBatchScanner`
+' evidence: zcashd src/wallet/wallet.h § `CKeyPool`
+' evidence: zcashd src/wallet/walletdb.h § `CWalletDB`
+' evidence: zcashd src/wallet/walletdb.h § `CHDChain`
+' evidence: zcashd src/wallet/walletdb.h § `WritePool`
+' evidence: zcashd src/wallet/db.h § `CDB`
+' evidence: zcashd src/wallet/db.h § `CDBEnv`
+' evidence: zcashd src/wallet/db.h § `bitdb`
+' evidence: zcashd src/wallet/orchard.h § `OrchardWallet`
+' evidence: zcashd src/wallet/orchard.h § `orchard_wallet_free`
+' evidence: zcashd src/rust/src/wallet.rs § `Wallet`
+
+skinparam linetype polyline
+
+interface CValidationInterface
+interface CKeyStore
+class CBasicKeyStore
+class CCryptoKeyStore
+class CWallet $ACCENT
+class CMasterKey
+class CHDChain
+class CWalletTx
+class CMerkleTx
+class WalletBatchScanner
+class OrchardWallet
+class "Wallet" as RustWallet <<Rust>>
+class CWalletDB
+class CDB
+class CDBEnv <<global bitdb>>
+class CKeyPool
+
+CBasicKeyStore -up-|> CKeyStore
+CCryptoKeyStore -up-|> CBasicKeyStore
+CWallet -up-|> CCryptoKeyStore
+CWallet -up-|> CValidationInterface
+
+CWallet *-- "0..*" CMasterKey : mapMasterKeys
+CWallet *-- "0..1" CHDChain : mnemonicHDChain
+CWallet *-- "0..*" CWalletTx : mapWallet
+CWalletTx -|> CMerkleTx
+CWallet *-- "1" OrchardWallet : orchardWallet
+OrchardWallet *-- "1" RustWallet : inner (orchard_wallet_*)
+CWallet *-- "1" WalletBatchScanner : validationInterfaceBatchScanner\n(replaced each notification cycle)
+
+CWallet ..> CWalletDB : Write* / Erase*
+CWalletDB -|> CDB
+CDB ..> CDBEnv : bitdb
+CWalletDB ..> CKeyPool : ReadPool / WritePool / ErasePool
+@enduml

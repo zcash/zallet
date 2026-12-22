@@ -1,0 +1,44 @@
+@startuml
+!include ../../../engineering-tools/style.puml
+title Upstream schema, group 1: accounts and addresses
+' evidence: zcash_client_sqlite-0.24.0 src/wallet/db.rs § `TABLE_ACCOUNTS`
+' evidence: zcash_client_sqlite-0.24.0 src/wallet/db.rs § `TABLE_ZIP48_ACCOUNT_DESCRIPTORS`
+' evidence: zcash_client_sqlite-0.24.0 src/wallet/db.rs § `TABLE_ADDRESSES`
+' evidence: zcash_client_sqlite-0.24.0 src/wallet/db.rs § `INDEX_HD_ACCOUNT`
+hide circle
+skinparam linetype polyline
+
+entity accounts #DDEBF7 {
+  * id <<PK>> AUTOINCREMENT
+  --
+  * uuid <<unique>>
+  * account_kind
+  hd_seed_fingerprint
+  hd_account_index
+  ufvk <<unique>>
+  * uivk <<unique>>
+  * birthday_height
+  recover_until_height
+  * has_spend_key
+}
+
+entity addresses #DDEBF7 {
+  * id <<PK>>
+  --
+  * account_id <<FK>>
+  * key_scope
+  diversifier_index_be
+  * address
+  transparent_child_index
+  exposed_at_height
+}
+
+entity zip48_account_descriptors #DDEBF7 {
+  * account_id <<PK, FK>>
+  --
+  * multipath_descriptor
+}
+
+accounts ||--o{ addresses : "account_id\nON DELETE CASCADE"
+accounts ||--o| zip48_account_descriptors : "account_id\nON DELETE CASCADE"
+@enduml

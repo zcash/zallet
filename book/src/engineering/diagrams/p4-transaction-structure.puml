@@ -1,0 +1,83 @@
+@startuml
+!include ../../../engineering-tools/style.puml
+title Structure of a transaction in the pinned zcash_primitives
+
+' evidence: zcash_primitives-0.32.1 src/transaction/mod.rs § `TransactionData`
+' evidence: zcash_primitives-0.32.1 src/transaction/mod.rs § `TxVersion`
+' evidence: zcash_primitives-0.32.1 src/transaction/mod.rs § `transparent_bundle`
+' evidence: zcash_primitives-0.32.1 src/transaction/mod.rs § `sprout_bundle`
+' evidence: zcash_primitives-0.32.1 src/transaction/mod.rs § `sapling_bundle`
+' evidence: zcash_primitives-0.32.1 src/transaction/mod.rs § `orchard_bundle`
+' evidence: zcash_primitives-0.32.1 src/transaction/mod.rs § `ironwood_bundle`
+' evidence: zcash_primitives-0.32.1 src/transaction/mod.rs § `coinbase_bundle`
+' evidence: zcash_primitives-0.32.1 src/transaction/mod.rs § `uninterpreted_bundles`
+' evidence: zcash_primitives-0.32.1 src/transaction/mod.rs § `value_pool_deltas`
+' evidence: zcash_primitives-0.32.1 src/transaction/mod.rs § `has_ironwood`
+' evidence: zcash_protocol-0.12.1 src/consensus.rs § `BranchId`
+
+skinparam linetype polyline
+skinparam nodesep 45
+skinparam ranksep 70
+top to bottom direction
+
+class TransactionData #F4B728 {
+  lock_time: u32
+  expiry_height: BlockHeight
+}
+
+enum TxVersion {
+  Sprout(u32)
+  V3
+  V4
+  V5
+  V6
+  V7
+  --
+  has_sprout()
+  has_sapling()
+  has_orchard()
+  has_ironwood()
+  valid_in_branch(BranchId)
+}
+
+enum BranchId {
+  Sprout
+  Overwinter
+  Sapling
+  Blossom
+  Heartwood
+  Canopy
+  Nu5
+  Nu6
+  Nu6_1
+  Nu6_2
+  Nu6_3
+  Nu7
+  Nu8
+}
+
+class "transparent::Bundle" as TB
+class "sprout::Bundle" as SPB
+class "sapling::Bundle" as SAB
+class "orchard::Bundle" as OB
+class "zip248::CoinbaseBundle" as CB
+class "zip248::ValuePoolDeltas" as VPD
+class "uninterpreted::Bundle" as UB
+
+TransactionData --> "1" TxVersion : version
+TransactionData --> "1" BranchId : consensus_branch_id
+TransactionData --> "1" VPD : value_pool_deltas
+TransactionData o-- "0..1" TB : transparent_bundle
+TransactionData o-- "0..1" SPB : sprout_bundle
+TransactionData o-- "0..1" SAB : sapling_bundle
+TransactionData o-- "0..1" OB : orchard_bundle
+TransactionData o-- "0..1" OB : ironwood_bundle
+TransactionData o-- "0..1" CB : coinbase_bundle
+TransactionData o-- "0..*" UB : uninterpreted_bundles\n(keyed by BundleType)
+
+note bottom of OB
+  One type serves two fields.
+  The Orchard and Ironwood pools
+  share the Orchard protocol.
+end note
+@enduml

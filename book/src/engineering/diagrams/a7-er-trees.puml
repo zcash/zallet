@@ -1,0 +1,42 @@
+@startuml
+!include ../../../engineering-tools/style.puml
+title Upstream schema, group 5: note commitment tree storage (Sapling prefix)
+' evidence: zcash_client_sqlite-0.24.0 src/wallet/db.rs § `TABLE_SAPLING_TREE_SHARDS`
+' evidence: zcash_client_sqlite-0.24.0 src/wallet/db.rs § `TABLE_SAPLING_TREE_CAP`
+' evidence: zcash_client_sqlite-0.24.0 src/wallet/db.rs § `TABLE_SAPLING_TREE_CHECKPOINTS`
+' evidence: zcash_client_sqlite-0.24.0 src/wallet/db.rs § `TABLE_SAPLING_TREE_CHECKPOINT_MARKS_REMOVED`
+' evidence: zcash_client_sqlite-0.24.0 src/wallet/db.rs § `TABLE_SAPLING_TREE_RETAINED_CHECKPOINTS`
+' evidence: zcash_client_sqlite-0.24.0 src/wallet/db.rs § `TABLE_ORCHARD_TREE_SHARDS`
+' evidence: zcash_client_sqlite-0.24.0 src/wallet/db.rs § `TABLE_IRONWOOD_TREE_SHARDS`
+' evidence: zcash_client_sqlite-0.24.0 src/wallet/commitment_tree.rs § `put_cap`
+hide circle
+skinparam linetype polyline
+
+entity sapling_tree_shards #DDEBF7 {
+  * shard_index <<PK>>
+  --
+  subtree_end_height
+  root_hash <<unique>>
+  shard_data
+  contains_marked
+}
+entity sapling_tree_cap #DDEBF7 {
+  * cap_id <<PK>> (stored cap uses 0;\n no row = empty cap)
+  --
+  * cap_data
+}
+entity sapling_tree_checkpoints #DDEBF7 {
+  * checkpoint_id <<PK>> (block height)
+  --
+  position
+}
+entity sapling_tree_checkpoint_marks_removed #DDEBF7 {
+  * checkpoint_id <<FK>>
+  * mark_removed_position
+}
+entity sapling_tree_retained_checkpoints #DDEBF7 {
+  * checkpoint_id <<PK>>
+}
+
+sapling_tree_checkpoints ||--o{ sapling_tree_checkpoint_marks_removed : "checkpoint_id\nON DELETE CASCADE"
+@enduml

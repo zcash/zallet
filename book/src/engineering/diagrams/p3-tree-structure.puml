@@ -1,0 +1,85 @@
+@startuml
+!include ../../../engineering-tools/style.puml
+title The wallet's copy of one note commitment tree: cap, shards and checkpoints
+' evidence: zcash_client_sqlite-0.24.0 src/lib.rs § `with_sapling_tree_mut` `PRUNING_DEPTH` `anchor_retention`
+' evidence: zcash_client_sqlite-0.24.0 src/wallet/commitment_tree.rs § `SqliteShardStore` `put_shard` `put_cap` `get_cap` `add_checkpoint` `put_shard_roots` `retained_checkpoints`
+' evidence: zcash_client_sqlite-0.24.0 src/wallet/db.rs § `TABLE_SAPLING_TREE_SHARDS` `TABLE_SAPLING_TREE_CAP` `TABLE_SAPLING_TREE_RETAINED_CHECKPOINTS`
+' evidence: zcash_client_backend-0.26.0 src/data_api.rs § `SAPLING_SHARD_HEIGHT` `ORCHARD_SHARD_HEIGHT` `IRONWOOD_SHARD_HEIGHT`
+' evidence: zcash_client_backend-0.26.0 src/data_api/ll/wallet.rs § `ensure_checkpoints` `checkpoint_floor` `keeps_checkpoint`
+' evidence: zcash_client_backend-0.26.0 src/scanning.rs § `find_received` `Retention`
+' evidence: shardtree-0.8.2 src/lib.rs § `ShardTree` `prune_excess_checkpoints` `truncate_to_checkpoint`
+' evidence: shardtree-0.8.2 src/store.rs § `Checkpoint` `TreeState`
+' evidence: incrementalmerkletree-0.9.2 src/lib.rs § `Retention` `Position`
+
+skinparam linetype polyline
+skinparam nodesep 40
+skinparam ranksep 55
+
+object "tree : ShardTree<SqliteShardStore, 32, 16>" as tree #F4B728 {
+  depth = 32
+  shard height = 16
+  pruning budget = 100 ordinary
+  checkpoints (PRUNING_DEPTH);
+  retained checkpoints are exempt
+}
+
+object "cap : PrunableTree (levels 16 to 32)" as cap #DDEBF7 {
+  table = *_tree_cap, cap_id = 0
+  at most one row
+  one leaf position per shard root
+}
+
+object "shard 0 : *_tree_shards row" as s0 #DDEBF7 {
+  shard_index = 0
+  subtree_end_height = H0
+  root_hash = root from the node
+  shard_data = serialized root-only
+  subtree when newly imported;
+  existing data is preserved
+}
+
+object "shard k : *_tree_shards row" as sk #DDEBF7 {
+  shard_index = k
+  subtree_end_height = Hk
+  root_hash = subtree root
+  shard_data = serialized
+  prunable subtree
+}
+
+object "shard n : *_tree_shards row" as sn #DDEBF7 {
+  shard_index = n
+  subtree_end_height = NULL
+  (end height unknown, for
+  example the open tip shard)
+  shard_data = serialized
+  prunable subtree
+}
+
+object "leaf p : note commitment" as leaf {
+  position = p
+  retention = Marked (wallet note)
+}
+
+object "checkpoint h : *_tree_checkpoints" as cp #DDEBF7 {
+  checkpoint_id = h (block height)
+  tree_state = Empty, or
+  AtPosition(last leaf in this
+  pool at or before the end of h)
+}
+
+object "retained checkpoint g : *_tree_retained_checkpoints" as rcp #DDEBF7 {
+  checkpoint_id = g on an
+  anchor grid (from NU6.3)
+  exempt from pruning
+}
+
+tree *-- cap
+tree *-- s0
+tree *-- sk
+tree *-- sn
+cap .. sk : leaf position k\ncorresponds to shard root k
+sk *-- leaf
+tree *-- cp : per scanned height above the\ncheckpoint floor, and per retained height
+tree *-- rcp
+rcp .. cp : identifies
+@enduml

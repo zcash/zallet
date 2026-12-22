@@ -1,0 +1,68 @@
+@startuml working-change-impact
+!include ../../../engineering-tools/style.puml
+title From a changed contract to workspaces, tests, changelogs and documentation
+
+' evidence: zallet AGENTS.md § `CHANGELOG`
+' evidence: zallet AGENTS.md § `Testing Scope`
+' evidence: zallet AGENTS.md § `ZIT-Revision`
+' evidence: zallet AGENTS.md § `Test evidence`
+' evidence: zallet AGENTS.md § `conn.transaction()`
+' evidence: zallet AGENTS.md § `sync-lockfiles.sh`
+' evidence: zallet zallet-core/build.rs § `methods.md`
+' evidence: zallet zallet-core/tests/book_rpc_reference.rs § `ZALLET_BLESS`
+' evidence: zallet zallet-core/tests/book_rpc_status.rs § `book_rpc_status_page_matches_registry`
+' evidence: zallet zallet-core/src/config.rs § `field_defaults`
+' evidence: zallet zallet-core/src/components/chain.rs § `outpoint_spend_status`
+' evidence: zallet zallet-core/src/components/keystore.rs § `store_encrypted_standalone_transparent_keys`
+' evidence: zallet backends/zebra/tests/cli_tests.rs § `cli_tests`
+' evidence: zallet backends/zebra/tests/cmd/example_config.toml § `example-config`
+' evidence: zallet utils/check-lockstep.sh § `WALLET_CRATES`
+' evidence: zallet utils/sync-lockfiles.sh § `cargo metadata`
+' evidence: zallet .github/workflows/audits.yml § `cargo vet`
+' evidence: zallet .github/workflows/lints.yml § `clippy`
+' evidence: zallet .github/workflows/ci.yml § `test-msrv-required`
+' evidence: zallet .github/workflows/integration.yml § `ZIT-Revision`
+
+start
+:List every contract the change alters;
+note right
+  Apply every branch that matches;
+  the obligations add up.
+end note
+if (JSON-RPC method or response shape?) then (yes)
+  :Update handler, response type and\ntrait rustdoc as applicable;
+  :If the trait rustdoc changed: regenerate\nbook/src/rpc/methods.md\n(ZALLET_BLESS=1, test book_rpc_reference);
+  :If registration or status changed: edit\nbook/src/zcashd/rpc_status.md by hand\n(test book_rpc_status);
+  :Entry in root CHANGELOG.md\nif callers can observe it;
+endif
+if (Configuration key?) then (yes)
+  :Edit config.rs section and field_defaults;
+  :Regenerate example_config.out/zallet.toml\n(TRYCMD=overwrite, test cli_tests,\nfrom the repository root);
+  :Entry in root CHANGELOG.md;
+endif
+if (Chain / ChainView seam?) then (yes)
+  :Update every implementation:\nZebraChain and the test mocks\n(note the spend-index cfg);
+  :Entry in zallet-core/CHANGELOG.md\nfor a public Rust API change;
+  :Entry in backends/zebra/CHANGELOG.md\nif chain-source requirements,\nformat or backend configuration change;
+endif
+if (Lockstep dependency?) then (yes)
+  :Align direct requirements, or update\nthe crate that selects a transitive one;
+  :utils/sync-lockfiles.sh\n(runs check-lockstep.sh);
+  :cargo vet in both workspaces;
+  :Check all three changelog audiences;
+endif
+if (Several database writes that must land together?) then (yes)
+  :Choose the primitive:\nconn.transaction() for ext_ tables only,\ntransactionally for wallet operations,\ntransactionally_with_extension for both;
+  :Failure-path unit test\n(nothing persisted);
+  :Entry in root CHANGELOG.md if behaviour changes;
+endif
+if (Needs coverage of the running stack?) then (yes)
+  :PR to zcash/integration-tests;
+  :Same-repository PR: ZIT-Revision line\nin this PR's body (ignored for forks,\nwhich wait for maintainer approval);
+endif
+:Add or update the test that exercises\nthe changed contract;
+:cargo fmt check in both workspaces\n(no feature flags);
+:clippy and test in both workspaces with\n--features zcashd-import,rpc-cli,tokio-console,\nplus the two narrower zallet-core clippy runs;
+stop
+
+@enduml

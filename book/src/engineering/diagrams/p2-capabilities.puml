@@ -1,0 +1,86 @@
+@startuml
+!include ../../../engineering-tools/style.puml
+title Key types: which key derives which, and what each one grants
+' evidence: zcash_keys-0.18.1 src/keys.rs § `UnifiedSpendingKey` `to_unified_full_viewing_key` `UnifiedFullViewingKey` `to_unified_incoming_viewing_key` `UnifiedIncomingViewingKey` `select_ovk`
+' evidence: zcash_keys-0.18.1 src/address.rs § `UnifiedAddress`
+' evidence: zcash_keys-0.18.1 src/keys.rs § `address` `AddressGenerationError` `pq_p2sh`
+' evidence: sapling-crypto-0.10.0 src/zip32.rs § `ExtendedSpendingKey` `to_diversifiable_full_viewing_key` `DiversifiableFullViewingKey` `to_external_ivk` `to_ovk` `to_nk` `IncomingViewingKey`
+' evidence: sapling-crypto-0.10.0 src/keys.rs § `OutgoingViewingKey`
+' evidence: orchard-0.17.0 src/keys.rs § `SpendingKey` `FullViewingKey` `to_ivk` `to_ovk` `IncomingViewingKey` `OutgoingViewingKey`
+' evidence: zcash_client_backend-0.26.0 src/scanning.rs § `ScanningKeyOps` `from_account_ufvks`
+top to bottom direction
+hide empty methods
+
+class UnifiedSpendingKey #F4B728 {
+  transparent : AccountPrivKey [0..1]
+  sapling : ExtendedSpendingKey [0..1]
+  orchard : SpendingKey [0..1]
+  --
+  grants, for the components present:
+  authorize spends and everything below
+}
+class UnifiedFullViewingKey {
+  transparent : P2PKH or P2SH key [0..1]
+  sapling : DiversifiableFullViewingKey [0..1]
+  orchard : FullViewingKey [0..1]
+  --
+  grants, for the components present:
+  detect incoming, both scopes
+  detect spends (nullifiers)
+  recover outputs encrypted to its OVKs
+  derive addresses, both scopes
+}
+class UnifiedIncomingViewingKey {
+  transparent : external P2PKH or P2SH [0..1]
+  sapling : IncomingViewingKey [0..1]
+  orchard : IncomingViewingKey [0..1]
+  pq_p2sh : post-quantum list [0..1]
+  --
+  grants, for the components present:
+  detect incoming (external)
+  derive external addresses
+}
+class UnifiedAddress {
+  orchard : Address [0..1]
+  sapling : PaymentAddress [0..1]
+  transparent : TransparentAddress [0..1]
+  at least one receiver
+  --
+  grants: receive
+}
+note top of UnifiedSpendingKey
+  Fields shown are those of an
+  ordinary seed-derived account.
+end note
+class "Sapling ExtendedSpendingKey\n(sapling::zip32)" as SSK
+class "Sapling DiversifiableFullViewingKey\n(sapling::zip32)" as SFVK {
+  to_nk(scope)
+  to_ivk(scope)
+}
+class "Sapling OutgoingViewingKey\n(sapling::keys)" as SOVK
+class "Orchard SpendingKey\n(orchard::keys)" as OSK {
+  pools: Orchard and Ironwood
+}
+class "Orchard FullViewingKey\n(orchard::keys)" as OFVK {
+  to_ivk(scope)
+}
+class "Orchard OutgoingViewingKey\n(orchard::keys)" as OOVK
+
+UnifiedSpendingKey --> UnifiedFullViewingKey : to_unified_full_viewing_key()
+UnifiedFullViewingKey --> UnifiedIncomingViewingKey : to_unified_incoming_viewing_key()
+UnifiedIncomingViewingKey --> UnifiedAddress : address(j, request)
+note bottom of UnifiedAddress
+  address() returns Result<UnifiedAddress,
+  AddressGenerationError>: it fails if a
+  requested receiver cannot be derived at j
+end note
+
+UnifiedSpendingKey *-- SSK : sapling()
+UnifiedSpendingKey *-- OSK : orchard()
+UnifiedFullViewingKey *-- SFVK : sapling()
+UnifiedFullViewingKey *-- OFVK : orchard()
+SSK --> SFVK : to_diversifiable_full_viewing_key()
+OSK --> OFVK : FullViewingKey::from(&sk)
+SFVK --> SOVK : to_ovk(scope)
+OFVK --> OOVK : to_ovk(scope)
+@enduml

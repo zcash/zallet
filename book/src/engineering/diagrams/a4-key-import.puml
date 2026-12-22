@@ -1,0 +1,57 @@
+@startuml
+!include ../../../engineering-tools/style.puml
+title A4-6. Key import: z_importkey and the decryptor reload
+' evidence: zallet zallet-core/src/components/json_rpc/methods/import_key.rs § `call`
+' evidence: zallet zallet-core/src/components/json_rpc/methods/import_key.rs § `validate_rescan`
+' evidence: zallet zallet-core/src/components/json_rpc/methods/import_key.rs § `decode_key_and_address`
+' evidence: zallet zallet-core/src/components/keystore.rs § `encrypt_standalone_sapling_key`
+' evidence: zallet zallet-core/src/components/keystore.rs § `INSERT_STANDALONE_SAPLING_KEY_SQL`
+' evidence: zallet zallet-core/src/components/json_rpc/utils.rs § `fetch_account_birthday`
+' evidence: zallet zallet-core/src/components/sync.rs § `batch_decryptor`
+' evidence: zallet backends/zebra/src/chain.rs § `ZebraChain`
+' evidence: zcash_client_sqlite-0.24.0 src/lib.rs § `transactionally_with_extension`
+' evidence: zcash_client_sqlite-0.24.0 src/lib.rs § `import_account_ufvk`
+' evidence: zcash_client_sqlite-0.24.0 src/wallet.rs § `add_account`
+' evidence: zcash_client_backend-0.26.0 src/sync/decryptor.rs § `reload_keys`
+
+participant "Client" as C #E8E8E8
+participant "import_key::call" as IK #F4B728
+participant "KeyStore" as K
+participant "ZebraChain /\nZebraChainView" as V #E8E8E8
+database "wallet.db" as DB
+participant "WalletDecryptorHandle" as DH
+participant "Batch decryptor\n(Engine)" as E #E8E8E8
+
+C -> IK : z_importkey(key, rescan, start_height)
+IK -> IK : validate_rescan; start_height to\nblock height [out of range: -8]
+IK -> DB : chain_height()
+IK -> IK : [rescan != "no", tip known,\nstart above tip: -8]
+IK -> IK : decode_key_and_address
+IK -> K : encrypt_standalone_sapling_key(extsk)\n(recipients only; works while locked)
+IK -> DB : get_account_for_ufvk(ufvk) (is the key new?)
+opt new key
+  alt effective height 0
+    IK -> IK : empty prior chain state (no chain query)
+  else effective height h > 0
+    IK -> V : snapshot()
+    IK -> V : tree_state_as_of(h - 1)
+  end
+end
+group one transaction (transactionally_with_extension)
+  opt new key
+    IK -> DB : get_account_for_ufvk again
+    opt still absent
+      IK -> DB : import_account_ufvk(Spending, derivation None)\n(rewinds to the state before the birthday)
+    end
+  end
+  IK -> DB : upsert encrypted key\n(ext_zallet_keystore_standalone_sapling_keys)
+end
+IK -> DH : reload_keys(): enqueue attempted\n[decryptor closed: warning only]
+par
+  IK --> C : {address_type: "sapling", address}
+else accepted reload, in queue order
+  DH -> E : DecryptRequest::ReloadKeys
+  E -> DB : get_unified_full_viewing_keys
+  E -> E : rebuild ScanningKeys;\nblocks queued later use the new keys
+end
+@enduml

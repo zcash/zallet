@@ -1,0 +1,59 @@
+@startuml
+!include ../../../engineering-tools/style.puml
+title A4-7. Unlock with walletpassphrase, spend, then relock
+' evidence: zallet zallet-core/src/components/json_rpc/methods/unlock_wallet.rs § `call`
+' evidence: zallet zallet-core/src/components/json_rpc/methods/lock_wallet.rs § `call`
+' evidence: zallet zallet-core/src/components/json_rpc/methods.rs § `z_send_many`
+' evidence: zallet zallet-core/src/components/json_rpc/asyncop.rs § `OperationQueue::insert`
+' evidence: zallet zallet-core/src/components/keystore.rs § `unlock`
+' evidence: zallet zallet-core/src/components/keystore.rs § `lock`
+' evidence: zallet zallet-core/src/components/keystore.rs § `decrypt_identity_file`
+' evidence: zallet zallet-core/src/components/keystore.rs § `decrypt_mnemonic`
+' evidence: zallet zallet-core/src/components/json_rpc/methods/z_send_many.rs § `call`
+' evidence: zallet zallet-core/src/error.rs § `fmt`
+
+participant "Client" as C #E8E8E8
+participant "WalletRpcImpl" as R
+participant "unlock_wallet::call /\nlock_wallet::call" as U
+participant "KeyStore" as K #F4B728
+participant "identities\n(Arc<RwLock<Vec<..>>>)" as ID
+participant "Keystore relock\n(task)" as T
+participant "z_send_many::call" as Z
+
+C -> R : walletpassphrase(passphrase, timeout)
+R -> U : unlock_wallet::call
+U -> K : uses_encrypted_identities()\n[false: -15]
+U -> K : unlock(passphrase, timeout)
+K -> K : relock_at = now + timeout\n[overflow: TimeoutTooLarge, -8]
+K -> K : decrypt_identity_file(PassphraseCallbacks)\n[failure: IncorrectPassphrase, -14;\nexisting relock task kept]
+K -> T : abort and await existing relock task
+K -> ID : write(decrypted identities)
+K -> T : spawn: sleep(timeout); clear identities
+U --> C : null
+C -> R : z_sendmany(...)
+R -> Z : call (after sync gate and capacity check)
+Z -> K : decrypt_seed(fp) -> decrypt_mnemonic
+K -> ID : read(): non-empty, decrypt ciphertext
+Z -> Z : derive spending key
+Z --> R : (context, future holding the key)
+R -> R : OperationQueue::insert (spawns the task)
+R --> C : operation ID
+alt timeout elapses
+  T -> ID : write().clear()
+else walletlock
+  C -> R : walletlock
+  R -> U : lock_wallet::call
+  U -> K : uses_encrypted_identities()\n[false: -15]; lock()
+  K -> T : abort and await
+  K -> ID : write().clear()
+end
+note over T, Z : The queued operation keeps its derived key.
+C -> R : z_sendmany(...) (passes gates, proposal\nand source checks)
+R -> Z : call
+Z -> K : decrypt_seed(fp)
+K -> ID : read(): empty
+K --> Z : "Wallet is locked"
+Z -> Z : to_string() comparison with\n"Wallet is locked" does not match
+Z --> R : -20 Database
+R --> C : -20 Database
+@enduml

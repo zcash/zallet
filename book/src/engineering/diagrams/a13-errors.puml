@@ -1,0 +1,131 @@
+@startuml a13-errors
+!include ../../../engineering-tools/style.puml
+title Error types and their conversions (zallet-core, wallet build)
+
+' evidence: zallet zallet-core/src/error.rs § `Error`
+' evidence: zallet zallet-core/src/error.rs § `ErrorKind`
+' evidence: zallet zallet-core/src/error.rs § `ErrorKind::context`
+' evidence: zallet zallet-core/src/error.rs § `From<SyncError>`
+' evidence: zallet zallet-core/src/error.rs § `From<RpcCliError>`
+' evidence: zallet zallet-core/src/error.rs § `From<Context<ErrorKind>>`
+' evidence: zallet zallet-core/src/error.rs § `From<ErrorKind>`
+' evidence: zallet zallet-core/src/commands/rpc_cli.rs § `err-rpc-cli-conn-failed`
+' evidence: zcash_client_sqlite-0.24.0 src/error.rs § `SqliteClientError`
+' evidence: jsonrpsee-types-0.24.11 src/error.rs § `ErrorObjectOwned`
+' evidence: zallet zallet-core/src/error.rs § `fl!`
+' evidence: zallet zallet-core/src/components/chain/error.rs § `ChainError`
+' evidence: zallet zallet-core/src/components/chain/error.rs § `From<ChainError>`
+' evidence: zallet zallet-core/src/components/sync/error.rs § `SyncError`
+' evidence: zallet zallet-core/src/components/sync/error.rs § `From<SqliteClientError>`
+' evidence: zallet zallet-core/src/components/sync/error.rs § `From<PutBlocksError<SqliteClientError>>`
+' evidence: zallet zallet-core/src/components/keystore/error.rs § `KeystoreError`
+' evidence: zallet zallet-core/src/components/keystore.rs § `KeystoreError::MissingRecipients`
+' evidence: zallet zallet-core/src/commands/rpc_cli.rs § `RpcCliError`
+' evidence: zallet zallet-core/src/components/json_rpc/server/error.rs § `LegacyCode`
+' evidence: zallet zallet-core/src/components/json_rpc/server/error.rs § `with_message`
+' evidence: zallet zallet-core/src/components/json_rpc/methods/unlock_wallet.rs § `KeystoreError::IncorrectPassphrase`
+' evidence: zallet zallet-core/src/i18n.rs § `LANGUAGE_LOADER`
+' evidence: abscissa_core-0.9.0 src/error/context.rs § `Context`
+
+skinparam linetype polyline
+
+class Error <<struct>> #F4B728 {
+  0: Box<Context<ErrorKind>>
+  --
+  Display: context + fl!("err-ux-A".."err-ux-C")
+}
+
+class "Context<ErrorKind>" as Context <<abscissa_core>> #E8E8E8 {
+  .. fields used for display ..
+  kind: ErrorKind
+  source: Option<BoxError>
+  .. feature backtrace (default) ..
+  backtrace: Option<Backtrace>
+}
+
+enum ErrorKind {
+  Generic
+  Init
+  Chain
+  Sync
+  RpcCli(RpcCliError) <<cfg rpc-cli>>
+  --
+  context(source) -> Context<ErrorKind>
+}
+
+enum ChainError {
+  Unavailable
+  ViewExpired
+  InvalidData
+  Backend
+}
+
+enum SyncError {
+  BatchDecryptorUnavailable
+  Chain(ChainError)
+  Scan(ScanError)
+  Tree(Box<ShardTreeError<…>>)
+  Other(Box<SqliteClientError>)
+  WalletDivergedBelowBirthday
+  WalletTreeDiverged
+}
+
+enum KeystoreError {
+  MissingRecipients
+  EmptyRecipients
+  RecipientIndirection
+  IncorrectPassphrase
+  TimeoutTooLarge
+}
+
+enum RpcCliError <<feature rpc-cli>> {
+  FailedToConnect
+  RequestFailed
+  ...
+}
+
+enum SqliteClientError <<zcash_client_sqlite>> #E8E8E8
+enum "PutBlocksError<SqliteClientError>" as PutBlocksError <<zcash_client_backend>> #E8E8E8
+
+enum LegacyCode {
+  Misc = -1
+  ForbiddenBySafeMode = -2
+  ...
+  WalletBackupRequired = -18
+  ...
+  ClientInvalidIpOrSubnet = -30
+  --
+  with_message(msg) -> ErrorObjectOwned
+}
+
+class ErrorObjectOwned <<jsonrpsee type alias>> #E8E8E8 {
+  alias of ErrorObject<'static>
+}
+
+class LANGUAGE_LOADER <<static>> {
+  FluentLanguageLoader
+  i18n/en-US/zallet_core.ftl
+}
+
+Error *-- Context : owns (Deref)
+Context *-- ErrorKind
+Context ..> Error : From<Context<ErrorKind>>
+ErrorKind ..> Error : From<ErrorKind>
+ErrorKind ..> LANGUAGE_LOADER : Display via fl!
+Error ..> LANGUAGE_LOADER : Display via fl!
+
+ChainError ..> Error : From<ChainError>\n(ErrorKind::Chain.context)
+SyncError ..> Error : From<SyncError>\n(ErrorKind::Sync.context)
+RpcCliError ..> Error : From<RpcCliError>\n(ErrorKind::RpcCli, cfg rpc-cli)
+RpcCliError ..> LANGUAGE_LOADER : Display via fl!
+KeystoreError ..> Context : ErrorKind::Generic.context
+KeystoreError ..> LANGUAGE_LOADER : Display via fl!
+
+SyncError *-- ChainError : SyncError::Chain
+SqliteClientError ..> SyncError : From<SqliteClientError>
+PutBlocksError ..> SyncError : From<PutBlocksError>
+
+KeystoreError ..> LegacyCode : match in unlock_wallet::call
+LegacyCode ..> ErrorObjectOwned : with_message / with_static
+
+@enduml

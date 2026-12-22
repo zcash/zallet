@@ -1,0 +1,98 @@
+@startuml
+!include ../../../engineering-tools/style.puml
+skinparam wrapWidth 260
+title Diagnosis: from symptom to observation to remedy
+
+' evidence: zallet zallet-core/src/commands.rs § `run_on_runtime`
+' evidence: zallet zallet-core/src/commands.rs § `lock_datadir`
+' evidence: zallet zallet-core/src/error.rs § `fmt`
+' evidence: zallet zallet-core/src/components/chain.rs § `branch_incompatibility`
+' evidence: zallet zallet-core/src/components/database.rs § `verify_wallet_network_type`
+' evidence: zallet zallet-core/src/components/database.rs § `latest_recorded_zallet_version`
+' evidence: zallet zallet-core/src/commands/start.rs § `supervise_zallet_tasks`
+' evidence: zallet zallet-core/src/components/sync.rs § `warn-init-consensus-divergence-reached`
+' evidence: zallet zallet-core/src/components/sync.rs § `step_back_to_best_chain`
+' evidence: zallet zallet-core/src/components/sync/error.rs § `WalletTreeDiverged`
+' evidence: zallet zallet-core/src/components/sync/error.rs § `WalletDivergedBelowBirthday`
+' evidence: zallet zallet-core/src/components/sync/status.rs § `ensure_available`
+' evidence: zallet zallet-core/src/components/json_rpc/methods/get_wallet_status.rs § `InWarmup`
+' evidence: zallet zallet-core/src/components/json_rpc/methods/recover_accounts.rs § `chain_height`
+' evidence: zallet zallet-core/src/components/json_rpc/methods/get_new_account.rs § `ScannedPastBirthday`
+' evidence: zallet zallet-core/src/commands/repair/check_witnesses.rs § `check_witnesses`
+' evidence: zallet zallet-core/src/commands/repair/truncate_wallet.rs § `truncate_to_height`
+' evidence: zallet backends/zebra/src/chain.rs § `ZebraChain::new`
+
+start
+:Observe the symptom;
+switch (Where does it appear?)
+case (start exits\nbefore serving)
+  :Read the full stderr error block:
+  the cause is above the issue-tracker lines;
+  switch (Message)
+  case (lock held)
+    :Stop the other process
+    on this data directory;
+  case (config, backend,\nzebra-state, validator)
+    :Correct zallet.toml or
+    the zebrad deployment;
+  case (incompatible\nconsensus)
+    :Compare the listed activation heights,
+    align network and schedule, or upgrade
+    the component whose rules differ;
+  case (network\nmismatch)
+    :Restore consensus.network,
+    or use another data directory;
+  case (incompatible-alpha\nor invalid version)
+    :Preserve the database, check the path,
+    SQLite access and the version row,
+    restore a compatible backup;
+  endswitch
+case (start exits\nafter running)
+  :Read the selected task's result
+  and the signal log;
+  if (exit 0 after warn-init-\nconsensus-divergence-reached?) then (yes)
+    :Align the consensus deployment
+    before restarting;
+  elseif (WalletTreeDiverged?) then (yes)
+    if (checkpoint below rolled_back_to\nand at or above the birthday?) then (yes)
+      :Stop Zallet, repair truncate-wallet
+      to a lower height, check the
+      printed height, restart; <<#F4B728>>
+    else (no)
+      :Use the snapshot or
+      rebuild branch;
+    endif
+  elseif (WalletDivergedBelowBirthday?) then (yes)
+    :Preserve the database and identity,
+    check chain and block metadata,
+    prefer a known-good snapshot, rebuild
+    only accounts the phrases cover;
+  else (signal or other error)
+    :Act on the logged signal
+    or the error text;
+  endif
+case (RPC error)
+  switch (Code)
+  case (-10)
+    :Wait and check getwalletstatus,
+    a wallet with no account
+    needs one created or recovered;
+  case (-2)
+    :Wait for the resync
+    after the rewind;
+  case (-28)
+    :Branch on method and message:
+    summary, chain height, node catch-up,
+    or backend unavailable;
+  endswitch
+case (spend fails:\nmissing witness)
+  :Stop Zallet, repair check-witnesses
+  ~-~-queue-rescan on the same database;
+  if (ranges printed and queued?) then (yes)
+    :Restart and let sync rescan;
+  else (none found)
+    :Investigate the spend's anchor;
+  endif
+endswitch
+stop
+@enduml

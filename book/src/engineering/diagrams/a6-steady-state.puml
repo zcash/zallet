@@ -1,0 +1,63 @@
+@startuml
+!include ../../../engineering-tools/style.puml
+title One steady-state iteration (steady_state_iteration)
+' evidence: zallet zallet-core/src/components/sync.rs § `steady_state_iteration` `update_boundary` `locate_fork_point` `truncate_to_wallet_checkpoint` `stream_blocks_to_tip` `update_chain_tip` `notify_one` `get_mempool_stream` `decrypt_and_store_transaction` `note_progress`
+' evidence: zallet zallet-core/src/components/sync/steps.rs § `scan_block`
+' evidence: zallet zallet-core/src/components/sync/status.rs § `set_tip` `begin_recovery` `set_fully_synced` `mark_tip_reached` `end_recovery`
+
+start
+floating note right
+  A failed assert panics the task;
+  the panic does not reach the
+  error branch of Figure A6-4.
+  An Err from any step returns
+  to that branch.
+end note
+:chain.snapshot(); view.tip() → current_tip;
+if (current_tip ≠ prev_tip\n(height or hash)) then (yes)
+  :boundary.try_update(\nmax(boundary, tip.saturating_sub(100)));
+  :status.set_tip(tip);
+  :locate_fork_point(view, db, prev_tip) → fork;
+  :assert fork.height ≤ current_tip;
+  if (fork ≠ prev_tip) then (yes: reorganization)
+    :assert fork.height < prev_tip;
+    :truncate_to_wallet_checkpoint(fork.height) → resume;
+    :status.begin_recovery(resume.height);
+    :prev_tip = resume;
+  else (no)
+  endif
+  while (next block of\nview.stream_blocks_to_tip(prev_tip + 1)?) is (yes)
+    if (height ≥ shutdown_height) then (yes)
+      :scan_block refuses:
+      return Break(height);
+      stop
+    endif
+    :assert height = prev_tip + 1;
+    :steps::scan_block(block)\n(one put_blocks transaction);
+    :db.update_chain_tip(height);
+    :prev_tip = block;
+  endwhile (stream returned None;\nno check that prev_tip = current_tip)
+  :data_request_signal.notify_one();
+else (no)
+endif
+if (shutdown_height ≤ current_tip) then (yes)
+  :return Break(shutdown_height);
+  stop
+endif
+:status.set_fully_synced(block_fully_scanned);
+:status.mark_tip_reached();
+:status.end_recovery();
+if (view.get_mempool_stream()) then (Some(stream))
+  while (next mempool transaction?) is (yes)
+    :decrypt_and_store_transaction(tx, None);
+    :data_request_signal.notify_one();
+  endwhile (stream ended;\nnext iteration takes a new snapshot)
+elseif (None: tip changed\nthis iteration?) then (yes)
+  :yield_now; sleep 500 ms;
+else (no)
+  :sleep 500 ms;
+endif
+:return Continue
+(caller: tree_recovery.note_progress(prev_tip));
+stop
+@enduml

@@ -1,0 +1,45 @@
+# Acronyms that need no glossary entry: general computing terms a Rust
+# engineer is assumed to know. One per line. Everything else that is written
+# in capitals must be a glossary entry.
+API
+ASCII
+CI
+CLI
+CPU
+DDL
+HTTP
+HTTPS
+ID
+IO
+JSON
+OK
+OS
+PDF
+SQL
+SVG
+TLS
+TOML
+UML
+URI
+URL
+UUID
+YAML
+TODO
+RFC
+MSRV
+FFI
+WAL
+PR
+SIGINT
+SIGTERM
+SIGHUP
+PATH
+ER
+BIP
+GNU
+ARM
+UTC
+UTF
+NOTE
+IE
+DB

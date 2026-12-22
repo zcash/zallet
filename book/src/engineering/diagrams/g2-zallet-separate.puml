@@ -1,0 +1,62 @@
+@startuml
+!include ../../../engineering-tools/style.puml
+title Zallet: the wallet as a separate process beside zebrad
+
+' evidence: zallet zallet-core/src/commands/start.rs § `run_with_config`
+' evidence: zallet zallet-core/src/components/json_rpc.rs § `JsonRpc`
+' evidence: zallet zallet-core/src/components/json_rpc/methods.rs § `WalletRpcImpl`
+' evidence: zallet zallet-core/src/components/json_rpc/methods.rs § `async_ops`
+' evidence: zallet zallet-core/src/components/json_rpc/asyncop.rs § `OperationQueue`
+' evidence: zallet zallet-core/src/components/json_rpc/payments.rs § `broadcast_transactions`
+' evidence: zallet zallet-core/src/components/sync.rs § `WalletSync`
+' evidence: zallet zallet-core/src/components/sync/steps.rs § `put_blocks`
+' evidence: zallet zallet-core/src/components/chain.rs § `ChainView`
+' evidence: zallet zallet-core/src/components/chain.rs § `snapshot`
+' evidence: zallet zallet-core/src/components/keystore.rs § `KeyStore`
+' evidence: zallet zallet-core/src/components/keystore.rs § `decrypt_seed`
+' evidence: zallet zallet-core/src/components/keystore.rs § `KeyStore::new`
+' evidence: zallet zallet-core/src/config.rs § `wallet_path`
+' evidence: zallet zallet-core/src/config.rs § `encryption_identity`
+' evidence: zallet zallet-core/src/components/json_rpc/methods/z_send_many.rs § `verify_transactions`
+' evidence: zcash_client_backend-0.26.0 src/data_api/wallet.rs § `decrypt_and_store_transaction`
+' evidence: zallet zallet-core/src/components/database.rs § `Database`
+' evidence: zallet backends/zebra/src/chain.rs § `ZebraChain`
+' evidence: zallet backends/zebra/src/chain.rs § `ReadStateService`
+' evidence: zallet backends/zebra/src/read_state.rs § `init_read_state_with_syncer`
+' evidence: zebra-rpc-25.0.0 src/sync.rs § `TrustedChainSync`
+' evidence: zallet zallet-core/src/components/sync.rs § `decrypt_and_store_transaction`
+' evidence: zallet backends/zebra/src/chain/rpc.rs § `ValidatorRpcClient`
+' evidence: zallet backends/zebra/src/chain/rpc.rs § `send_raw_transaction`
+
+skinparam linetype polyline
+
+node "zallet-zebra process" {
+  component WalletRpcImpl $ACCENT
+  component OperationQueue
+  component WalletSync $ACCENT
+  component KeyStore
+  component Database
+  component ZebraChain
+}
+database "wallet.db\n(default path, configurable)" as walletdb
+artifact "encryption-identity.txt\n(default path, configurable)" as identity
+
+database "zebra-state (RocksDB)\nwritten by zebrad" as rocks $EXTERNAL
+node "zebrad process" $EXTERNAL {
+  component "indexer gRPC" as grpc $EXTERNAL
+  component "JSON-RPC" as zrpc $EXTERNAL
+}
+
+WalletRpcImpl --> OperationQueue : insert
+WalletRpcImpl --> KeyStore : decrypt_seed
+WalletRpcImpl --> Database : handle
+WalletRpcImpl --> ZebraChain : queued send operation:\nbroadcast_transaction after verification,\nif external.broadcast
+WalletSync --> ZebraChain : snapshot -> ChainView
+WalletSync --> Database : scanned batches: put_blocks;\nmempool tx: decrypt_and_store_transaction\n(backend helper)
+KeyStore --> Database : ext_zallet_keystore_*
+KeyStore --> identity : KeyStore::new:\nplaintext identities, or a\npassphrase-encrypted file\nkept for unlock
+Database --> walletdb : rusqlite
+ZebraChain --> rocks : ReadStateService\n(read-only secondary)
+ZebraChain --> grpc : TrustedChainSync
+ZebraChain --> zrpc : ValidatorRpcClient:\nsendrawtransaction, getrawmempool,\ngetrawtransaction, getblockchaininfo
+@enduml

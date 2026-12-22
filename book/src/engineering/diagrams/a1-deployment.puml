@@ -1,0 +1,55 @@
+@startuml
+' evidence: zallet zallet/src/main.rs § `select_backend`, `locate_backend_binary`, `dispatch`
+' evidence: zallet backends/zebra/src/main.rs § `main`
+' evidence: zallet zallet-core/src/commands.rs § `CONFIG_FILE`, `lock_datadir`, `resolve_config_path`
+' evidence: zallet zallet-core/src/config.rs § `wallet_db_path`, `wallet_path`, `encryption_identity`, `validator_address`, `validator_cookie_path`, `grpc_address`, `zebra_state_path`, `bind`
+' evidence: zallet zallet-core/src/components/json_rpc/server/cookie.rs § `COOKIE_FILENAME`, `generate_cookie`, `CookieGuard`
+' evidence: zallet zallet-core/src/components/json_rpc.rs § `JsonRpc::spawn`, `BindPolicy`
+' evidence: zallet zallet-core/src/components/database.rs § `Database::open`
+' evidence: zallet zallet-core/src/components/keystore.rs § `KeyStore::new`
+' evidence: zallet backends/zebra/src/chain.rs § `ZebraChain::new`
+' evidence: zallet backends/zebra/src/read_state.rs § `init_read_state_service`
+' evidence: zallet backends/zebra/src/chain/rpc.rs § `ValidatorRpcClient`
+' evidence: zebra-state-22.0.0 src/service/finalized_state/disk_db.rs § `open_cf_descriptors_as_secondary`, `secondary_dir`
+' evidence: zebra-rpc-25.0.0 src/sync.rs § `init_read_state_with_syncer`
+!include ../../../engineering-tools/style.puml
+skinparam linetype polyline
+title Zallet deployment on one host (Zebra backend, Unix, default file layout)
+
+node "Client host or same host" as chost #E8E8E8 {
+  artifact "JSON-RPC client" as client
+}
+
+node "Wallet host" as host {
+  node "zallet (launcher)\n«process, replaced by exec on Unix»" as launcher
+  node "zallet-zebra\n«process»\nlistens on rpc.bind (one address, HTTP)\n[rpc.bind set]" as backend #F4B728
+  folder "Data directory\n(--datadir, default $HOME/.zallet, mode 0700 on Unix)" as datadir {
+    artifact "zallet.toml" as conf
+    artifact ".lock" as lock
+    database "wallet.db" as db
+    artifact "encryption-identity.txt" as ident
+    artifact ".cookie\n[rpc.bind set]" as cookie
+  }
+  folder "Temporary directory" as tmp {
+    artifact "zebra-secondary_state-v30-<network>-*\n(removal attempted on drop)" as secondary
+  }
+  node "zebrad\n«process»\nlistens on [rpc] listen_addr (JSON-RPC, HTTP)\nand [rpc] indexer_listen_addr (gRPC, HTTP/2)" as zebrad #E8E8E8
+  database "zebrad state directory\n<zebra_state_path>/state/v30/<network>" as zstate
+  artifact "zebrad cookie file" as zcookie #E8E8E8
+}
+
+client --> backend : JSON-RPC over HTTP to rpc.bind [rpc.bind set],\nHTTP Basic, configured or cookie-file credentials
+launcher ..> conf : reads backend
+launcher --> backend : exec zallet-<backend>
+backend ..> conf : reads
+backend --> lock : exclusive advisory lock
+backend --> db : SQLite, read and write
+backend ..> ident : reads at KeyStore::new [wallet build]
+backend --> cookie : writes at start,\nattempts deletion at normal stop
+backend --> secondary : RocksDB secondary files
+backend ..> zstate : RocksDB secondary, read-only
+backend --> zebrad : gRPC to\nindexer.read_state_service.grpc_address
+backend --> zebrad : JSON-RPC to\nindexer.validator_address
+backend ..> zcookie : read per call\n[indexer.validator_cookie_path set]
+zebrad --> zstate : RocksDB primary, read and write
+@enduml

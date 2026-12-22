@@ -1,0 +1,69 @@
+@startuml
+!include ../../../engineering-tools/style.puml
+skinparam wrapWidth 900
+skinparam linetype polyline
+title Command tree of every backend binary (clap derive types in zallet-core/src/cli.rs)
+
+' evidence: zallet zallet-core/src/cli.rs § `EntryPoint`
+' evidence: zallet zallet-core/src/cli.rs § `ZalletCmd`
+' evidence: zallet zallet-core/src/cli.rs § `RepairCmd`
+' evidence: zallet zallet-core/src/cli.rs § `RegtestCmd`
+' evidence: zallet zallet-core/src/cli.rs § `TruncateWalletCmd`
+' evidence: zallet zallet-core/src/cli.rs § `CheckWitnessesCmd`
+' evidence: zallet zallet-core/src/cli.rs § `GenerateAccountAndMinerAddressCmd`
+' evidence: zallet zallet-core/src/commands.rs § `lock_datadir`
+' evidence: zallet zallet-core/src/commands.rs § `AsyncRunnable`
+' evidence: zallet zallet-core/src/components/database.rs § `Database::open`
+' evidence: zallet zallet-core/src/components/keystore.rs § `KeyStore::new`
+' evidence: zallet zallet-core/src/commands/rpc_cli.rs § `RpcCliCmd`
+' evidence: zallet zallet-core/src/commands/start.rs § `run_with`
+' evidence: zallet zallet-core/src/commands/import_address.rs § `run_with`
+' evidence: zallet zallet-core/src/commands/migrate_zcashd_wallet.rs § `run_with`
+
+class EntryPoint <<Parser>> #F4B728 {
+  verbose: bool
+  datadir: Option<PathBuf>
+  config: Option<PathBuf>
+  cmd: ZalletCmd
+}
+
+enum ZalletCmd <<Subcommand>> {
+  Start(StartCmd)  —  all builds | lock, node, db, keystore (wallet build)
+  ExampleConfig(ExampleConfigCmd)  —  all builds | -
+  MigrateZcashConf(MigrateZcashConfCmd)  —  wallet + zcashd-import | -
+  MigrateZcashdWallet(MigrateZcashdWalletCmd)  —  wallet + zcashd-import | lock, node unless --no-scan, db, keystore
+  GenerateEncryptionIdentity(GenerateEncryptionIdentityCmd)  —  wallet | -
+  InitWalletEncryption(InitWalletEncryptionCmd)  —  wallet | lock, db, keystore
+  GenerateMnemonic(GenerateMnemonicCmd)  —  wallet | lock, db, keystore
+  ImportMnemonic(ImportMnemonicCmd)  —  wallet | lock, db, keystore
+  ExportMnemonic(ExportMnemonicCmd)  —  wallet | lock, db, keystore
+  Backup(BackupCmd)  —  all builds | read-only SQLite copy
+  ConfirmBackup(ConfirmBackupCmd)  —  wallet | lock, db, keystore
+  ImportAddress(ImportAddressCmd)  —  wallet + transparent-key-import | lock, db, node unless --no-rescan
+  AddRpcUser(AddRpcUserCmd)  —  all builds | -
+  Rpc(RpcCliCmd)  —  rpc-cli | HTTP client; wallet-build help is served locally
+  Repair(RepairCmd)  —  all builds
+  Regtest(RegtestCmd)  —  all builds, hidden
+}
+
+enum RepairCmd <<Subcommand>> {
+  TruncateWallet(TruncateWalletCmd)  —  lock, db
+  CheckWitnesses(CheckWitnessesCmd)  —  lock, db
+}
+
+enum RegtestCmd <<Subcommand>> {
+  GenerateAccountAndMinerAddress(GenerateAccountAndMinerAddressCmd)  —  wallet | lock, db, keystore
+}
+
+EntryPoint *-- "1" ZalletCmd : cmd
+ZalletCmd *-- RepairCmd : Repair
+ZalletCmd *-- RegtestCmd : Regtest
+
+legend bottom left
+  Each variant: build condition | resources the command takes.
+  "wallet" = zallet_build = "wallet" (the default); other names are cargo features of zallet-core.
+  lock = datadir lock (lock_datadir); db = Database::open; keystore = KeyStore::new;
+  node = ChainFactory::build. Resources are listed in the order the command takes them.
+  Every leaf command implements AsyncRunnable and runs through run_on_runtime.
+endlegend
+@enduml

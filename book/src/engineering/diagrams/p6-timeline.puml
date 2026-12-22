@@ -1,0 +1,38 @@
+@startuml
+!include ../../../engineering-tools/style.puml
+title Network upgrades in NETWORK_UPGRADES, in activation order (Mainnet heights)
+' evidence: zallet zallet-core/src/network.rs § `NETWORK_UPGRADES`
+' evidence: zcash_protocol-0.12.1 src/consensus.rs § `activation_height` `TryFrom<u32> for BranchId` `UPGRADES_IN_ORDER`
+
+skinparam ranksep 18
+left to right direction
+
+package "Final deployment ZIPs, listed in protocol specification §6" {
+  rectangle "Overwinter\n0x5BA81B19\n347,500" as Overwinter
+  rectangle "Sapling\n0x76B809BB\n419,200" as Sapling
+  rectangle "Blossom\n0x2BB40E60\n653,600" as Blossom
+  rectangle "Heartwood\n0xF5B9230B\n903,000" as Heartwood
+  rectangle "Canopy\n0xE9FF75A6\n1,046,400" as Canopy
+  rectangle "Nu5\n0xC2D6D0B4\n1,687,104" as Nu5
+  rectangle "Nu6\n0xC8E71055\n2,726,400" as Nu6
+  rectangle "Nu6_1\n0x4DEC4DF0\n3,146,400" as Nu6_1
+  rectangle "Nu6_2\n0x5437F330\n3,364,600" as Nu6_2
+  rectangle "Nu6_3\n0x37A5165B\n3,428,143" as Nu6_3
+  rectangle "Nu7\n0x77190AD9\n3,543,405" as Nu7
+}
+package "Draft deployment ZIP, not in the specification" {
+  rectangle "Nu8\n0x42E13092\n3,685,000" as Nu8 #F4B728
+}
+
+Overwinter --> Sapling
+Sapling --> Blossom
+Blossom --> Heartwood
+Heartwood --> Canopy
+Canopy --> Nu5
+Nu5 --> Nu6
+Nu6 --> Nu6_1
+Nu6_1 --> Nu6_2
+Nu6_2 --> Nu6_3
+Nu6_3 --> Nu7
+Nu7 --> Nu8
+@enduml

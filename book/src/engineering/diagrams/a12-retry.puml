@@ -1,0 +1,64 @@
+@startuml
+!include ../../../engineering-tools/style.puml
+title migrate-zcashd-wallet: what a rerun does after a failure
+' evidence: zallet zallet-core/src/commands/migrate_zcashd_wallet.rs § `migrate_zcashd_wallet` `minted_seed` `existing_zcashd_sourced_accounts` `check_reimport` `mint_legacy_mnemonic` `remove_provisional_mnemonic` `finish_import` `account_watch_pubkeys` `ZCASHD_MNEMONIC_SOURCE` `ZCASHD_LEGACY_SOURCE`
+' evidence: zallet zallet-core/src/components/keystore.rs § `encrypt_and_store_mnemonic` `encrypt_and_store_legacy_seed` `store_encrypted_standalone_transparent_keys` `encrypt_and_store_standalone_sapling_key`
+' evidence: zcash_client_sqlite-0.24.0 src/zewif.rs § `import_wallet` `transactionally` `register_transparent_keys`
+' evidence: zcash_client_sqlite-0.24.0 src/wallet.rs § `StandaloneImportConflict` `import_standalone_transparent_script`
+
+start
+:operator reruns migrate-zcashd-wallet
+on the same wallet.db;
+if (seedless wallet?) then (yes)
+  :mint_legacy_mnemonic() in memory:
+  new fingerprint;
+else (no: mnemonic or legacy seed)
+  :same fingerprint as the failed run;
+endif
+:existing = seed fingerprints of Derived accounts
+with key_source zcashd_mnemonic or zcashd_legacy
+(no keystore, history or completion marker read);
+if (existing is empty?) then (yes: no qualifying fingerprint)
+  :write K again
+  (ON CONFLICT: no duplicate rows);
+  :attempt A;
+  note right
+    the previous run's minted phrase
+    may never have been stored,
+    may have been removed, or may remain
+  end note
+  stop
+else (no: at least one qualifying fingerprint)
+endif
+if (--allow-multiple-wallet-imports?) then (no)
+  :MultiImportDisabled
+  nothing written;
+  end
+else (yes)
+endif
+if (incoming fingerprint in existing?) then (yes: mnemonic or legacy seed)
+  :DuplicateImport
+  nothing written;
+  end
+else (no: seedless, new minted fingerprint)
+endif
+:write K, then second import_wallet();
+if (A returns an error?) then (yes)
+  :StandaloneImportConflict for a spending key
+  or redeem script held by the first account,
+  or another A error; A rolled back;
+  :attempt cleanup of the new phrase;
+  end
+else (no)
+  :second legacy account committed;
+  :P for the new accounts: watch pubkeys
+  held by the first account are skipped;
+  :report verdict;
+  stop
+endif
+legend bottom
+  Derived from source at the baseline; not executed.
+  No operation resumes P for the accounts of the first import.
+  A permitted seedless reimport starts a new import on different accounts.
+endlegend
+@enduml

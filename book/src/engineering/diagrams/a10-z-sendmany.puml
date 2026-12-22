@@ -1,0 +1,89 @@
+@startuml
+!include ../../../engineering-tools/style.puml
+title A10-1. z_sendmany: proposal in the request, build and broadcast in an asynchronous operation
+' evidence: zallet zallet-core/src/components/json_rpc/methods.rs § `WalletRpcServer`
+' evidence: zallet zallet-core/src/components/json_rpc/methods.rs § `ensure_synced`
+' evidence: zallet zallet-core/src/components/sync/status.rs § `ensure_available`
+' evidence: zallet zallet-core/src/components/json_rpc/asyncop.rs § `OperationQueue::check_capacity`
+' evidence: zallet zallet-core/src/components/json_rpc/asyncop.rs § `OperationQueue::insert`
+' evidence: zallet zallet-core/src/components/json_rpc/asyncop.rs § `AsyncOperation::new`
+' evidence: zallet zallet-core/src/components/json_rpc/methods/z_send_many.rs § `call`
+' evidence: zallet zallet-core/src/components/json_rpc/methods/z_send_many.rs § `run`
+' evidence: zallet zallet-core/src/components/json_rpc/payments.rs § `build_request`
+' evidence: zallet zallet-core/src/components/json_rpc/payments.rs § `get_account_for_address`
+' evidence: zallet zallet-core/src/components/json_rpc/payments.rs § `get_legacy_pool_account`
+' evidence: zallet zallet-core/src/error.rs § `fmt`
+' evidence: zallet zallet-core/src/components/json_rpc/payments.rs § `propose_and_check`
+' evidence: zallet zallet-core/src/components/json_rpc/payments.rs § `verify_transactions`
+' evidence: zallet zallet-core/src/components/json_rpc/payments.rs § `broadcast_transactions`
+' evidence: zallet zallet-core/src/components/json_rpc/methods/pczt_common.rs § `PROVING_SLOTS`
+' evidence: zallet zallet-core/src/components/keystore.rs § `decrypt_seed`
+' evidence: zcash_client_backend-0.26.0 src/data_api/wallet.rs § `create_proposed_transactions`
+' evidence: zcash_client_backend-0.26.0 src/data_api/wallet.rs § `store_transactions_to_be_sent`
+' evidence: zcash_client_sqlite-0.24.0 src/lib.rs § `store_transactions_to_be_sent`
+' evidence: zcash_client_sqlite-0.24.0 src/lib.rs § `reserve_next_n_ephemeral_addresses`
+' evidence: zcash_client_backend-0.26.0 src/data_api/wallet.rs § `witness_at_checkpoint_id_caching`
+' evidence: zallet backends/zebra/src/chain.rs § `broadcast_transaction`
+' evidence: zallet backends/zebra/src/chain/rpc.rs § `send_raw_transaction`
+
+participant "Client" as C #E8E8E8
+participant "WalletRpcImpl" as R
+participant "OperationQueue" as Q
+participant "z_send_many::call" as Z #F4B728
+participant "KeyStore" as K
+participant "z_send_many::run\n(operation task)" as RUN #F4B728
+participant "create_proposed_transactions\n(zcash_client_backend)" as CPT #E8E8E8
+database "wallet.db" as DB
+participant "ZebraChain" as ZC
+participant "zebrad" as N #E8E8E8
+
+C -> R : z_sendmany(fromaddress, amounts,\nminconf, fee, privacy_policy)
+R -> R : ensure_synced()\n[CatchingUp: -10, Recovering: -2]
+R -> Q : check_capacity(), advisory\n[full and no finished operation: -7]
+R -> Z : call(...)
+Z -> Z : fee check [-8]; build_request(amounts) [-8, -3]
+Z -> DB : get_account_for_address /\nget_legacy_pool_account [-5, -11, -4, -20]
+Z -> DB : propose_and_check() (read only)\n[-8, -4, -1]
+Z -> K : decrypt_seed(seed_fingerprint)\n[no derivation: -5; locked keystore\nat this baseline, or other: -20]
+Z --> R : (ContextInfo, run future)
+R -> Q : insert(context, future)\n[full of unfinished operations: -7]
+par
+  Q -> RUN : AsyncOperation::new spawns task
+else
+  R --> C : "opid-<uuid>"
+end
+note over C, R #FFF8DC : The caller has an operation ID;\nthe task may already have progressed.
+
+== asynchronous operation (state Executing) ==
+RUN -> RUN : PROVING_SLOTS.acquire()
+RUN -> CPT : create_proposed_transactions(spending_keys,\nOvkPolicy::Sender, proposal, expiry None)
+loop each proposal step
+  opt step has transparent change or ephemeral outputs
+    group separate transaction per call
+      CPT -> DB : reserve_next_n_ephemeral_addresses /\nreserve_next_n_internal_addresses
+    end
+  end
+  CPT -> DB : witness_at_checkpoint_id_caching\n(tree cache may commit)
+  CPT -> CPT : build, prove, sign the step
+end
+group one database transaction
+  CPT -> DB : store_transactions_to_be_sent(all steps)
+end
+note right of DB : Database commit: transactions stored,\ninputs counted as spent while unexpired.
+RUN -> RUN : drop permit
+RUN -> DB : verify_transactions(ufvk from seed)\n[-4, -20; transactions stay stored]
+RUN -> RUN : drop connection
+loop each transaction, if external.broadcast
+  RUN -> ZC : broadcast_transaction(tx)
+  ZC -> N : sendrawtransaction(hex)
+  alt reply received
+    N --> ZC : txid, or rejection
+  else transport failure
+    ZC -> ZC : no reply: node status\nunknown to Zallet
+  end
+  note right of N : First error stops the loop (-4);\nlater transactions are not submitted.
+end
+RUN -> Q : run returns to the operation wrapper, which records\nSuccess(SendResult) or Failed(error)
+C -> R : z_getoperationstatus / z_getoperationresult
+R --> C : status, result or error
+@enduml

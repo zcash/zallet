@@ -1,0 +1,98 @@
+@startuml
+!include ../../../engineering-tools/style.puml
+title PCZT roles as carried out by the Zallet JSON-RPC methods
+
+' evidence: zallet zallet-core/src/components/json_rpc/methods/pczt_create.rs § `build_pczt`
+' evidence: zallet zallet-core/src/components/json_rpc/methods/pczt_create.rs § `create_pczt_from_proposal`
+' evidence: zallet zallet-core/src/components/json_rpc/methods/pczt_create.rs § `Updater`
+' evidence: zallet zallet-core/src/components/json_rpc/methods/pczt_inspect.rs § `InspectResult`
+' evidence: zallet zallet-core/src/components/json_rpc/methods/pczt_prove.rs § `Prover`
+' evidence: zallet zallet-core/src/components/json_rpc/methods/pczt_prove.rs § `create_sapling_proofs`
+' evidence: zallet zallet-core/src/components/json_rpc/methods/pczt_sign.rs § `check_privacy_policy`
+' evidence: zallet zallet-core/src/components/json_rpc/methods/pczt_sign.rs § `read_signing_hints`
+' evidence: zallet zallet-core/src/components/json_rpc/methods/pczt_sign.rs § `Signer`
+' evidence: zallet zallet-core/src/components/json_rpc/methods/pczt_sign.rs § `err-pczt-strict-unsigned`
+' evidence: zallet zallet-core/src/components/json_rpc/methods/pczt_combine.rs § `Combiner`
+' evidence: zallet zallet-core/src/components/json_rpc/methods/pczt_extract.rs § `wallet_created`
+' evidence: zallet zallet-core/src/components/json_rpc/methods/pczt_extract.rs § `SpendFinalizer`
+' evidence: zallet zallet-core/src/components/json_rpc/methods/pczt_extract.rs § `TransactionExtractor`
+' evidence: zallet zallet-core/src/components/json_rpc/methods/pczt_extract.rs § `extract_and_store_transaction_from_pczt`
+' evidence: zallet zallet-core/src/components/json_rpc/methods/pczt_common.rs § `PROP_BACKEND_PROPOSAL_INFO`
+' evidence: zallet zallet-core/src/components/json_rpc/methods.rs § `pczt_combine`
+' evidence: zcash_client_backend-0.26.0 src/data_api/wallet.rs § `create_pczt_from_proposal`
+' evidence: zcash_client_backend-0.26.0 src/data_api/wallet.rs § `update_sapling_with`
+' evidence: sapling-crypto-0.10.0 src/pczt/prover.rs § `MissingProofGenerationKey`
+' evidence: pczt-0.11.0 src/roles/tx_extractor/mod.rs § `extract`
+
+|w| Zallet, wallet build\n(wallet database, keystore)
+|a| Any build\n(no wallet database access,\nno spending keys)
+|x| Outside Zallet
+
+|w|
+start
+:**pczt_create**
+Creator, Constructor, IO Finalizer, Updater
+----
+propose_and_check
+create_pczt_from_proposal
+Updater: zallet.v1.* fields;
+note right
+  Adds no Sapling proof
+  generation key: for a real
+  Sapling spend, pczt_prove
+  then fails with -25.
+end note
+|a|
+:**pczt_inspect** (optional)
+no role; reads only;
+if (prove and sign in parallel?) then (yes, optional)
+  fork
+    |a|
+    :**pczt_prove**
+    Prover
+    ----
+    only the missing Sapling,
+    Orchard and Ironwood proofs;
+  fork again
+    |w|
+    :**pczt_sign**
+    Signer
+    ----
+    check_privacy_policy
+    read hints; decrypt seed if hinted
+    attempt supported inputs
+    report unsigned, or -25 if strict;
+  end fork
+  |a|
+  :**pczt_combine**
+  Combiner
+  ----
+  merges 1 to 20 PCZTs;
+else (no)
+  |a|
+  :**pczt_prove**, then **pczt_sign**
+  (wallet build) on the same PCZT,
+  in sequence;
+endif
+|w|
+:**pczt_extract**
+Spend Finalizer, Transaction Extractor;
+note right
+  May also receive an externally
+  supplied or redacted PCZT.
+end note
+if (proposal_info key\npresent?) then (yes)
+  :extract_and_store_transaction_from_pczt
+  finalize, extract, verify, store;
+  :reread and serialize
+  result: stored = true;
+else (no)
+  :SpendFinalizer, TransactionExtractor
+  finalize, extract, verify
+  result: stored = false;
+endif
+|x|
+:submit the transaction hex
+to a full node;
+stop
+@enduml

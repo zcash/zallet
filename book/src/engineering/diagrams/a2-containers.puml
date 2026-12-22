@@ -1,0 +1,51 @@
+@startuml
+' evidence: zallet zallet/src/main.rs § `select_backend`, `dispatch`
+' evidence: zallet backends/zebra/src/main.rs § `main`
+' evidence: zallet zallet-core/src/application.rs § `boot`
+' evidence: zallet zallet-core/src/components/database.rs § `Database::open`
+' evidence: zallet zallet-core/src/components/keystore.rs § `KeyStore::new`
+' evidence: zallet zallet-core/src/components/json_rpc/server.rs § `spawn`
+' evidence: zallet backends/zebra/src/chain.rs § `ZebraChain::new`
+' evidence: zallet backends/zebra/src/read_state.rs § `init_read_state_service`
+' evidence: zallet backends/zebra/src/chain/rpc.rs § `ValidatorRpcClient`
+!include <C4/C4_Container>
+!include ../../../engineering-tools/style.puml
+UpdateElementStyle("container", $bgColor="#FFFFFF", $fontColor="#1A1A1A", $borderColor="#333333")
+UpdateElementStyle("person", $bgColor=$EXTERNAL, $fontColor="#1A1A1A", $borderColor="#333333")
+UpdateElementStyle("external_system", $bgColor=$EXTERNAL, $fontColor="#1A1A1A", $borderColor="#333333")
+UpdateElementStyle("external_container", $bgColor=$EXTERNAL, $fontColor="#1A1A1A", $borderColor="#333333")
+UpdateRelStyle($textColor="#1A1A1A", $lineColor="#333333")
+AddElementTag("accent", $bgColor=$ACCENT, $fontColor="#1A1A1A", $borderColor="#333333")
+AddElementTag("store", $bgColor=$STORE, $fontColor="#1A1A1A", $borderColor="#333333")
+HIDE_STEREOTYPE()
+skinparam nodesep 90
+title Zallet: containers (wallet build, RPC enabled)
+
+Person(operator, "Operator", "Runs commands, edits the configuration")
+System_Ext(client, "JSON-RPC client", "Integrating application")
+
+System_Boundary(zallet, "Zallet") {
+  Container(launcher, "zallet", "Rust binary, root workspace", "Launcher: reads the backend key and executes the backend binary")
+  Container(backend, "zallet-zebra", "Rust binary, backends/zebra workspace; statically links zallet-core", "The wallet: commands, sync engine, keystore [wallet build], JSON-RPC server [rpc.bind set], Zebra chain backend", $tags="accent")
+  ContainerDb(conf, "zallet.toml", "TOML file", "Configuration, including the backend key", $tags="store")
+  ContainerDb(db, "wallet.db", "SQLite file", "Wallet schema of zcash_client_sqlite plus the ext_zallet_* tables, which hold age-encrypted key material", $tags="store")
+  ContainerDb(ident, "encryption-identity.txt", "age identity file", "Decrypts the key material in wallet.db", $tags="store")
+}
+
+System_Boundary(node, "Full node (same host)") {
+  Container_Ext(zebrad, "zebrad", "Rust binary", "Validates the chain; serves JSON-RPC and the indexer gRPC")
+  ContainerDb_Ext(zstate, "zebrad state", "RocksDB directory", "Finalized chain state")
+}
+
+Rel_R(operator, launcher, "Runs", "command line")
+Rel(client, backend, "Calls wallet methods [rpc.bind set]", "JSON-RPC over HTTP")
+Rel(launcher, conf, "Reads backend")
+Rel(launcher, backend, "Executes the backend", "exec on Unix; child process elsewhere")
+Rel(backend, conf, "Reads")
+Rel(backend, db, "Reads and writes", "SQLite")
+Rel(backend, ident, "Reads at start", "wallet build")
+Rel(backend, zstate, "Reads finalized state", "RocksDB secondary, read-only")
+Rel(backend, zebrad, "Follows the non-finalized tip", "indexer gRPC")
+Rel(backend, zebrad, "Node information, mempool, submission", "JSON-RPC")
+Rel(zebrad, zstate, "Writes", "RocksDB primary")
+@enduml

@@ -1,0 +1,37 @@
+@startuml
+!include ../../../engineering-tools/style.puml
+title Upstream schema, group 6: scan queue, locators and request queue
+' evidence: zcash_client_sqlite-0.24.0 src/wallet/db.rs § `TABLE_SCAN_QUEUE`
+' evidence: zcash_client_sqlite-0.24.0 src/wallet/db.rs § `TABLE_TX_LOCATOR_MAP`
+' evidence: zcash_client_sqlite-0.24.0 src/wallet/db.rs § `TABLE_NULLIFIER_MAP`
+' evidence: zcash_client_sqlite-0.24.0 src/wallet/db.rs § `TABLE_TX_RETRIEVAL_QUEUE`
+hide circle
+skinparam linetype polyline
+
+entity scan_queue #DDEBF7 {
+  * block_range_start <<unique>>
+  * block_range_end <<unique>>
+  * priority
+}
+entity tx_locator_map #DDEBF7 {
+  * (block_height, tx_index) <<PK>>
+  --
+  * txid <<unique>>
+}
+entity nullifier_map #DDEBF7 {
+  * spend_pool
+  * nf
+  * block_height, tx_index <<FK>>
+}
+entity tx_retrieval_queue #DDEBF7 {
+  * txid
+  * query_type : 0 status, 1 enhancement
+  dependent_transaction_id <<FK>>
+}
+entity transactions #E8E8E8 {
+  * id_tx <<PK>>
+}
+
+tx_locator_map ||--o{ nullifier_map : "(block_height, tx_index)\nON DELETE CASCADE"
+transactions |o--o{ tx_retrieval_queue : "dependent_transaction_id\nCASCADE"
+@enduml

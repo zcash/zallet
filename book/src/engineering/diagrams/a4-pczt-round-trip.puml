@@ -1,0 +1,71 @@
+@startuml
+!include ../../../engineering-tools/style.puml
+title A4-5. Partially created transaction round trip: create, prove, sign, extract
+' evidence: zallet zallet-core/src/components/json_rpc/methods.rs § `WalletRpcServer`
+' evidence: zallet zallet-core/src/components/json_rpc/methods.rs § `RpcServer`
+' evidence: zallet zallet-core/src/components/json_rpc/methods.rs § `ensure_synced`
+' evidence: zallet zallet-core/src/components/json_rpc/methods/pczt_create.rs § `call`
+' evidence: zallet zallet-core/src/components/json_rpc/methods/pczt_create.rs § `build_pczt`
+' evidence: zallet zallet-core/src/components/json_rpc/methods/pczt_prove.rs § `call`
+' evidence: zallet zallet-core/src/components/json_rpc/methods/pczt_sign.rs § `check_privacy_policy`
+' evidence: zallet zallet-core/src/components/json_rpc/methods/pczt_sign.rs § `call`
+' evidence: zallet zallet-core/src/components/json_rpc/methods/pczt_extract.rs § `call`
+' evidence: zallet zallet-core/src/components/json_rpc/methods/pczt_common.rs § `PROVING_SLOTS`
+' evidence: zallet zallet-core/src/components/keystore.rs § `decrypt_seed`
+' evidence: zcash_client_backend-0.26.0 src/data_api/wallet.rs § `create_pczt_from_proposal`
+' evidence: zcash_client_backend-0.26.0 src/data_api/wallet.rs § `extract_and_store_transaction_from_pczt`
+' evidence: zcash_client_sqlite-0.24.0 src/lib.rs § `store_transactions_to_be_sent`
+
+participant "Client" as C #E8E8E8
+participant "WalletRpcImpl" as R
+participant "pczt_create::call" as PC #F4B728
+participant "pczt_prove::call" as PP
+participant "pczt_sign::call" as PS
+participant "KeyStore" as K
+participant "pczt_extract::call" as PE
+database "wallet.db" as DB
+
+C -> R : pczt_create(from, amounts, minconf,\nprivacy_policy, fund_source)
+R -> R : ensure_synced()
+R -> PC : call(...)
+PC -> DB : propose_and_check (read only)
+opt change requires a transparent address
+  group separate transaction per reservation
+    PC -> DB : create_pczt_from_proposal:\nreserve transparent addresses
+  end
+end
+PC -> PC : Updater: zallet.v1.privacy_policy;\nsigning hints where derivation\nmetadata is available
+PC --> C : {pczt, privacy_policy}
+note over C, PC : Nothing stored as a transaction;\ninputs not locked.
+C -> R : pczt_prove(pczt) (no sync gate)
+R -> PP : call
+PP -> PP : decode; choose circuit and required proofs;\nthen PROVING_SLOTS
+PP -> PP : create the required proofs with proving keys\n(no wallet database, no wallet spending keys)
+PP --> C : {pczt, sapling_proven,\norchard_proven, ironwood_proven}
+C -> R : pczt_sign(pczt, privacy_policy, strict) (no sync gate)
+R -> PS : call
+opt policy recorded in the PCZT
+  PS -> PS : check_privacy_policy [-8]
+end
+opt signing hints present
+  PS -> K : decrypt_seed(hinted fingerprint)
+  K --> PS : seed, or failure (locked included):\nno key, nothing signed
+end
+PS --> C : {pczt, counts, unsigned indexes}\n[strict and a reported unsigned list non-empty: -25]
+C -> R : pczt_extract(pczt)
+R -> R : ensure_synced()
+R -> PE : call
+PE -> PE : proposal_info present?;\nthen PROVING_SLOTS; then a connection
+alt proposal_info present
+  PE -> PE : extract_and_store_transaction_from_pczt:\nfinalize spends, verify [-25]
+  group one database transaction
+    PE -> DB : store_transactions_to_be_sent
+  end
+  PE -> DB : get_transaction; serialize\n[-20, -22; transaction stays stored]
+  PE --> C : {hex, txid, stored: true}
+else proposal_info absent
+  PE -> PE : finalize spends; extract and verify
+  PE --> C : {hex, txid, stored: false}
+end
+note over C, PE : No Zallet method broadcasts this result;\nthe client submits the hex elsewhere.
+@enduml

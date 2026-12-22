@@ -1,0 +1,57 @@
+@startuml
+!include ../../../engineering-tools/style.puml
+title Scan of one block at height h (steps::scan_block)
+' evidence: zallet zallet-core/src/components/sync/steps.rs § `scan_block` `tree_state_as_of` `queue_block` `SpendIdentifiers` `get_transparent_receiver_accounts` `put_blocks` `BlockMetadata`
+' evidence: zallet zallet-core/src/components/sync.rs § `batch_decryptor` `ScanningKeys`
+' evidence: zcash_client_backend-0.26.0 src/sync/decryptor.rs § `queue_block` `run` `process_transaction`
+' evidence: zcash_client_backend-0.26.0 src/scanning/full.rs § `scan_block` `process_transaction` `BlockHeightDiscontinuity` `PrevHashMismatch` `find_spent` `find_transparent_spends` `find_received`
+' evidence: zcash_client_backend-0.26.0 src/scanning.rs § `find_received` `Retention`
+' evidence: zcash_client_backend-0.26.0 src/data_api/ll/wallet.rs § `put_blocks` `put_blocks_rows` `batch_checkpoints` `checkpoint_floor` `keeps_checkpoint` `notify_scan_complete`
+' evidence: zcash_client_sqlite-0.24.0 src/lib.rs § `put_blocks` `transactionally`
+' evidence: zcash_client_sqlite-0.24.0 src/wallet/scanning.rs § `scan_complete` `mark_stabilized_notes`
+
+participant "steps::scan_block" as step #F4B728
+participant "ChainView" as view #E8E8E8
+participant "WalletDecryptorHandle\n/ Engine" as dec
+participant "full::scan_block" as full
+participant "DbConnection\n(WalletDb)" as db #DDEBF7
+
+step -> view : tree_state_as_of(h − 1)
+view --> step : ChainState (final frontiers of\nSapling, Orchard, Ironwood at h − 1)
+step -> dec : queue_block(block)
+dec --> step : oneshot receiver
+activate dec
+note over dec
+  BatchRunners::process_transaction
+  batches all outputs or actions in
+  their pool's domain against the
+  available ivks for that protocol;
+  first valid match per output
+end note
+step -> db : SpendIdentifiers::unspent,\nget_transparent_receiver_accounts
+db --> step : tracked nullifiers and outpoints,\nwallet transparent addresses
+dec --> step : (ScanningKeys, header, decryption results)
+deactivate dec
+step -> full : scan_block(h, header, vtx, keys,\nspend_ids, prior BlockMetadata, lookup)
+note over full
+  check height and prev_hash
+  against prior BlockMetadata;
+  find_spent: pool-specific nullifiers;
+  find_transparent_spends:
+  non-coinbase prevouts;
+  find_received: note, nullifier,
+  position, Retention
+end note
+full --> step : ScannedBlock
+step -> db : put_blocks(from_state, [ScannedBlock])
+group one SQLite transaction (transactionally)
+  db -> db : put_blocks_rows: blocks, transactions,\nreceived notes, spends, retrieval queue
+  db -> db : insert frontier and commitments\ninto each pool tree; checkpoint h\nwhen above the checkpoint floor\nor on a retained grid
+  db -> db : notify_scan_complete(h .. h + 1,\nnote_positions): mark interval\nScanned, prioritize adjacent\nwitness work, mark_stabilized_notes
+end
+alt success
+  db --> step : Ok
+else error in any step
+  db --> step : Err; the whole batch rolls back,\nincluding rows written\nbefore tree insertion
+end
+@enduml

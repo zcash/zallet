@@ -1,0 +1,102 @@
+@startuml
+!include ../../../engineering-tools/style.puml
+title Key material encryption: from identity file to decrypted secret
+' evidence: zallet zallet-core/src/commands/generate_encryption_identity.rs § `write_identity_file` `encrypt_identity` `output_path`
+' evidence: zallet zallet-core/src/commands/init_wallet_encryption.rs § `decrypt_identity_file` `from_file` `write_recipients_file` `initialize_recipients`
+' evidence: zallet zallet-core/src/components/keystore.rs § `canonicalize_recipients_file` `initialize_recipients` `encryptor` `maybe_encryptor` `encrypt_string` `encrypt_secret` `decrypt_mnemonic` `decrypt_legacy_seed` `decrypt_standalone_sapling_key` `decrypt_standalone_transparent_keys` `decrypt_string` `decrypt_secret_bytes` `decrypt_standalone_sapling_extsk` `decrypt_standalone_transparent_privkey` `mnemonic_matches_fingerprint` `seed_matches_fingerprint` `INSERT_STANDALONE_SAPLING_KEY_SQL`
+' evidence: zallet zallet-core/src/components/keystore/zewif.rs § `KeyStoreSecretSink` `encryptor`
+' evidence: zallet zallet-core/src/components/keystore/db.rs § `TABLE_AGE_RECIPIENTS` `TABLE_MNEMONICS`
+
+partition "1. Set-up (operator, once)" {
+  :generate-encryption-identity;
+  if (passphrase requested?) then (yes)
+    :encrypt_identity()
+    passphrase-encrypted, armored;
+  else (no)
+    :plain age identity file;
+  endif
+  if (--output -?) then (yes)
+    :write to standard output;
+  else (no)
+    :write_identity_file()
+    default encryption-identity.txt or --output path,
+    owner-only, no overwrite;
+  endif
+  :init-wallet-encryption;
+  if (decrypt_identity_file(UiCallbacks)) then (encrypted file)
+    :prompt for the passphrase, decrypt;
+  else (plain file: None)
+    :IdentityFile::from_file()
+    read the file again;
+  endif
+  :write_recipients_file()
+  canonicalize_recipients_file();
+  :initialize_recipients()
+  one transaction: COUNT(*) = 0, then INSERT each
+  into ext_zallet_keystore_age_recipients;
+}
+
+partition "2. Store a secret (keystore locked or unlocked)" {
+  if (caller holds an Encryptor?\n(migration sink, transparent keys)) then (no)
+    :encryptor(): read the recipients
+    when constructing the Encryptor;
+    if (no recipient rows?) then (yes)
+      :KeystoreError::MissingRecipients;
+      stop
+    else (no)
+    endif
+  else (yes)
+    :reuse it;
+  endif
+  :encrypt_string() or encrypt_secret()
+  one ciphertext, to the Encryptor's recipients;
+  switch (material)
+  case (mnemonic)
+    :INSERT, on conflict keep the ciphertext,
+    backup_confirmed = old OR new;
+  case (legacy seed)
+    :INSERT, on conflict do nothing;
+  case (Sapling key)
+    :INSERT, on conflict
+    replace the ciphertext;
+  case (transparent key)
+    :INSERT, on conflict do nothing;
+  endswitch
+}
+
+partition "3. Use a secret (needs identities in memory)" {
+  if (identities.is_empty()?) then (yes)
+    :err-wallet-locked;
+    stop
+  else (no)
+  endif
+  switch (material)
+  case (mnemonic or legacy seed)
+    :SELECT ciphertext by fingerprint;
+    :decrypt_string() or decrypt_secret_bytes();
+    :check: reproduces the fingerprint;
+  case (Sapling key)
+    :SELECT every (dfvk, ciphertext);
+    if (first valid dfvk that\ndecrypts the address?) then (none)
+      :Ok(None);
+      stop
+    else (found)
+    endif
+    :decrypt_standalone_sapling_extsk();
+    :check: viewing key equals dfvk;
+  case (transparent keys)
+    :SELECT ciphertext per pubkey,
+    pubkeys with no row omitted;
+    :decrypt_standalone_transparent_privkey();
+    :check: public key equals pubkey;
+  endswitch
+  if (check passed?) then (no)
+    :err-keystore-key-material-mismatch;
+    stop
+  else (yes)
+    :typed result returned to the caller:
+    SecretString (phrase), SecretVec (seed),
+    ExtendedSpendingKey, Vec<SecretKey>;
+  endif
+}
+@enduml

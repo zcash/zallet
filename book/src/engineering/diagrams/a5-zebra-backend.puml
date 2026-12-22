@@ -1,0 +1,53 @@
+@startuml
+!include ../../../engineering-tools/style.puml
+title Zebra backend: components and the calls between them
+' evidence: zallet backends/zebra/src/chain.rs § `ZebraChain` `ZebraChainView` `reader` `reported_upgrades` `broadcast_transaction` `get_mempool_stream` `get_transaction` `get_transaction_status`
+' evidence: zallet backends/zebra/src/chain/reader.rs § `ReadStateChainReader` `call` `oneshot`
+' evidence: zallet backends/zebra/src/chain/rpc.rs § `ValidatorRpcClient` `get_blockchain_info` `get_raw_mempool` `get_raw_transaction` `send_raw_transaction` `build_client` `__cookie__`
+' evidence: zallet backends/zebra/src/read_state.rs § `init_read_state_service` `init_read_state_with_syncer` `AbortOnDrop`
+' evidence: zebra-rpc-25.0.0 src/sync.rs § `init_read_state_with_syncer` `TrustedChainSync` `non_finalized_state_sender` `try_catch_up_with_primary` `get_block` `update_finalized_chain_tip` `fill_finalized_gap` `subscribe_to_non_finalized_state_change` `update_channels`
+' evidence: zebra-state-22.0.0 src/service.rs § `ReadStateService` `init_read_only` `latest_best_chain` `latest_non_finalized_state`
+' evidence: zebra-state-22.0.0 src/service/finalized_state/disk_db.rs § `open_cf_descriptors_as_secondary` `try_catch_up_with_primary`
+
+skinparam linetype polyline
+skinparam nodesep 60
+skinparam ranksep 70
+
+package "zallet-zebra process" {
+  component ZebraChain #F4B728
+  component ZebraChainView #F4B728
+  component ReadStateChainReader
+  component ValidatorRpcClient
+  package "zebra-state / zebra-rpc (in process)" {
+    component ReadStateService
+    component TrustedChainSync
+    component "update_finalized_chain_tip\n(until the first streamed block)" as FinTip
+    database "finalized state\n(RocksDB secondary,\ntemporary secondary dir)" as Secondary #DDEBF7
+    collections "latest NonFinalizedState\n(watch channel, all chains)" as Watch
+  }
+}
+
+node "zebrad (indexer feature)" as Zebrad #E8E8E8 {
+  database "zebra state database\n<zebra_state_path>/state/v30/<network>" as Primary #DDEBF7
+  interface "indexer gRPC" as Grpc #E8E8E8
+  interface "JSON-RPC" as JsonRpc #E8E8E8
+  file "cookie file" as Cookie #E8E8E8
+}
+
+ZebraChain --> ReadStateChainReader : reader()\nsubtree roots, Tip
+ZebraChainView --> ReadStateChainReader : ChainReader methods
+ReadStateChainReader --> ReadStateService : ReadRequest\n(oneshot)
+ReadStateService --> Secondary : finalized reads
+ReadStateService --> Watch : non-finalized reads borrow\nor clone the latest value\n(latest_best_chain,\nlatest_non_finalized_state)
+TrustedChainSync --> Watch : non_finalized_state_sender.send\n(clone after each commit)
+TrustedChainSync --> Grpc : non_finalized_state_change;\nget_block only to bridge\na finalized gap
+FinTip --> Grpc : chain_tip_change
+FinTip --> Secondary : try_catch_up_with_primary
+TrustedChainSync --> Secondary : try_catch_up_with_primary
+Secondary --> Primary : open_cf_descriptors_as_secondary\n(read-only)
+
+ZebraChain --> ValidatorRpcClient : get_blockchain_info,\nsend_raw_transaction
+ZebraChainView --> ValidatorRpcClient : get_raw_mempool,\nget_raw_transaction
+ValidatorRpcClient --> JsonRpc : HTTP POST getblockchaininfo,\ngetrawmempool, getrawtransaction,\nsendrawtransaction (Basic auth)
+ValidatorRpcClient --> Cookie : read_to_string\n(every request, if configured)
+@enduml

@@ -1,0 +1,60 @@
+@startuml
+!include ../../../engineering-tools/style.puml
+title Tasks started by WalletSync::spawn: shared channels and database connections
+' evidence: zallet zallet-core/src/components/sync.rs § `WalletSync::spawn` `initialize` `steady_state` `recover_history` `data_requests` `batch_decryptor` `AtomicU32` `Notify` `notify_one` `notified` `try_update` `load` `get_unified_full_viewing_keys`
+' evidence: zallet zallet-core/src/components/sync/steps.rs § `update_subtree_roots` `scan_blocks` `scan_block` `queue_block` `put_blocks`
+' evidence: zallet zallet-core/src/components/sync/status.rs § `SyncStatusWriter` `SyncStatusReader` `channel` `ensure_available`
+' evidence: zallet zallet-core/src/components/json_rpc/methods/get_new_account.rs § `reload_keys`
+' evidence: zallet zallet-core/src/components/json_rpc/methods/recover_accounts.rs § `reload_keys`
+' evidence: zallet zallet-core/src/components/json_rpc/methods/import_key.rs § `reload_keys`
+' evidence: zallet zallet-core/src/components/json_rpc/methods.rs § `ensure_synced`
+' evidence: zallet zallet-core/src/components/json_rpc.rs § `JsonRpc::spawn`
+' evidence: zcash_client_backend-0.26.0 src/sync/decryptor.rs § `Handle` `Engine` `run` `queue_block` `reload_keys` `DEFAULT_QUEUE_SIZE`
+
+skinparam linetype polyline
+skinparam nodesep 50
+skinparam ranksep 90
+
+package "sync engine: four long-lived tasks («spawn name»), initialize, shared state and channels" {
+  component "initialize\n(awaited inside spawn)" as init
+  component "steady_state\n«Steady state sync»" as steady #F4B728
+  component "recover_history\n«Recover history»" as recover
+  component "data_requests\n«Data requests»" as datareq
+  component "current_boundary\nArc<AtomicU32>" as boundary
+  component "data_request_signal\nArc<Notify>" as notify
+  component "SyncStatusWriter /\nSyncStatusReader\n(watch channel)" as status
+  queue "WalletDecryptorHandle\nmpsc, capacity 1000" as handle
+  component "batch_decryptor\n«Batch decryptor»" as decryptor
+}
+
+component "JsonRpc\n(RPC methods)" as rpc
+database "wallet database\n(one pooled DbConnection per task)" as db #DDEBF7
+
+init -[hidden]right- steady
+steady -[hidden]right- recover
+recover -[hidden]right- datareq
+
+steady --> boundary : try_update(max)
+recover --> boundary : load(Acquire)
+
+steady --> notify : notify_one
+recover --> notify : notify_one
+notify --> datareq : notified
+
+init --> status : set_tip,\nset_fully_synced
+steady --> status : set_tip, set_fully_synced,\nmark_tip_reached,\nbegin_recovery, end_recovery
+recover --> status : set_fully_synced
+rpc --> status : status();\nensure_available\n[wallet build]
+
+init --> handle : queue_block
+steady --> handle : queue_block
+recover --> handle : queue_block
+rpc --> handle : reload_keys\n[wallet build]
+handle --> decryptor : DecryptRequest\n(reply on oneshot)
+
+decryptor --> db : get_unified_full_viewing_keys
+init --> db : put_*_subtree_roots,\nupdate_chain_tip, put_blocks
+steady --> db : put_blocks, update_chain_tip,\ntruncate_to_height
+recover --> db : put_blocks,\nsuggest_scan_ranges
+datareq --> db : transaction_data_requests,\ndecrypt_and_store_transaction
+@enduml

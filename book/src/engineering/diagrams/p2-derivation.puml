@@ -1,0 +1,63 @@
+@startuml
+!include ../../../engineering-tools/style.puml
+title Derivation of one account from a mnemonic phrase (Mainnet, account 0)
+' evidence: zallet zallet-core/src/components/keystore.rs § `encrypt_and_store_mnemonic`
+' evidence: zallet zallet-core/src/components/keystore.rs § `decrypt_seed`
+' evidence: zip32-0.3.0 src/fingerprint.rs § `from_seed`
+' evidence: zcash_keys-0.18.1 src/keys.rs § `UnifiedSpendingKey` `from_seed` `spending_key` `from_parts` `transparent` `sapling` `orchard`
+' evidence: zcash_keys-0.18.1 src/keys/transparent.rs § `AccountPrivKey` `derive_secret_key` `EXTERNAL` `INTERNAL` `EPHEMERAL`
+' evidence: orchard-0.17.0 src/keys.rs § `from_zip32_seed`
+' evidence: sapling-crypto-0.10.0 src/zip32.rs § `ExtendedSpendingKey` `from_path`
+' evidence: zcash_protocol-0.12.1 src/constants/mainnet.rs § `COIN_TYPE`
+top to bottom direction
+
+object "mnemonic : Mnemonic<English>" as mn {
+  words = 24
+}
+object "seed : [u8; 64]" as seed
+object "seedfp : SeedFingerprint" as fp {
+  encoding = zip32seedfp1...
+}
+object "usk : UnifiedSpendingKey" as usk #F4B728 {
+  holds the three component keys
+}
+object "transparent : AccountPrivKey" as t {
+  path = m/44'/133'/0'
+}
+object "sapling : ExtendedSpendingKey" as s {
+  path = m_Sapling/32'/133'/0'
+}
+object "orchard : SpendingKey" as o {
+  path = m_Orchard/32'/133'/0'
+  pools = Orchard, Ironwood
+}
+object "external : SecretKey" as te {
+  path = m/44'/133'/0'/0/i
+  scope = EXTERNAL
+}
+object "internal : SecretKey" as ti {
+  path = m/44'/133'/0'/1/i
+  scope = INTERNAL
+}
+object "ephemeral : SecretKey" as tp {
+  path = m/44'/133'/0'/2/i
+  scope = EPHEMERAL
+}
+
+mn --> seed : Mnemonic::to_seed(passphrase = "")
+seed --> fp : SeedFingerprint::from_seed
+seed --> s : sapling::spending_key\n(seed, coin_type 133, account 0)
+seed --> o : SpendingKey::from_zip32_seed\n(seed, coin_type 133, account 0)
+seed --> t : AccountPrivKey::from_seed\n(Mainnet, seed, account 0)
+t --* usk : transparent()
+s --* usk : sapling()
+o --* usk : orchard()
+note bottom of usk
+  UnifiedSpendingKey::from_seed(params, seed, account)
+  calls the three constructors and assembles
+  their results with from_parts
+end note
+t --> te : derive_secret_key(scope, i)
+t --> ti : derive_secret_key(scope, i)
+t --> tp : derive_secret_key(scope, i)
+@enduml

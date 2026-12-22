@@ -1,0 +1,95 @@
+@startuml
+!include ../../../engineering-tools/style.puml
+title Zallet z_sendmany: send path by swimlane
+' evidence: zallet zallet-core/src/components/json_rpc/methods.rs § `WalletRpcServer::z_send_many`
+' evidence: zallet zallet-core/src/components/json_rpc/methods.rs § `ensure_synced`
+' evidence: zallet zallet-core/src/components/json_rpc/asyncop.rs § `OperationQueue::check_capacity`
+' evidence: zallet zallet-core/src/components/json_rpc/asyncop.rs § `OperationQueue::insert`
+' evidence: zallet zallet-core/src/components/json_rpc/methods/z_send_many.rs § `call`
+' evidence: zallet zallet-core/src/components/json_rpc/methods/z_send_many.rs § `actions_limit`
+' evidence: zallet zallet-core/src/components/json_rpc/payments.rs § `build_request`
+' evidence: zallet zallet-core/src/components/json_rpc/payments.rs § `confirmations_policy_for_minconf`
+' evidence: zallet zallet-core/src/components/json_rpc/payments.rs § `propose_and_check`
+' evidence: zallet zallet-core/src/components/json_rpc/payments.rs § `propose_transfer`
+' evidence: zallet zallet-core/src/components/json_rpc/payments.rs § `pq_receiver_payment`
+' evidence: zallet zallet-core/src/components/json_rpc/payments.rs § `enforce_privacy_policy`
+' evidence: zallet zallet-core/src/components/json_rpc/payments.rs § `check_shielded_action_limits`
+' evidence: zallet zallet-core/src/components/json_rpc/methods/z_send_many.rs § `key_derivation`
+' evidence: zallet zallet-core/src/components/json_rpc/methods/z_send_many.rs § `decrypt_seed`
+' evidence: zallet zallet-core/src/components/json_rpc/methods/z_send_many.rs § `run`
+' evidence: zallet zallet-core/src/components/json_rpc/methods/z_send_many.rs § `PROVING_SLOTS`
+' evidence: zallet zallet-core/src/components/json_rpc/methods/z_send_many.rs § `create_proposed_transactions`
+' evidence: zcash_client_backend-0.26.0 src/data_api/wallet.rs § `create_proposed_transactions`
+' evidence: zcash_client_backend-0.26.0 src/data_api/wallet.rs § `store_transactions_to_be_sent`
+' evidence: zallet zallet-core/src/components/json_rpc/payments.rs § `verify_transactions`
+' evidence: zallet zallet-core/src/components/json_rpc/payments.rs § `broadcast_transactions`
+' evidence: zallet zallet-core/src/components/json_rpc/payments.rs § `SendResult::new`
+' evidence: zallet backends/zebra/src/chain.rs § `broadcast_transaction`
+' evidence: zallet backends/zebra/src/chain/rpc.rs § `send_raw_transaction`
+
+|Request handling|
+start
+:WalletRpcServer::z_send_many (request task);
+if (ensure_synced: Synced?) then (no)
+  :-10 CatchingUp or -2 Recovering;
+  stop
+endif
+:OperationQueue::check_capacity;
+if (queue full of unfinished operations?) then (yes)
+  :RPC error, no opid;
+  stop
+endif
+:build_request; resolve account and SpendPolicy;\nparse_privacy_policy; confirmations_policy_for_minconf;
+if (more recipients than\nbuilder.limits.orchard_actions?) then (yes)
+  :RPC error, no opid;
+  stop
+endif
+|Selection|
+:propose_and_check:\npropose_transfer (GreedyInputSelector, ZIP 317,\nMultiOutputChangeStrategy; inputs not locked);
+:check_sapling_pool_deposit, post-quantum receiver check,\nenforce_privacy_policy, check_shielded_action_limits;
+if (proposal or check error?) then (yes)
+  :RPC error, no opid;
+  stop
+endif
+if (account has a key derivation\nand KeyStore::decrypt_seed succeeds?) then (no)
+  :RPC error, no opid\n(locked: -20, derived from source);
+  stop
+endif
+|Request handling|
+:OperationQueue::insert\n(capacity checked again);
+if (queue full of unfinished operations?) then (yes)
+  :RPC error, no opid;
+  stop
+endif
+fork
+  :return opid to caller;
+  stop
+fork again
+  |Build and prove|
+  :spawned task: run\nacquires a PROVING_SLOTS permit;
+  :create_proposed_transactions:\nreserve ephemeral addresses,\nthen build, prove and sign every step;
+  if (construction error?) then (yes)
+    :operation Failed\n(address reservations kept);
+    stop
+  endif
+  |Store|
+  :store_transactions_to_be_sent\n(all transactions in one SQLite transaction;\ninputs unavailable to spends targeting\nheights up to each expiry height);
+  :verify_transactions:\ndesignated recipient addresses and amounts\nmatch the proposal; remaining transparent\noutputs are wallet-derived;
+  if (verified?) then (no)
+    :operation Failed; transactions stay stored;
+    stop
+  endif
+  |Broadcast|
+  if (external.broadcast?) then (yes)
+    repeat
+      :Chain::broadcast_transaction\n(sendrawtransaction to zebrad);
+      if (accepted?) then (no)
+        :operation Failed; all transactions stay stored;\nearlier ones may already be submitted;
+        stop
+      endif
+    repeat while (more transactions?) is (yes) not (no)
+  endif
+  :operation Success {txids, broadcast;\ntxid only when one transaction was built};
+  stop
+end fork
+@enduml

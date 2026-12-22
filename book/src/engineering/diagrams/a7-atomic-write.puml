@@ -1,0 +1,69 @@
+@startuml
+!include ../../../engineering-tools/style.puml
+title z_importkey: one transaction for the account and its encrypted key
+' evidence: zallet zallet-core/src/components/json_rpc/methods/import_key.rs § `call`
+' evidence: zallet zallet-core/src/components/json_rpc/methods/import_key.rs § `transactionally_with_extension`
+' evidence: zallet zallet-core/src/components/json_rpc/methods/import_key.rs § `import_account_ufvk`
+' evidence: zallet zallet-core/src/components/json_rpc/methods/import_key.rs § `reload_keys`
+' evidence: zallet zallet-core/src/components/json_rpc/utils.rs § `wallet_handle`
+' evidence: zallet zallet-core/src/components/json_rpc/utils.rs § `fetch_account_birthday`
+' evidence: zallet zallet-core/src/components/keystore.rs § `encrypt_standalone_sapling_key`
+' evidence: zallet zallet-core/src/components/keystore.rs § `maybe_encryptor`
+' evidence: zallet zallet-core/src/components/database.rs § `handle`
+' evidence: zallet zallet-core/src/components/keystore.rs § `EncryptedStandaloneSaplingKey::insert`
+' evidence: zallet zallet-core/src/components/database/connection.rs § `DbConnection::with_mut`
+' evidence: zcash_client_sqlite-0.24.0 src/lib.rs § `transactionally_with_extension`
+' evidence: zcash_client_sqlite-0.24.0 src/lib.rs § `extension_authorizer`
+autonumber
+skinparam linetype polyline
+
+participant "import_key::call" as call #F4B728
+participant Database
+participant DbConnection
+participant KeyStore
+participant ChainView #E8E8E8
+participant "WalletDb" as wdb
+participant ExtensionTransaction as ext
+database "wallet.db" as sqlite #DDEBF7
+participant WalletDecryptorHandle
+
+call -> Database : wallet_handle()
+Database --> call : DbHandle (first)
+call -> DbConnection : chain_height(); handle dropped
+call -> KeyStore : encrypt_standalone_sapling_key(extsk)
+KeyStore -> Database : maybe_encryptor(): own handle,\nSELECT recipient
+KeyStore --> call : EncryptedStandaloneSaplingKey
+call -> Database : wallet_handle()
+Database --> call : DbHandle (second)
+call -> DbConnection : get_account_for_ufvk(ufvk); handle dropped
+opt is_new_key
+  note over call : h := start_height (default 0),\nor the tip when rescan = "no"
+  alt h == 0
+    note over call : fetch_account_birthday():\nChainState::empty(0), no chain query
+  else h > 0
+    call -> ChainView : chain.snapshot(), then\nfetch_account_birthday(): tree_state_as_of(h - 1)
+  end
+end
+call -> Database : wallet_handle()
+Database --> call : DbHandle (third)
+call -> DbConnection : with_mut(closure) [write lock]
+DbConnection -> wdb : transactionally_with_extension(f)
+wdb -> sqlite : BEGIN (rusqlite transaction)
+group single SQLite transaction
+  opt birthday present
+    wdb -> sqlite : get_account_for_ufvk(ufvk) (re-check)
+    opt still absent
+      wdb -> sqlite : import_account_ufvk(name, ufvk, birthday, Spending { derivation: None })
+    end
+  end
+  call -> ext : EncryptedStandaloneSaplingKey::insert(ext)
+  ext -> sqlite : execute(INSERT ... ON CONFLICT (dfvk) DO UPDATE)\nunder extension_authorizer
+end
+alt closure returns Ok and COMMIT succeeds
+  wdb -> sqlite : COMMIT
+  call -> WalletDecryptorHandle : reload_keys(): enqueue awaited,\nprocessing not awaited; a stopped\ndecryptor is logged, import kept
+else closure returns Err or COMMIT fails
+  wdb -> sqlite : transaction dropped: ROLLBACK
+  call --> call : return RPC error (no reload_keys)
+end
+@enduml

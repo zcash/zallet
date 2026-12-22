@@ -1,0 +1,74 @@
+@startuml
+!include ../../../engineering-tools/style.puml
+title A10-3. Checks in propose_and_check (z_sendmany, z_sendfromaccount, pczt_create)
+' evidence: zallet zallet-core/src/components/json_rpc/payments.rs § `propose_and_check`
+' evidence: zallet zallet-core/src/components/json_rpc/payments.rs § `only_pq_receiver_payable`
+' evidence: zallet zallet-core/src/components/json_rpc/payments.rs § `allow_revealed_recipients`
+' evidence: zallet zallet-core/src/components/json_rpc/payments.rs § `allow_revealed_amounts`
+' evidence: zallet zallet-core/src/components/json_rpc/payments.rs § `transparent_change_policy_for`
+' evidence: zallet zallet-core/src/components/json_rpc/payments.rs § `check_sapling_pool_deposit`
+' evidence: zallet zallet-core/src/components/json_rpc/payments.rs § `pq_receiver_payment`
+' evidence: zallet zallet-core/src/components/json_rpc/payments.rs § `enforce_privacy_policy`
+' evidence: zallet zallet-core/src/components/json_rpc/payments.rs § `check_shielded_action_limits`
+' evidence: zcash_client_backend-0.26.0 src/data_api/wallet.rs § `propose_transfer`
+' evidence: zcash_client_backend-0.26.0 src/proposal.rs § `check_transaction_size`
+' evidence: zcash_client_backend-0.26.0 src/proposal.rs § `check_shielded_action_limits`
+
+start
+:request: TransactionRequest (from build_request);
+repeat :next payment;
+  switch (Address::try_from_zcash_address)
+  case (error)
+    :-8;
+    stop
+  case (Transparent or Tex)
+    if (allow_revealed_recipients?) then (no)
+      :-8 TransparentRecipient;
+      stop
+    endif
+  case (Sapling)
+    if (allow_revealed_amounts, or remaining\nplaceholder budget >= payment?) then (no)
+      :-8 RevealingShieldedAmount\n(unreachable for requests from\nbuild_request: budget starts at MAX_MONEY);
+      stop
+    endif
+  case (Unified)
+    if (only_pq_receiver_payable?) then (yes)
+      :-8 err-pq-receiver-unsupported;
+      stop
+    endif
+    if (Orchard or Sapling receiver usable\nunder the policy?) then (no)
+      if (allow_revealed_recipients?) then (no)
+        :-8 TransparentReceiver or\nRevealingReceiverAmounts;
+        stop
+      endif
+    endif
+  endswitch
+repeat while (more payments?) is (yes)
+->no;
+:MultiOutputChangeStrategy, GreedyInputSelector,\ntransparent_change_policy_for(spend_policy);
+:propose_transfer(ZIP_273_DEFAULT,
+lock_inputs None, version None);
+note right: upstream also runs\ncheck_transaction_size and,\nfrom NU7, check_shielded_action_limits
+if (proposal built?) then (no)
+  :-4 err-propose-transaction-failed;
+  stop
+endif
+if (check_sapling_pool_deposit\nwhen NU8 is active at the target height) then (fails)
+  :-8 err-sapling-pool-deposit;
+  stop
+endif
+if (pq_receiver_payment?) then (some)
+  :-8 err-pq-receiver-unsupported;
+  stop
+endif
+if (enforce_privacy_policy) then (fails)
+  :-8 IncompatiblePrivacyPolicy;
+  stop
+endif
+if (check_shielded_action_limits\nagainst builder.limits.orchard_actions) then (exceeded)
+  :-1 err-excess-shielded-actions;
+  stop
+endif
+:return Proposal;
+stop
+@enduml

@@ -1,0 +1,61 @@
+@startuml
+!include ../../../engineering-tools/style.puml
+title Zallet extension tables (ext_zallet_*)
+' evidence: zallet zallet-core/src/components/database/ext.rs § `TABLE_WALLET_METADATA`
+' evidence: zallet zallet-core/src/components/database/ext.rs § `TABLE_VERSION_METADATA`
+' evidence: zallet zallet-core/src/components/keystore/db.rs § `TABLE_AGE_RECIPIENTS`
+' evidence: zallet zallet-core/src/components/keystore/db.rs § `TABLE_MNEMONICS`
+' evidence: zallet zallet-core/src/components/keystore/db.rs § `TABLE_LEGACY_SEEDS`
+' evidence: zallet zallet-core/src/components/keystore/db.rs § `TABLE_STANDALONE_SAPLING_KEYS`
+' evidence: zallet zallet-core/src/components/keystore/db.rs § `TABLE_STANDALONE_TRANSPARENT_KEYS`
+' evidence: zallet zallet-core/src/components/database.rs § `all_external_migrations`
+hide circle
+skinparam linetype polyline
+
+package "every build (database/ext)" {
+  entity ext_zallet_db_wallet_metadata #F4B728 {
+    * network_type
+  }
+  entity ext_zallet_db_version_metadata #F4B728 {
+    * version
+    git_revision
+    clean
+    * migrated
+  }
+}
+
+package "created by wallet-build migrations (keystore/db)" {
+  entity ext_zallet_keystore_age_recipients #F4B728 {
+    * recipient
+    * added
+  }
+  entity ext_zallet_keystore_mnemonics #F4B728 {
+    * hd_seed_fingerprint <<unique>>
+    --
+    * encrypted_mnemonic
+    * backup_confirmed
+  }
+  entity ext_zallet_keystore_legacy_seeds #F4B728 {
+    * hd_seed_fingerprint <<unique>>
+    --
+    * encrypted_legacy_seed
+  }
+  entity ext_zallet_keystore_standalone_sapling_keys #F4B728 {
+    * dfvk <<unique>>
+    --
+    * encrypted_sapling_extsk
+  }
+  entity ext_zallet_keystore_standalone_transparent_keys #F4B728 {
+    * pubkey <<unique>>
+    --
+    * encrypted_transparent_privkey
+  }
+}
+
+ext_zallet_db_wallet_metadata -[hidden]right- ext_zallet_db_version_metadata
+ext_zallet_db_wallet_metadata -[hidden]down- ext_zallet_keystore_age_recipients
+ext_zallet_keystore_age_recipients -[hidden]right- ext_zallet_keystore_mnemonics
+ext_zallet_keystore_mnemonics -[hidden]right- ext_zallet_keystore_legacy_seeds
+ext_zallet_keystore_age_recipients -[hidden]down- ext_zallet_keystore_standalone_sapling_keys
+ext_zallet_keystore_standalone_sapling_keys -[hidden]right- ext_zallet_keystore_standalone_transparent_keys
+@enduml

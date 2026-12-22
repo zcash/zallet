@@ -1,0 +1,51 @@
+@startuml
+!include ../../../engineering-tools/style.puml
+title A9-3. Generation and pinning of the method documentation
+' evidence: zallet zallet-core/build.rs § `main`
+' evidence: zallet zallet-core/build.rs § `JSON_RPC_METHODS_RS`
+' evidence: zallet zallet-core/build.rs § `generate_rpc_cli_params`
+' evidence: zallet zallet-core/build.rs § `generate_rpc_openrpc`
+' evidence: zallet zallet-core/build.rs § `generate_rpc_book_reference`
+' evidence: zallet zallet-core/build.rs § `parse_rpc_method`
+' evidence: zallet zallet-core/src/components/json_rpc/methods/openrpc.rs § `rpc_openrpc.rs`
+' evidence: zallet zallet-core/src/components/json_rpc/methods/help.rs § `text`
+' evidence: zallet zallet-core/src/components/json_rpc/methods/rpc_cli.rs § `rpc_cli_params.rs`
+' evidence: zallet zallet-core/tests/book_rpc_reference.rs § `book_rpc_reference_is_current`
+' evidence: zallet zallet-core/tests/book_rpc_status.rs § `book_rpc_status_page_matches_registry`
+
+partition "cargo build zallet-core" {
+start
+:build.rs runs\n(rerun-if-changed: build.rs, src/cli.rs, src/i18n.rs,\njson_rpc/methods.rs, i18n/*/zallet.ftl);
+if (feature rpc-cli?) then (yes)
+  :generate_rpc_cli_params:\nsyn::parse_file(methods.rs);\nRpc, and WalletRpc unless merchant_terminal\n-> OUT_DIR/rpc_cli_params.rs;
+endif
+if (zallet_build = "merchant_terminal"?) then (no)
+  :generate_rpc_openrpc:\nsyn::parse_file(methods.rs); Rpc and WalletRpc\n-> OUT_DIR/rpc_openrpc.rs;
+  :generate_rpc_book_reference:\nsyn::parse_file(methods.rs); Rpc and WalletRpc\n-> OUT_DIR/rpc_methods.md;
+endif
+:rustc compiles the crate;
+if (zallet_build = "wallet"?) then (yes)
+  :openrpc.rs include!(rpc_openrpc.rs)\n-> rpc.discover, help;
+endif
+if (feature rpc-cli?) then (yes)
+  :rpc_cli.rs include!(rpc_cli_params.rs)\n-> zallet rpc arity and conversion;
+endif
+stop
+}
+
+partition "cargo test, wallet build only" {
+start
+fork
+  :test book_rpc_reference;
+  if (ZALLET_BLESS set?) then (yes)
+    :overwrite book/src/rpc/methods.md;
+  endif
+  if (rpc_methods.md differs from book copy?) then (yes)
+    :test fails;
+  endif
+fork again
+  :test book_rpc_status\nheadings of rpc_methods.md\nvs book/src/zcashd/rpc_status.md;
+end fork
+stop
+}
+@enduml
