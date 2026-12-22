@@ -10,42 +10,29 @@ Explains: [Data model](../architecture/data-model.md#group-1-accounts-and-addres
 
 ## Context
 
-In [zcashd](../glossary.md#zcashd) every account descended from the one
-[wallet seed](../glossary.md#wallet-seed), and methods named an account by its
-[ZIP 32 account](../glossary.md#wallet-account) index. A Zallet wallet holds several [mnemonic phrases](../glossary.md#mnemonic-phrase), and also
-accounts with no derivation at all: an imported viewing key becomes a
-[view-only account](../glossary.md#view-only-account)
-([Accounts and keys](../../concepts/accounts.md)). An index identifies an
-account only together with a [seed fingerprint](../glossary.md#seed-fingerprint).
-That pair is not always sufficient: a migrated
-[legacy Sapling child account](../glossary.md#legacy-sapling-child-account)
-shares both with the [legacy account](../glossary.md#legacy-account) and with
-the other child accounts, and only its legacy address index distinguishes it.
-An imported account has a derivation only if it was imported for spending with
-one recorded
-([`zcash_client_sqlite 0.24.0` `src/wallet/db.rs` § `INDEX_HD_ACCOUNT`](https://docs.rs/crate/zcash_client_sqlite/0.24.0/source/src/wallet/db.rs#L125)).
-
-The `accounts` table of `zcash_client_sqlite` gives every row a `uuid` column
-with a unique index
-([Data model](../architecture/data-model.md#group-1-accounts-and-addresses)).
+zcashd methods named an account by its ZIP 32 account index under the one wallet
+seed. One Zallet wallet can contain several seeds, imported accounts without a
+derivation, and migrated
+[legacy Sapling child accounts](../glossary.md#legacy-sapling-child-account),
+which share a seed and account index with the
+[legacy account](../glossary.md#legacy-account)
+([Data model](../architecture/data-model.md#group-1-accounts-and-addresses);
+[The keystore](../architecture/keystore.md#accounts-of-migrated-sapling-keys)).
 
 ## Decision
 
-JSON-RPC methods name a wallet account by its UUID. Responses that expose an
-account identity commonly use an `account_uuid` field, as the entries of
-`z_listaccounts` do; other account-scoped results do not, for example
-`z_getbalanceforaccount` returns `pools` and `minimum_confirmations`
-([`zallet-core/src/components/json_rpc/methods/list_accounts.rs` § `account_uuid`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/list_accounts.rs#L105);
-[`zallet-core/src/components/json_rpc/methods/z_get_balance_for_account.rs` § `pools`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/z_get_balance_for_account.rs#L29)).
+JSON-RPC methods name a wallet account by its UUID. `z_listaccounts` exposes
+the identifier as `account_uuid`
+([JSON-RPC methods](../zcashd-gap/rpc.md);
+[`zallet-core/src/components/json_rpc/methods/list_accounts.rs` § `account_uuid`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/list_accounts.rs#L105)).
 
 Methods that parse the account with `parse_account_parameter` also accept a
 number, as zcashd did, in the [wallet build](../glossary.md#wallet-build). The
-eligible accounts are those with known derivation metadata whose
-[seed fingerprint](../glossary.md#seed-fingerprint) is not that of a
-[legacy seed](../glossary.md#legacy-seed),
-except legacy Sapling child accounts;
-import status alone does not decide eligibility, because an imported spending account can carry derivation
-metadata, while an imported view-only account carries none
+eligible accounts are those with known derivation metadata whose seed
+fingerprint is not that of a [legacy seed](../glossary.md#legacy-seed), except
+legacy Sapling child accounts; import status alone does not decide eligibility,
+because an imported spending account can carry derivation metadata, while an
+imported view-only account carries none
 ([`zcash_client_backend 0.26.0` `src/data_api.rs` § `key_derivation`](https://docs.rs/crate/zcash_client_backend/0.26.0/source/src/data_api.rs#L707)).
 
 | Input | Result |
@@ -69,42 +56,27 @@ recorded.
 
 Positive:
 
-- One identifier covers derived, imported and view-only accounts. A
-  maintainer closed the request for `z_getbalanceforviewingkey` with "Users
+- A maintainer closed the request for `z_getbalanceforviewingkey` with "Users
   should rely on `z_getbalanceforaccount` instead"
   ([zcash/zallet#74 (closed, read 2026-12-17)](https://github.com/zcash/zallet/issues/74)).
-- A wallet with several seeds needs no ambiguous index.
 
 Negative:
 
-- The book states that "UUIDs are local to the instance; the portable identity
-  of an account is `(seedfp, account index)`". At the baseline this holds for
-  account-level derivations; a legacy Sapling child account also needs its
-  legacy address index, and an account with no derivation has no such
-  identity. A UUID is stable for the
-  lifetime of the database: restoring a full database backup preserves it,
-  while recreating accounts from a mnemonic in a new database allocates new
-  UUIDs
-  ([`zcash_client_sqlite 0.24.0` `src/wallet/db.rs` § `uuid`](https://docs.rs/crate/zcash_client_sqlite/0.24.0/source/src/wallet/db.rs#L34);
-  [`zcash_client_sqlite 0.24.0` `src/wallet.rs` § `new_v4`](https://docs.rs/crate/zcash_client_sqlite/0.24.0/source/src/wallet.rs#L518);
-  [Backup and recovery](../../guide/backup.md)).
-- Clients written for zcashd that pass a number work only where the method
-  uses `parse_account_parameter`, the eligible accounts come from exactly one
-  seed fingerprint and the index exists. Another stored mnemonic with no
-  eligible account does not disable the numeric form.
-
-Neutral:
-
-- `z_listaccounts` reports `seedfp` only for an account with a known
-  derivation, and `zip32_account_index` only when that derivation is
-  account-level; a legacy Sapling child account has `legacy_address_index`
-  instead ([JSON-RPC altered semantics](../../zcashd/json_rpc.md)).
+- A database restore preserves an account UUID, while account reconstruction
+  allocates a new one
+  ([Operations and diagnosis](../architecture/operations-and-diagnosis.md#backup);
+  [`zcash_client_sqlite 0.24.0` `src/wallet.rs` § `new_v4`](https://docs.rs/crate/zcash_client_sqlite/0.24.0/source/src/wallet.rs#L518)).
+  The book calls `(seedfp, account index)` the portable identity of an account.
+  A legacy Sapling child account also needs its legacy address index, and an
+  account with no derivation has no such identity.
+- Clients written for zcashd that pass a number work only under the rules
+  above. Another stored mnemonic with no eligible account does not disable the
+  numeric form.
 
 ## Alternatives visible in the record
 
-- **ZIP 32 account index, as in zcashd.** Retained as a compatibility path
-  for wallets whose eligible accounts come from one seed, and rejected for the [merchant terminal build](../glossary.md#merchant-terminal-build)
-  as "cruft".
+- **ZIP 32 account index, as in zcashd.** Retained as the compatibility path
+  above.
 
 No other alternative is recorded.
 
@@ -121,8 +93,6 @@ No other alternative is recorded.
 
 ## Open questions for maintainers
 
-1. Why is the database UUID, which does not survive a reconstruction from a
-   mnemonic into a new database, the external identifier rather than `(seedfp, account index)`, with
-   the legacy address index where there is one, for accounts with a known
-   derivation?
+1. Why is the database UUID, rather than the seed fingerprint and account
+   index, the external identifier for accounts with a known derivation?
 2. Will the numeric form remain accepted in the wallet build after 1.0?

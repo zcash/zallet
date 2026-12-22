@@ -62,13 +62,6 @@
 # Engineering guide
 
 - [Introduction](engineering/README.md)
-- [Protocol](engineering/protocol/overview.md)
-  - [Keys and addresses](engineering/protocol/keys-and-addresses.md)
-  - [Notes, nullifiers and commitment trees](engineering/protocol/notes-and-trees.md)
-  - [Transactions](engineering/protocol/transactions.md)
-  - [Fees and wallet policy](engineering/protocol/fees-and-policy.md)
-  - [Network upgrades](engineering/protocol/network-upgrades.md)
-  - [The transparent pool](engineering/protocol/transparent.md)
 - [Architecture](engineering/architecture/context.md)
   - [Building blocks](engineering/architecture/building-blocks.md)
   - [Startup and supervision](engineering/architecture/startup-and-supervision.md)
@@ -105,6 +98,7 @@
   - [ADR 0012. One release version](engineering/adr/0012-single-release-version.md)
   - [ADR 0013. Changelogs by audience](engineering/adr/0013-changelogs-by-audience.md)
 - [Working on Zallet](engineering/working-on-zallet.md)
+- [Protocol references](engineering/protocol-references.md)
 - [Glossary](engineering/glossary.md)
 - [Conventions](engineering/conventions.md)
 - [References](engineering/references.md)

@@ -12,37 +12,32 @@ Explains: [The chain interface](../architecture/chain-interface.md#the-zebra-bac
 
 Zallet first obtained chain data from the Zaino indexer, embedded as a library
 ([zcash/zallet#37 (closed, read 2026-12-17)](https://github.com/zcash/zallet/issues/37)).
-In `0.1.0-alpha.4` the [sync engine](../glossary.md#sync-engine) moved to Zaino's chain index and to full
-blocks, and the release notes record that "The embedded Zaino chain indexer
-made a backwards-incompatible change to its database format", which made that
-release unable to open older wallets. A second backend, which reads
-[zebrad](../glossary.md#zebrad)'s state through a
-[read-state service](../glossary.md#read-state-service), was added beside it
+In `0.1.0-alpha.4` the [sync engine](../glossary.md#sync-engine) moved to
+Zaino's chain index and to full blocks, and the release notes record that "The
+embedded Zaino chain indexer made a backwards-incompatible change to its
+database format", which made that release unable to open older wallets. A
+second backend, which reads zebrad's state through a read-state service, was
+added beside it
 ([zcash/zallet#493 (merged, read 2026-12-17)](https://github.com/zcash/zallet/pull/493)),
 and from `0.1.0-beta.1` both were release artefacts, as separate binaries
 ([ADR 0001](0001-backend-per-workspace.md)). The `0.1.0-beta.1` `linux/arm64`
-container image omitted both backend binaries by mistake; `0.1.0-beta.2`
-fixed it
+container image omitted both backend binaries by mistake; `0.1.0-beta.2` fixed
+it
 ([`CHANGELOG.md` § `linux/arm64`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/CHANGELOG.md#L858)).
 
-The issue that removed the Zaino backend states the reason: "The Zaino project
+The issue that removed the Zaino
+[chain backend](../glossary.md#chain-backend) states the reason: "The Zaino project
 is now concentrating on light-client use cases, so Zallet should stop shipping
 the `zallet-zaino` chain backend"
 ([zcash/zallet#899 (closed, read 2026-12-17)](https://github.com/zcash/zallet/issues/899)).
 
 ## Decision
 
-`0.1.0-beta.4` removes the `zaino` backend, its workspace and its binary. The
-only backend is `zallet-zebra`, the [Zebra](../glossary.md#zebra) backend,
-which opens zebrad's database as a RocksDB secondary in process, follows the
-tip over zebrad's indexer gRPC interface, and uses three
-[JSON-RPC](../glossary.md#json-rpc) methods of zebrad for reads
-(`getblockchaininfo`, `getrawmempool`, `getrawtransaction`) and
-`sendrawtransaction` for submission
-([The chain interface](../architecture/chain-interface.md#data-sources);
-[`backends/zebra/src/chain/rpc.rs` § `send_raw_transaction`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/backends/zebra/src/chain/rpc.rs#L105)).
-`indexer.db_path`, which configured only Zaino's state directory, is
-deprecated and ignored with a warning.
+`0.1.0-beta.4` removed the `zaino` backend, its workspace and its binary, and
+left the local Zebra backend, `zallet-zebra`, as the only shipped backend
+([The chain interface](../architecture/chain-interface.md#the-seam)).
+`indexer.db_path`, which configured only Zaino's state directory, is deprecated
+and ignored with a warning.
 
 ## Consequences
 
@@ -52,36 +47,28 @@ Positive:
   Zaino entries from the [lockstep](../glossary.md#lockstep) and version scripts, continuous integration,
   the release workflows, the Debian package, the container image, the Nix
   flake and the copyright generator.
-- The [wallet database](../glossary.md#wallet-database) needs no migration, and the `zaino` directory in the
-  [data directory](../glossary.md#data-directory) is no longer used.
+- The wallet database needs no migration, and the `zaino` directory in the
+  data directory is no longer used.
 
 Negative:
 
 - The changelog records that "No chain backend currently runs on macOS or
   Windows, because the `zebra` backend is Linux-only."
-- zebrad and Zallet must run on the same host, and zebrad must be built with
-  its `indexer` feature ([Context and deployment](../architecture/context.md#constraints)).
-  The issue states that deployments that ran `zallet-zaino` against a zebrad
-  in another container "have no supported equivalent until a network-only
-  backend replaces it".
-- An upgrade that changes zebrad's on-disk state format, or the consensus
-  rules it follows, must be coordinated with `zallet-zebra`. `0.1.0-beta.4`
-  (format v29) and `0.1.0-beta.5` (format v30) required this, and
-  `0.1.0-beta.2` kept the format unchanged. A matching format number alone is
-  not sufficient: for `0.1.0-beta.5` the Zebra 8.0.0 release candidates also
-  write v30 but are excluded. The backend refuses to start against a state
-  database of another format
-  ([`backends/zebra/CHANGELOG.md` § `v30.0.0`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/backends/zebra/CHANGELOG.md#L31);
+- Remote Zaino deployments lost their supported configuration in
+  `0.1.0-beta.4` (issue 899;
+  [Context and deployment](../architecture/context.md#constraints)).
+- Upgrades must be coordinated with zebrad's on-disk state format:
+  `0.1.0-beta.2` retained the prior format, `0.1.0-beta.4` required v29, and
+  `0.1.0-beta.5` required v30 and a compatible stable zebrad
+  ([Context and deployment](../architecture/context.md#constraints);
+  [`backends/zebra/CHANGELOG.md` § `v30.0.0`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/backends/zebra/CHANGELOG.md#L31);
   [`backends/zebra/src/read_state.rs` § `state_database_format_version_on_disk`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/backends/zebra/src/read_state.rs#L195)).
 
 Neutral:
 
-- A configuration with `backend = "zaino"` must change to `backend = "zebra"`.
-  The Zebra backend also requires an `[indexer.read_state_service]` section
-  with a local, compatible `zebra_state_path` and the `grpc_address` of
-  zebrad's indexer, and `indexer.validator_address` for JSON-RPC; zebrad must
-  be built with `indexer` and configure `indexer_listen_addr`
-  ([`backends/zebra/src/chain.rs` § `ZebraChain::new`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/backends/zebra/src/chain.rs#L73);
+- Former `backend = "zaino"` installations must select `zebra` and supply its
+  local state and node endpoints
+  ([The chain interface](../architecture/chain-interface.md#construction);
   [Wallet setup](../../guide/setup.md)).
 - The changelog of the removed binary remains available at the
   `v0.1.0-beta.3` tag.

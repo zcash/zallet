@@ -10,9 +10,10 @@ Checks:
   links      every relative link and fragment resolves; every page is in
              SUMMARY.md and is linked from another engineering page
   glossary   the first use of each glossary term on a page is a glossary link;
-             every acronym is a glossary entry or allowlisted; no unused entry
+             no unused entry
   citations  each source citation names the baseline revision, the path exists,
-             and the cited symbol occurs at the cited location
+             and the cited symbol occurs at the cited location; each cited ZIP
+             section and protocol specification label exists
   template   required sections; BCP 14 key words only where BCP 14 is cited
   diagrams   every .puml has an .svg and evidence lines whose symbols exist;
              every image exists and has alt text
@@ -41,11 +42,9 @@ SRC = os.path.join(BOOK, "src")
 ENG = os.path.join(SRC, "engineering")
 
 # Pages that follow the full page template.
-TEMPLATE_DIRS = ("protocol", "architecture", "zcashd-gap")
+TEMPLATE_DIRS = ("architecture", "zcashd-gap")
 # Pages exempt from the glossary first-use rule.
 GLOSSARY_EXEMPT = {"glossary.md", "references.md"}
-
-BCP14 = {"MUST", "SHOULD", "MAY", "SHALL", "REQUIRED", "RECOMMENDED", "OPTIONAL", "NOT"}
 
 errors: list[str] = []
 notices: list[str] = []
@@ -188,7 +187,7 @@ def term_regex(term: str) -> re.Pattern:
     return re.compile(rf"(?<![\w-]){body}(?:e?s)?(?![\w-])", re.I)
 
 
-def check_glossary(all_pages: list[str], allowlist: set[str]) -> None:
+def check_glossary(all_pages: list[str]) -> None:
     terms = load_glossary()
     if not terms:
         notices.append("glossary.md missing or empty: glossary checks skipped")
@@ -197,7 +196,6 @@ def check_glossary(all_pages: list[str], allowlist: set[str]) -> None:
     ordered = sorted(terms, key=len, reverse=True)
     compiled = {t: term_regex(t) for t in ordered}
     used: set[str] = set()
-    acronyms = {t.upper() for t in terms}
 
     for page in all_pages:
         raw = read(page)
@@ -205,6 +203,8 @@ def check_glossary(all_pages: list[str], allowlist: set[str]) -> None:
         # Blank headings, images, and the "Aliases:"-style metadata lines.
         text = re.sub(r"^#{1,6}\s.*$", lambda m: " " * len(m.group(0)), text, flags=re.M)
         text = re.sub(r"!\[[^\]]*\]\([^)]*\)", lambda m: " " * len(m.group(0)), text)
+        # Blank explicit anchors: an identifier is not a use of a term.
+        text = re.sub(r"<a id=\"[^\"]*\">", lambda m: " " * len(m.group(0)), text)
 
         # Record glossary links and where they are; blank every link target.
         link_spans: list[tuple[int, int, str | None]] = []
@@ -263,17 +263,6 @@ def check_glossary(all_pages: list[str], allowlist: set[str]) -> None:
                 else:
                     err(page, f"line {line}: first use of '{shown}' is not a link to glossary.md#{frag}")
 
-        # Acronyms.
-        seen: set[str] = set()
-        for m in re.finditer(r"(?<![\w-])[A-Z][A-Z0-9]{1,}s?(?![\w-])", text):
-            tok = m.group(0)
-            base = tok[:-1] if tok.endswith("s") else tok
-            if base in BCP14 or base in allowlist or base in acronyms or base in seen:
-                continue
-            seen.add(base)
-            line = text.count("\n", 0, m.start()) + 1
-            err(page, f"line {line}: acronym '{base}' is neither a glossary entry nor allowlisted")
-
     for frag in sorted(set(terms.values()) - used):
         err(gloss_path, f"glossary entry never linked: #{frag}")
 
@@ -301,6 +290,44 @@ def symbols_in(link_text: str) -> list[str]:
 def symbol_needle(symbol: str) -> str:
     last = re.split(r"::|\.", symbol.strip())[-1]
     return re.sub(r"[()!<>].*$", "", last)
+
+
+_zip_fragment_cache: dict[str, dict[str, str]] = {}
+
+
+def zip_fragments(path: str) -> dict[str, str]:
+    """Maps each section fragment of a published ZIP to its heading.
+
+    zips.z.cash renders Markdown ZIPs with MultiMarkdown, which deletes the
+    spaces of a heading and keeps its hyphens, and which takes a trailing
+    `[label]` as the fragment. It renders reStructuredText ZIPs with docutils,
+    which turns every run of other characters into one hyphen.
+    """
+    if path in _zip_fragment_cache:
+        return _zip_fragment_cache[path]
+    text = read(path)
+    found: dict[str, str] = {}
+    if path.endswith(".md"):
+        for m in re.finditer(r"^#{1,6}\s+(.*?)\s*#*\s*$", strip_code(text, keep_inline=True), flags=re.M):
+            title = m.group(1)
+            label = re.search(r"\s*\[([^\]]+)\]$", title)
+            if label:
+                title = title[: label.start()]
+            key = label.group(1) if label else title
+            found[re.sub(r"[^\w.:\u0080-\uffff-]", "", key.lower())] = title
+    else:
+        lines = text.split("\n")
+        for title, rule in zip(lines, lines[1:]):
+            rule = rule.rstrip()
+            if (
+                title.strip()
+                and not title.startswith(" ")
+                and re.fullmatch(r"([^\w\s])\1{2,}", rule)
+                and len(rule) >= len(title.rstrip())
+            ):
+                found[re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")] = title.strip()
+    _zip_fragment_cache[path] = found
+    return found
 
 
 _baseline_cache: dict[str, list[str] | None] = {}
@@ -447,6 +474,8 @@ def check_citations(all_pages: list[str], args: argparse.Namespace) -> set[str]:
                     found = [f for f in found if f.endswith((".md", ".rst"))]
                     if not found:
                         err(page, f"no such ZIP: {z.group(1)}")
+                    elif z.group(2) and z.group(2) not in zip_fragments(found[0]):
+                        err(page, f"no such section: zip-{z.group(1)}#{z.group(2)}")
                 else:
                     skipped.add("ZIPs")
                 continue
@@ -481,7 +510,7 @@ def check_template(all_pages: list[str]) -> None:
         if re.search(r"^Status:\s+Stub\b", raw, flags=re.M):
             continue
         if rel.split(os.sep)[0] in TEMPLATE_DIRS:
-            for section in ("Abstract", "Terminology", "References"):
+            for section in ("References",):
                 if not re.search(rf"^##\s+{section}\s*$", raw, flags=re.M):
                     err(page, f"missing section: {section}")
             if not re.search(r"^Status:\s+(Stub|Draft|Reviewed|Verified)\b", raw, flags=re.M):
@@ -544,16 +573,9 @@ def main() -> int:
                     help="do not fail when zcashd, ZIPs or a crate source is unavailable")
     args = ap.parse_args()
 
-    allow_path = os.path.join(TOOLS, "acronym-allowlist.txt")
-    allowlist = set()
-    if os.path.exists(allow_path):
-        allowlist = {
-            l.split("#")[0].strip() for l in read(allow_path).splitlines() if l.split("#")[0].strip()
-        }
-
     all_pages = pages()
     check_links(all_pages)
-    check_glossary(all_pages, allowlist)
+    check_glossary(all_pages)
     cited = check_citations(all_pages, args)
     check_template(all_pages)
     check_diagrams(all_pages)

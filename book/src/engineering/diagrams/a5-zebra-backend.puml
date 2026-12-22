@@ -21,7 +21,7 @@ package "zallet-zebra process" {
   package "zebra-state / zebra-rpc (in process)" {
     component ReadStateService
     component TrustedChainSync
-    component "update_finalized_chain_tip\n(until the first streamed block)" as FinTip
+    component "update_finalized_chain_tip\n(until the first parseable\nstreamed block)" as FinTip
     database "finalized state\n(RocksDB secondary,\ntemporary secondary dir)" as Secondary #DDEBF7
     collections "latest NonFinalizedState\n(watch channel, all chains)" as Watch
   }
@@ -40,7 +40,7 @@ ReadStateChainReader --> ReadStateService : ReadRequest\n(oneshot)
 ReadStateService --> Secondary : finalized reads
 ReadStateService --> Watch : non-finalized reads borrow\nor clone the latest value\n(latest_best_chain,\nlatest_non_finalized_state)
 TrustedChainSync --> Watch : non_finalized_state_sender.send\n(clone after each commit)
-TrustedChainSync --> Grpc : non_finalized_state_change;\nget_block only to bridge\na finalized gap
+TrustedChainSync --> Grpc : non_finalized_state_change;\nget_block only if its\nstate is empty and the\nblock does not extend\nthe finalized tip
 FinTip --> Grpc : chain_tip_change
 FinTip --> Secondary : try_catch_up_with_primary
 TrustedChainSync --> Secondary : try_catch_up_with_primary

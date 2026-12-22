@@ -10,125 +10,66 @@ Explains: [The sync engine](../architecture/sync-engine.md),
 
 ## Context
 
-The [sync engine](../glossary.md#sync-engine) keeps the [wallet database](../glossary.md#wallet-database)'s
-view of the chain close to the node's. Its module documentation lists the
-events it handles: a new block, a [reorganization](../glossary.md#reorganization),
-a [mempool](../glossary.md#mempool) transaction, a new viewing capability, and
-a restart after time offline.
-
-The wallet crates scan out of order. In the discussion of
+[Tasks and channels](../architecture/sync-engine.md#tasks-and-channels) lists the
+work of each task of the [sync engine](../glossary.md#sync-engine).
 [zcash/zallet#180 (closed, read 2026-12-17)](https://github.com/zcash/zallet/issues/180)
-a maintainer states the consequence for balances: "given out-of-order
-scanning, we don't have any guarantee that notes we discover won't end up
-having been spent in later commits until the wallet is fully scanned".
-[zcashd](../glossary.md#zcashd) protected balance methods with two guards,
-[initial block download](../glossary.md#initial-block-download) and
-[safe mode](../glossary.md#safe-mode), which the issue names as the closest
-analogues.
+identified stale balances during Zallet's out-of-order scan and compared the
+proposed gate with zcashd's two guards, initial block download and
+[safe mode](../glossary.md#safe-mode).
 
 ## Decision
 
-1. **Two regions.** The module documentation states: "we split the chain into
-   two 'regions of responsibility'". [Steady-state sync](../glossary.md#steady-state-sync)
-   handles blocks near the tip and follows reorganizations.
-   [History recovery](../glossary.md#history-recovery) scans older ranges in
-   batches. The [sync boundary](../glossary.md#sync-boundary) between them is
-   `max(boundary, tip − 100)`. The documentation ties the 100 blocks to
-   [Zebra](../glossary.md#zebra)'s
-   [non-finalized state](../glossary.md#non-finalized-state) and
-   [finalized state](../glossary.md#finalized-state). Before the two region
-   tasks start, `initialize` runs a verification and catch-up phase that
-   scans queued ranges, including ranges below the prospective boundary, and
-   recomputes the candidate boundary from each tip it reads. From the end of
-   that phase the boundary shared by the two tasks never decreases while the
-   process runs
-   ([`zallet-core/src/components/sync.rs` § `initialize`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync.rs#L328);
-   [The sync engine](../architecture/sync-engine.md#initialization)).
-2. **One status, derived from published signals.** The engine publishes raw
-   signals (tip, [fully scanned height](../glossary.md#fully-scanned-height), whether steady state has reached the
-   tip, recovery target) on a `watch` channel. Each reader derives the
-   [sync status](../glossary.md#sync-status) (`CatchingUp`, `Synced`,
-   `Recovering`) from the latest signals with its lag tolerance. `Recovering`
-   takes priority. `Synced` requires that steady state has reached the tip at
-   least once since startup, a flag that is never cleared, and that the
-   fully scanned height is known and
-   trails the latest tip by at most the
-   [lock threshold](../glossary.md#lock-threshold) (`sync.lock_threshold`,
-   default 100)
-   ([`zallet-core/src/components/sync/status.rs` § `status`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync/status.rs#L59)).
-3. **A gate on balance and spend methods.** Nine wallet methods call the
-   [sync gate](../glossary.md#sync-gate) before any other work and fail with
-   -10 while catching up and -2 while recovering. The gate is an admission
-   check at entry: it does not hold the wallet synced for the rest of the
-   handler, nor for the execution of a spend that `z_sendmany` or
-   `z_shieldcoinbase` has queued
-   ([The JSON-RPC interface](../architecture/json-rpc.md#the-sync-gate)). The pull request describes
-   the lock as "mirroring `zcashd`'s two guards — initial block download and
-   safe mode", and implementing "the highest-reliability option from the
-   thread", "Require full sync"
-   ([zcash/zallet#675 (merged, read 2026-12-17)](https://github.com/zcash/zallet/pull/675)).
+1. **Two regions.** Zallet assigns near-tip scanning
+   ([steady-state sync](../glossary.md#steady-state-sync)) and historical
+   scanning ([history recovery](../glossary.md#history-recovery)) to separate
+   tasks, divided at the [sync boundary](../glossary.md#sync-boundary). The
+   module documentation ties the split to Zebra's non-finalized and finalized
+   state
+   ([The sync engine](../architecture/sync-engine.md#the-sync-boundary-and-history-recovery);
+   [`zallet-core/src/components/sync.rs` § `initialize`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync.rs#L328)).
+2. **One status, derived from published signals.** The tasks share their
+   signals, and each reader derives the
+   [sync status](../glossary.md#sync-status) from them
+   ([The sync engine](../architecture/sync-engine.md#sync-status-and-the-sync-gate);
+   [`zallet-core/src/components/sync/status.rs` § `status`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync/status.rs#L59)).
+3. **A gate on balance and spend methods.** Issue 180 and pull request 675
+   chose an entry-time wallet [sync gate](../glossary.md#sync-gate) for balance
+   and spend calls
+   ([The JSON-RPC interface](../architecture/json-rpc.md#the-sync-gate);
+   [zcash/zallet#675 (merged, read 2026-12-17)](https://github.com/zcash/zallet/pull/675)).
 
 ## Consequences
 
 Positive:
 
-- Balance and spend methods do not start while the wallet trails the tip by
-  more than the lock threshold, or before steady state has reached the tip
-  once, or during a recovery. Within the threshold they answer from a wallet
-  whose most recent blocks can still be unscanned (the unit test
-  `synced_at_exact_tolerance_boundary_but_not_one_past` accepts a fully
-  scanned height of 900 at tip 1000). The pull request notes that "a lagging
-  wallet would otherwise fail during [input
-  selection](../glossary.md#input-selection) and report 'insufficient funds'"
-  ([`zallet-core/src/components/sync/status.rs` § `synced_at_exact_tolerance_boundary_but_not_one_past`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync/status.rs#L245)).
+- Admission depends on recovery state and on the configured lag, the
+  [lock threshold](../glossary.md#lock-threshold), so a successful check does
+  not certify that every block has been scanned. The unit test accepts a fully
+  scanned height exactly one threshold below the tip
+  ([The sync engine](../architecture/sync-engine.md#sync-status-and-the-sync-gate);
+  [`zallet-core/src/components/sync/status.rs` § `synced_at_exact_tolerance_boundary_but_not_one_past`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync/status.rs#L245)).
+- The pull request notes that "a lagging wallet would otherwise fail during
+  input selection and report 'insufficient funds'".
 - The gate is a non-blocking read of the channel; it adds no call to the node.
-- A gated call distinguishes catching up (-10) from recovery (-2) by error
-  code. `getwalletstatus.locked` is true for both, so it reports only that the
-  gate is closed. A recovery follows either a
-  [reorganization](../glossary.md#reorganization) or a repair of a wallet
-  [note commitment tree](../glossary.md#note-commitment-tree) that diverges
-  from the chain's, which need not involve a reorganization
-  ([`zallet-core/src/components/json_rpc/methods/get_wallet_status.rs` § `locked`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/get_wallet_status.rs#L116);
-  [The sync engine](../architecture/sync-engine.md#tree-divergence-and-the-recovery-ladder)).
+- A gated call distinguishes catching up from recovery by error code;
+  `getwalletstatus.locked` does not
+  ([Operations and diagnosis](../architecture/operations-and-diagnosis.md#getwalletstatus);
+  [`zallet-core/src/components/json_rpc/methods/get_wallet_status.rs` § `locked`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/get_wallet_status.rs#L116)).
 
 Negative:
 
-- With the default `lock_threshold` of 100 and a tip that has only risen, a
-  wallet that is at the tip but still recovering history is `CatchingUp`,
-  because outstanding history keeps the fully scanned height below the
-  boundary; a restore or a large rescan then blocks every gated method until
-  it finishes. With a larger `lock_threshold`, or after a reorganization
-  lowered the tip, a wallet can be `Synced` while history work remains
-  (derived from the source at the baseline;
+- With the default threshold, a restore or a large rescan blocks every gated
+  method until it finishes (derived from the source at the baseline;
   [The sync engine](../architecture/sync-engine.md#sync-status-and-the-sync-gate)).
-- The boundary and the lock threshold are separate literals, both 100, and
-  nothing links the boundary to the backend's reorganization depth
-  ([The sync engine](../architecture/sync-engine.md#where-the-module-comments-differ-from-the-code)).
-- Several statements in the module documentation differ from the code, among
-  them that "any error will cause Zallet to shut down" in steady state
-  (same section).
-- `z_sendfromaccount` and the `pczt_sign`, `pczt_prove`, `pczt_combine` and
-  `pczt_inspect` methods are not gated. The pull request gives the reason for
-  the four [PCZT](../glossary.md#partially-created-zcash-transaction) methods ("none of them consults the balance view"); it does not
-  mention `z_sendfromaccount`.
-
-Neutral:
-
-- History recovery treats a block conflict as fatal; only steady state handles
-  reorganizations.
-- The issue describes 100 blocks as "the max rollback state we should ever
-  see, which zcashd probabilistically ensures and Zebra enforces". The pinned
-  sources give three different values. zcashd refuses a reorganization longer
-  than `MAX_REORG_LENGTH` = `COINBASE_MATURITY − 1` = 99 blocks
-  ([`zcashd` `src/main.h` § `MAX_REORG_LENGTH`](https://github.com/zcash/zcash/blob/558f686599586f55def3db86955d74d3be44605e/src/main.h#L64)).
-  Zebra's `MAX_BLOCK_REORG_HEIGHT` is 1000
-  ([`zebra-chain 20.0.0` `src/parameters/constants.rs` § `MAX_BLOCK_REORG_HEIGHT`](https://docs.rs/crate/zebra-chain/20.0.0/source/src/parameters/constants.rs#L33)),
-  and Zallet's [block locator](../glossary.md#block-locator) and the Zebra
-  backend use that 1000-block depth
-  ([The chain interface](../architecture/chain-interface.md#snapshot-consistency)).
-  The 100-block split is Zallet policy: blocks between 100 and 1000 below the
-  tip are within Zebra's reorganization window but assigned to history
-  recovery, which treats a block conflict as fatal.
+- Zallet assigns work beyond its 100-block split to history recovery, where a
+  block conflict is fatal even inside the Zebra backend's 1000-block
+  reorganization window
+  ([The chain interface](../architecture/chain-interface.md#snapshots-and-height-resolution);
+  [`zebra-chain 20.0.0` `src/parameters/constants.rs` § `MAX_BLOCK_REORG_HEIGHT`](https://docs.rs/crate/zebra-chain/20.0.0/source/src/parameters/constants.rs#L33);
+  [zcashd's limit](../zcashd-gap/wallet-architecture.md#persistence-and-flush-behaviour)).
+- Pull request 675 explains the exemption of `pczt_sign`, `pczt_prove`,
+  `pczt_combine` and `pczt_inspect` ("none of them consults the balance view")
+  and leaves the exemption of `z_sendfromaccount` unexplained.
 
 ## Alternatives visible in the record
 
@@ -141,13 +82,9 @@ the "Deferred, with rationale" section of
   spend before sync is "the underlying default".
 - **Configurable or multiple locks.** Deferred: "Per-method or multi-lock
   granularity adds config surface with no concrete use case yet."
-- **Truncating a fixed 100 blocks on restart.** Proposed in the issue. The pull
-  request instead relies on the engine's fork search, which it describes as
-  rolling back "to the actual [fork point](../glossary.md#fork-point) rather
-  than a fixed depth". In the code the search samples the wallet's block
-  hashes, so it finds a common block that can be below the exact fork point;
-  the rewind then lands at a checkpoint the wallet can truncate to, and sync
-  resumes from the height actually reached
+- **Truncating a fixed 100 blocks on restart.** The proposal in the issue was
+  superseded by locator-based search for the
+  [fork point](../glossary.md#fork-point)
   ([The sync engine](../architecture/sync-engine.md#fork-location)).
 - **An online backup on leaving safe mode.** Suggested in the issue; deferred
   pending zcash/zallet#195.

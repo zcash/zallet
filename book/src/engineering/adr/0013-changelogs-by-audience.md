@@ -10,22 +10,16 @@ Explains: [Dependencies](../architecture/dependencies.md#bumping-a-dependency),
 
 ## Context
 
-After the split into a shared library and backend binaries
-([ADR 0001](0001-backend-per-workspace.md)), a change can matter to three
-different readers: an operator or integrator of the wallet, an implementor of
-a [chain backend](../glossary.md#chain-backend) against `zallet-core`, and an
-operator of a particular backend and its node. `CONTRIBUTING.md` states the
-reason for separate files: "Zallet keeps three changelogs, because the things
-it ships have three different audiences. They are how each of those audiences
-discovers what it must do in order to upgrade".
+After the workspace split ([ADR 0001](0001-backend-per-workspace.md)), Zallet
+adopted separate changelogs for its three release audiences.
 
 ## Decision
 
 | File | Documents | Audience |
 |---|---|---|
-| `CHANGELOG.md` | The `zallet` user interface: [JSON-RPC](../glossary.md#json-rpc) methods, commands, configuration, the [wallet database](../glossary.md#wallet-database), release artefacts | People who run Zallet and integrate against it |
-| `zallet-core/CHANGELOG.md` | The public Rust API of `zallet-core`: the `Chain` and `ChainView` traits, the types they exchange, and dependencies whose types appear there | Implementors of a chain backend |
-| `backends/zebra/CHANGELOG.md` | What `zallet-zebra` requires of its chain source: [zebrad](../glossary.md#zebrad) versions, on-disk formats, backend configuration | Operators of the [Zebra](../glossary.md#zebra) backend |
+| `CHANGELOG.md` | The `zallet` user interface: JSON-RPC methods, commands, configuration, the wallet database, release artefacts | People who run Zallet and integrate against it |
+| `zallet-core/CHANGELOG.md` | The public Rust API of `zallet-core`: the `Chain` and `ChainView` traits, the types they exchange, and dependencies whose types appear there | Implementors of a [chain backend](../glossary.md#chain-backend) |
+| `backends/zebra/CHANGELOG.md` | What `zallet-zebra` requires of its chain source: zebrad versions, on-disk formats, backend configuration | Operators of the Zebra backend |
 
 An entry is routed "by who needs to read it, not by which crate the diff
 touched". A change that serves two audiences gets two entries, written
@@ -46,37 +40,25 @@ added a changelog for the then-shipped Zaino backend
 
 ## Consequences
 
-Positive:
-
-- A backend implementor reads only the seam changes, for example that a
-  dependency bump forces the backend to move in [lockstep](../glossary.md#lockstep)
-  ([ADR 0011](0011-librustzcash-lockstep.md)).
-- An operator of the Zebra backend finds the zebrad and on-disk format
-  requirements in one place.
-
 Negative:
 
-- A contributor must classify every change by audience; most user-visible
-  behaviour is implemented in `zallet-core` but belongs in the root file.
-- Each component's changelog gets a heading for every release in its
-  lifetime ([ADR 0012](0012-single-release-version.md)). A release section may
-  therefore be empty when its audience has no changes; at the baseline every
-  released section of the two narrower files has entries, and their
-  `## [Unreleased]` sections are empty.
+- A user-visible change implemented in `zallet-core` belongs in the root
+  changelog.
+- An audience with no changes gets an empty release section
+  ([ADR 0012](0012-single-release-version.md)). At the baseline every released
+  section of the two narrower files has entries, and their `## [Unreleased]`
+  sections are empty.
 
 Neutral:
 
-- The changelog of the removed `zallet-zaino` binary is kept at its last
-  release tag ([ADR 0009](0009-remove-embedded-indexer.md)).
-- A released section is a historical record; `AGENTS.md` forbids relocating a
-  published entry that was placed in the wrong file.
+- `AGENTS.md` forbids relocating a published entry that was placed in the wrong
+  file.
 
 ## Alternatives visible in the record
 
-- **One changelog for the whole project.** The root changelog was the only one
-  until `0.1.0-beta.2`; the narrower files state that "earlier history for the
-  whole project is in the root changelog". The reason for the change is the
-  one quoted from `CONTRIBUTING.md`.
+- **One changelog for the whole project.** Before `0.1.0-beta.2` the root
+  changelog held the project's entire release history
+  ([`zallet-core/CHANGELOG.md` § `zallet-core`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/CHANGELOG.md#L1)).
 
 ## Evidence
 

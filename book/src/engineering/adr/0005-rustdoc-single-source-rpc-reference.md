@@ -9,89 +9,56 @@ Explains: [The JSON-RPC interface](../architecture/json-rpc.md#generated-artefac
 
 ## Context
 
-[zcashd](../glossary.md#zcashd) documented its methods in ad hoc help strings
-and in a separately published reference. The pull request that added Zallet's
-`help` method states that it returns "the documentation from the internal Rust
-method (which is easy for us to maintain)" instead of "the ad-hoc format used
-in `zcashd`"
-([zcash/zallet#125 (merged, read 2026-12-17)](https://github.com/zcash/zallet/pull/125)).
-An [OpenRPC](../glossary.md#openrpc) document followed
-([zcash/zallet#127 (closed, read 2026-12-17)](https://github.com/zcash/zallet/issues/127)).
-The book then lacked a method reference; the issue that requested one sets
-the constraint "No hand-written method docs in the book: the rustdoc stays the
-single source of truth", and gives the reason "Generating from code keeps the
-book from drifting"
+zcashd documented its methods in ad hoc help strings. Pull request 125 sourced
+Zallet's `help` from the internal Rust methods instead
+([zcash/zallet#125 (merged, read 2026-12-17)](https://github.com/zcash/zallet/pull/125)),
+issue 127 added an OpenRPC document
+([zcash/zallet#127 (closed, read 2026-12-17)](https://github.com/zcash/zallet/issues/127)),
+and issue 601 required the book to use the same rustdoc: "No hand-written method
+docs in the book: the rustdoc stays the single source of truth"
 ([zcash/zallet#601 (closed, read 2026-12-17)](https://github.com/zcash/zallet/issues/601)).
 
 ## Decision
 
-The documentation comments on the method traits `Rpc` and `WalletRpc` in
-`zallet-core/src/components/json_rpc/methods.rs` are the common source of
-method descriptions. The other parts of the reference come from the handler
-modules: parameter descriptions from `PARAM_<NAME>_DESC` constants,
-requiredness from `PARAM_<NAME>_REQUIRED` constants and the signatures, result
-documentation from the result type's `DOCS`, and schemas from the Rust types
-([`zallet-core/src/components/json_rpc/methods/openrpc.rs` § `param`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/openrpc.rs#L83)).
-The build script of `zallet-core` parses `methods.rs` and generates:
-
-| Artefact | Consumer |
-|---|---|
-| `rpc_openrpc.rs` | the `help` and `rpc.discover` methods |
-| `rpc_methods.md` | the checked-in book page `book/src/rpc/methods.md` |
-| `rpc_cli_params.rs` (feature `rpc-cli`, every build) | the `zallet rpc` client |
-
-The test `book_rpc_reference_is_current` fails when the checked-in book page
-differs from the generated one. The crate documentation states the rule: "The
-rustdoc on the RPC traits is the single source of truth for method
-documentation".
+The rustdoc of the traits `Rpc` and `WalletRpc` supplies the method
+descriptions of the generated interfaces, and the metadata in the handler
+modules supplies their parameters and results
+([The JSON-RPC interface](../architecture/json-rpc.md#generated-artefacts);
+[`zallet-core/src/components/json_rpc/methods/openrpc.rs` § `param`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/openrpc.rs#L83)).
 
 ## Consequences
 
 Positive:
 
-- The book reference, `help` and `rpc.discover` share one description per
-  method, and continuous integration fails when the book copy is stale. Their
-  method inventories can differ by design: `help` hides regtest-only methods
-  such as `stop` on other networks, even when asked for by name, while the
-  book and `rpc.discover` list every method of the generated map
+- On other networks `help` filters regtest-only methods such as `stop`, even for
+  a named lookup, while the generated book and the `rpc.discover` map include
+  them
   ([`zallet-core/src/components/json_rpc/methods/help.rs` § `text`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/help.rs#L23);
   [`zallet-core/src/components/json_rpc/methods/openrpc.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/openrpc.rs#L20)).
-- Pull request #129 states that the generator "enforces correct addition of
-  future RPC methods via the type system"
-  ([zcash/zallet#129 (merged, read 2026-12-17)](https://github.com/zcash/zallet/pull/129)).
 
 Negative:
 
-- The build script reads the source text, so the generated reference
-  describes the [wallet build](../glossary.md#wallet-build) with every feature,
-  whatever the build being compiled
-  ([The JSON-RPC interface](../architecture/json-rpc.md#generated-artefacts)).
-- The [merchant terminal build](../glossary.md#merchant-terminal-build)
-  skips the book and OpenRPC generators, and `help` and `rpc.discover`, which
-  belong to `WalletRpc`, do not exist; a comment in the build script says that
-  non-wallet builds need more work. With `rpc-cli` that build still generates
-  the client parameter table, from `Rpc` only
-  ([`zallet-core/build.rs` § `generate_rpc_cli_params`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/build.rs#L478)).
-- A checked-in snapshot can go stale through a merge with no textual conflict.
-  This happened once and turned the main branch red
+- Build configuration changes the emitted artefacts, and the generator
+  interprets signatures from source. The
+  [merchant terminal build](../glossary.md#merchant-terminal-build) has neither
+  `help` nor `rpc.discover`
+  ([The JSON-RPC interface](../architecture/json-rpc.md#generated-artefacts);
+  [`zallet-core/build.rs` § `generate_rpc_cli_params`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/build.rs#L478)).
+- Issue 655 records a merge that left the generated book stale and failed
+  continuous integration on `main`
   ([zcash/zallet#655 (closed, read 2026-12-17)](https://github.com/zcash/zallet/issues/655)).
 - The OpenRPC document does not render in the OpenRPC playground
   ([zcash/zallet#939 (open, read 2026-12-17)](https://github.com/zcash/zallet/issues/939)).
-- A parser in the build script must understand the method signatures (handler
-  module from the return type, optionality from `Option<T>`, a
-  `PARAM_<NAME>_REQUIRED` constant for vectors).
 
 Neutral:
 
-- The hand-written [method status page](../../zcashd/rpc_status.md) is not
-  generated. A second test checks it against the method headings of the
-  generated `rpc_methods.md` and against the permitted status labels. It
-  queries no server and does not establish availability on a particular
-  network or build; a feature-disabled handler can remain listed and return an
-  error
-  ([`zallet-core/tests/book_rpc_status.rs` § `book_rpc_status_page_matches_registry`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/tests/book_rpc_status.rs#L49)).
-- The same principle is applied to configuration: the rustdoc on `config`
-  generates `zallet example-config` and the book's configuration reference.
+- A separate registry test checks the hand-written
+  [method status page](../../zcashd/rpc_status.md)
+  ([The JSON-RPC interface](../architecture/json-rpc.md#generated-artefacts);
+  [`zallet-core/tests/book_rpc_status.rs` § `book_rpc_status_page_matches_registry`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/tests/book_rpc_status.rs#L49)).
+- The [configuration reference](../../config/README.md) is generated
+  separately, from the rustdoc on `config`
+  ([Configuration keys](../architecture/cli-and-config.md#configuration-keys)).
 
 ## Alternatives visible in the record
 
@@ -99,7 +66,7 @@ Neutral:
   automated" if an upstream `jsonrpsee` issue were finished, and builds on the
   `help` extraction instead.
 - **A shared generator crate.** An open pull request replaces the in-tree
-  OpenRPC generator with the `openrpsee` crate "which [Zebra](../glossary.md#zebra) also uses"; it
+  OpenRPC generator with the `openrpsee` crate "which Zebra also uses"; it
   leaves the book generator untouched
   ([zcash/zallet#353 (open, read 2026-12-17)](https://github.com/zcash/zallet/pull/353)).
 - **Hand-written book pages.** Excluded by issue #601.

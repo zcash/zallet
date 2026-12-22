@@ -1,20 +1,32 @@
 # Conventions
 
 This page states the rules that every page of the engineering guide follows.
-It is written for authors and reviewers. Readers need only the
-[notation table](#diagram-notations) and the [citation formats](#citations).
+It is written for authors and reviewers.
 
-The key words "MUST", "MUST NOT", "SHOULD" and "MAY" on this page are to be
-interpreted as described in [BCP 14](references.md#bcp-14) when, and only when,
-they appear in all capitals.
+This page uses requirement key words according to
+[BCP 14](references.md#bcp-14).
+
+## Audience and scope
+
+The reader is an experienced engineer who knows the Zcash protocol,
+cryptography, transparent transactions, wallets, Rust, SQL and JSON-RPC, and
+who knows nothing about Zallet.
+
+- A page states only facts about Zallet, and about the zcashd wallet where the
+  two are compared: what the code does and where, which options it takes, which
+  constants it sets, how it fails, what an operator or client observes, and
+  where it departs from a specification.
+- A page MUST NOT explain a concept that is defined outside Zallet. It uses the
+  standard name, without a definition.
+- Where a statement depends on an external rule, the page MUST link the
+  first-hand source at that point and MUST NOT restate the rule.
+  [Protocol references](protocol-references.md) maps topics to sources.
+- A fact is stated on one page. Other pages link to it.
 
 ## Baseline
 
-Every statement about code describes Zallet at commit
-`60175376b95cbab0cb833b6d3258b236aba390c8` (`main`, four commits after release `v0.1.0-beta.5`), with the
-dependency versions in its lockfiles. The comparison baseline for `zcashd` is
-commit `558f686599586f55def3db86955d74d3be44605e`. [References](references.md)
-lists every pinned source.
+Every statement about code uses the
+[pinned Zallet, zcashd and dependency revisions](references.md#revisions).
 
 Code is the authority. Comments, book pages and changelogs are leads. Where a
 comment and the code disagree, the page describes the code and MAY note the
@@ -22,7 +34,7 @@ disagreement.
 
 ## Page template
 
-A page under `protocol/`, `architecture/` or `zcashd-gap/` MUST have this
+A page under `architecture/` or `zcashd-gap/` MUST have this
 structure.
 
 ```text
@@ -30,17 +42,14 @@ structure.
 
 Status: Draft | Reviewed | Verified. Baseline: Zallet 6017537 (v0.1.0-beta.5 plus 4 commits).
 
-## Abstract
-## Terminology
+(lead)                 (optional)
 ## (body sections)
 ## Open questions      (optional)
 ## References
 ```
 
-- **Abstract.** Three sentences at most: what the page covers and what the
-  reader can do afterwards.
-- **Terminology.** Links to the glossary entries the page relies on. It
-  contains no definitions.
+- **Lead.** The evidence limits of the page and links to the operator pages.
+  It does not summarize the page or list its sections.
 - **References.** Links to entries in [References](references.md).
 
 Status values:
@@ -59,35 +68,39 @@ The guide follows the style of [Zcash Improvement Proposals](references.md#zip-0
 - The second person is not used.
 - A statement of what the code does uses a plain verb: "`WalletSync::spawn`
   starts four tasks".
-- A [BCP 14](glossary.md#bcp-14) key word is used only for a real requirement with a named subject.
+- A BCP 14 key word is used only for a real requirement with a named subject.
   A page that uses one MUST cite [BCP 14](references.md#bcp-14).
 - A build configuration, feature, network or
-  [activation height](glossary.md#activation-height) is stated
+  activation height is stated
   wherever it changes the answer.
 - A claim about intent names its source. Where intent is not known, the page
   describes the observed design and says that the rationale is not recorded.
 - A behaviour is described as observed only if a test that asserts it is
   cited. Otherwise the description is derived from source.
 
-## Terminology and the glossary
+## Glossary
 
-- A term or acronym is defined only in the [glossary](glossary.md).
-- Every other page MUST link a term to its glossary entry at its first use on
-  that page. Later uses on the same page need no link.
-- An identifier inside a code span is not a term. The prose around it links
-  the terms it needs.
-- One spelling is used for each concept.
+- The [glossary](glossary.md) holds only terms that Zallet or the zcashd wallet
+  coins, or uses in a sense of its own. Its entries are in alphabetical order.
+- A page MUST link such a term to its entry at the first use on that page. An
+  identifier inside a code span is not a term.
+- One spelling is used for each term.
+- The following have no entry and are expanded at the first use on a page:
+  ZeWIF, UIVK, USK, DFVK, PQ, FDLDF, NSM, IBD, BDB, ZIT and ADR. Other acronyms
+  are not expanded.
 
-Glossary entry format:
+Entry format:
 
 ```text
 ### Term
-Aliases: other spellings, acronyms, plurals that are not regular.
 
-Definition, three sentences at most.
+Aliases: synonyms and other spellings, where there are any.
 
-Source: reference and section.
-In Zallet: path and symbol, where applicable.
+Definition, in three sentences at most.
+
+Source: citation outside Zallet, where there is one.
+
+In Zallet: path and symbol, where there is one.
 ```
 
 ## Links
@@ -99,21 +112,23 @@ In Zallet: path and symbol, where applicable.
 
 ## Citations
 
-A citation names a location that a reader can open and a reviewer can check.
-The symbol is the durable part of a citation. The line anchor is correct at
-the baseline only.
+A citation names the symbol and its line at the pinned revision.
 
 | Source | Link text | Link target |
 |---|---|---|
 | Zallet | `` `zallet-core/src/components/sync.rs` § `WalletSync::spawn` `` | `https://github.com/zcash/zallet/blob/<baseline commit>/<path>#L<line>` |
 | Dependency | `` `zcash_client_backend 0.26.0` `src/data_api.rs` § `WalletWrite::put_blocks` `` | `https://docs.rs/crate/<crate>/<version>/source/<path>#L<line>` |
 | `zcashd` | `` `zcashd` `src/wallet/rpcwallet.cpp` § `z_sendmany` `` | `https://github.com/zcash/zcash/blob/<baseline commit>/<path>#L<line>` |
-| [ZIP](glossary.md#zcash-improvement-proposal) | Number, section title and status | `https://zips.z.cash/zip-<number>#<section>` |
-| [Protocol specification](glossary.md#zcash-protocol-specification) | Section title and its label in `protocol.tex` | `https://zips.z.cash/protocol/protocol.pdf#<label>` |
+| ZIP | Number, section title, and the status if it is not Final | `https://zips.z.cash/zip-<number>#<section>` |
+| Protocol specification | Section title and its label in `protocol.tex` | `https://zips.z.cash/protocol/protocol.pdf#<label>` |
 | Issue | Repository and number, with the state and the date it was read | The issue |
 
+The fragment is copied from the published ZIP section, as in
+[ZIP 219](https://zips.z.cash/zip-0219#consensusrules) (Draft) and
+[ZIP 317](https://zips.z.cash/zip-0317#fee-calculation).
+
 Everything after the section sign (§) in the link text is a symbol that MUST
-occur at the cited location. The check script enforces this.
+occur at the cited location.
 
 ## Diagrams
 
@@ -125,7 +140,7 @@ alternative text and follows it with a caption.
 
 | Question | Notation |
 |---|---|
-| Who uses the system, and what is outside it | [C4 model](glossary.md#c4-model), system context |
+| Who uses the system, and what is outside it | C4 model, system context |
 | Which processes and stores exist | C4 container diagram; UML deployment diagram |
 | What are the parts and their interfaces | UML component diagram |
 | What are the types and their relations | UML class diagram; a Rust trait is shown as «interface» |
@@ -136,10 +151,12 @@ alternative text and follows it with a caption.
 | Why was it built this way | [Architecture decision record](adr/README.md) |
 
 UML diagrams follow [UML 2.5.1](references.md#uml). The architecture pages
-follow the section structure of [arc42](glossary.md#arc42).
+follow the section structure of arc42.
 
 ### Diagram rules
 
+- A diagram shows the structure or behaviour of Zallet or of the zcashd wallet,
+  not a protocol or general concept.
 - A diagram answers one question. A diagram with more than about fifteen
   elements is split.
 - An element name is the exact identifier in the code: `WalletSync`,

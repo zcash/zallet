@@ -9,14 +9,11 @@ Explains: [Dependencies](../architecture/dependencies.md#bumping-a-dependency),
 
 ## Context
 
-Zallet ships three packages from two workspaces: the
-[launcher](../glossary.md#launcher) `zallet` and the library `zallet-core` in
-the root workspace, and the [backend binary](../glossary.md#backend-binary)
-`zallet-zebra` in its own ([ADR 0001](0001-backend-per-workspace.md)). The
-header of `utils/bump-version.sh` states the difficulty: "They live in
-separate workspaces (zcash/zallet#540), so no single `cargo` invocation can
-bump them together, and a hand-edit that misses one is only caught later by
-utils/check-lockstep.sh."
+The three shipped packages (the [launcher](../glossary.md#launcher) `zallet`,
+the library `zallet-core` and the
+[backend binary](../glossary.md#backend-binary) `zallet-zebra`) span two
+workspaces ([ADR 0001](0001-backend-per-workspace.md)), so
+`utils/bump-version.sh` updates them together.
 
 ## Decision
 
@@ -43,28 +40,19 @@ The rationale for one version, rather than one per package, is not recorded.
 
 ## Consequences
 
-Positive:
-
-- A version number names one combination of launcher, library and backend.
-- Since `0.1.0-beta.2`, each component's changelog carries a heading for
-  every release in its lifetime; earlier releases appear only in the root
-  changelog ([ADR 0013](0013-changelogs-by-audience.md)).
-
 Negative:
 
-- A release of one package bumps the others, even with no change for them.
-  A component with no change for its audience gets an empty changelog section,
-  which `CONTRIBUTING.md` calls "expected".
+- A release bumps all three packages even when one has no audience-visible
+  changes. [ADR 0013](0013-changelogs-by-audience.md) covers the changelog
+  history and empty sections.
 
 Neutral:
 
 - `tools/gen-copyright` is "deliberately NOT bumped: it is a build-time tool
   with its own version, not part of the shipped release".
-- By default the script dates the promoted heading `PLANNED`, because "the
-  bump happens on a release branch, before the release date is known";
-  `--date` accepts a date or `today`. The release procedure applies the bump
-  with `--date today`, so the documented release invocation writes the actual
-  date in Coordinated Universal Time
+- The script defaults to `PLANNED` for the promoted heading and accepts an
+  explicit date or `today`; the release procedure uses `--date today`, in
+  Coordinated Universal Time
   ([`utils/bump-version.sh` § `PLANNED`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/utils/bump-version.sh#L55);
   [`RELEASE.md` § `--date today`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/RELEASE.md#L55)).
 
@@ -75,7 +63,7 @@ No alternative is recorded.
 ## Evidence
 
 - [`utils/bump-version.sh` § `bump-version.sh`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/utils/bump-version.sh#L5):
-  the header quoted above.
+  the header that gives the reason for the script.
 - [`utils/check-lockstep.sh` § `PACKAGES`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/utils/check-lockstep.sh#L23).
 - [`AGENTS.md` § `bump-version.sh`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/AGENTS.md#L137).
 - [`CHANGELOG.md` § `release lockstep`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/CHANGELOG.md#L20):
