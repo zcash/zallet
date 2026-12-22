@@ -36,14 +36,16 @@ use crate::{
             asyncop::{ContextInfo, OperationId},
             payments::{
                 AmountParameter, SendResult, broadcast_transactions, build_request,
-                confirmations_policy_for_minconf, get_account_for_address, get_legacy_pool_account,
-                parse_privacy_policy, propose_and_check, spend_policy_for, verify_transactions,
+                confirmations_policy_for_minconf, expiry_height_override, get_account_for_address,
+                get_legacy_pool_account, parse_privacy_policy, propose_and_check, spend_policy_for,
+                verify_transactions,
             },
             server::LegacyCode,
             utils::{ensure_account_level_derivation, wallet_handle},
         },
         keystore::KeyStore,
     },
+    config::TxExpiryDelta,
     fl,
     prelude::APP,
 };
@@ -242,6 +244,7 @@ pub(crate) async fn call<C: Chain>(
             SpendingKeys::new(usk, standalone_keys),
             #[cfg(not(all(zallet_build = "wallet", feature = "transparent-key-import")))]
             SpendingKeys::from_unified_spending_key(usk),
+            APP.config().builder.tx_expiry_delta(),
         ),
     ))
 }
@@ -252,6 +255,8 @@ pub(crate) async fn call<C: Chain>(
 /// `ufvk` must be derived from the wallet seed: the built transactions' transparent
 /// outputs are verified against it before broadcast, because their addresses come from
 /// wallet database records that are not integrity-protected.
+///
+/// `tx_expiry_delta` is the caller's `builder.tx_expiry_delta` setting.
 ///
 /// Notes:
 /// 1. #1159 Currently there is no limit set on the number of elements, which could
@@ -272,6 +277,7 @@ async fn run<C: Chain>(
     ufvk: UnifiedFullViewingKey,
     proposal: Proposal<StandardFeeRule, ReceivedNoteId>,
     spending_keys: SpendingKeys,
+    tx_expiry_delta: Option<TxExpiryDelta>,
 ) -> RpcResult<SendResult> {
     // Transaction construction is CPU-bound proving, so it runs under a proving slot.
     // The permit is taken BEFORE the connection, for the same reasons as `pczt_extract`:
@@ -287,6 +293,7 @@ async fn run<C: Chain>(
     let prover = LocalTxProver::bundled();
     let (wallet, proposal, txids) = crate::spawn_blocking!("z_sendmany prover", move || {
         let params = *wallet.params();
+        let expiry_height = expiry_height_override(wallet.as_ref(), &proposal, tx_expiry_delta);
         create_proposed_transactions::<_, _, Infallible, _, Infallible, _>(
             wallet.as_mut(),
             &params,
@@ -297,8 +304,7 @@ async fn run<C: Chain>(
             &spending_keys,
             OvkPolicy::Sender,
             &proposal,
-            // No expiry-height override; each transaction keeps its builder-derived expiry.
-            None,
+            expiry_height,
         )
         .map(|txids| (wallet, proposal, txids))
     })

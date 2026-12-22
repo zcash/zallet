@@ -30,6 +30,7 @@ use crate::{
         },
         keystore::KeyStore,
     },
+    config::TxExpiryDelta,
     fl,
 };
 
@@ -59,6 +60,7 @@ pub(crate) async fn call<C: Chain>(
     recipients: Vec<AmountParameter>,
     minconf: Option<u32>,
     privacy_policy: String,
+    tx_expiry_delta: Option<TxExpiryDelta>,
 ) -> Response {
     let request = build_request(&recipients)?;
 
@@ -101,6 +103,7 @@ pub(crate) async fn call<C: Chain>(
             request,
             privacy_policy,
             confirmations_policy,
+            tx_expiry_delta,
         )?;
 
         (account, privacy_policy, pczt, proposal)
