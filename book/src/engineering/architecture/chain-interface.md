@@ -1,6 +1,6 @@
 # The chain interface
 
-Status: Reviewed. Baseline: Zallet v0.1.0-beta.5 (affd707).
+Status: Reviewed. Baseline: Zallet 6017537 (v0.1.0-beta.5 plus 4 commits).
 
 ## Abstract
 
@@ -62,15 +62,15 @@ The page relies on these glossary entries:
 The rest of the wallet reads chain data only through four traits in
 `zallet-core`. Each backend implements them in its own Cargo workspace under
 `backends/` and ships as its own backend binary
-([`zallet-core/src/components/chain.rs` § `ChainFactory`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/chain.rs#L47)).
+([`zallet-core/src/components/chain.rs` § `ChainFactory`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/chain.rs#L47)).
 The only backend at the baseline is the Zebra backend, `zallet-zebra`.
 
 | Trait | Role | Dispatch | Source |
 |---|---|---|---|
-| `ChainFactory` | Constructs the backend from the configuration, at most once per command: `migrate-zcashd-wallet --no-scan` and `import-address --no-rescan` skip construction ([`zallet-core/src/commands/migrate_zcashd_wallet.rs` § `no_scan`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/commands/migrate_zcashd_wallet.rs#L77); [`zallet-core/src/commands/import_address.rs` § `no_rescan`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/commands/import_address.rs#L85)). | static; implemented by a unit struct (`ZebraBackend`) | [`zallet-core/src/components/chain.rs` § `ChainFactory`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/chain.rs#L47) |
-| `ChainRuntime` | The object-safe boundary through which commands reach the registered backend. A blanket implementation covers every `ChainFactory`, so the concrete `Chain` type never crosses it: the chain-dependent body of a command is dispatched through it once. Configuration checking also calls `backend_name()` through it when the loaded file names a backend ([`zallet-core/src/application.rs` § `after_config`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/application.rs#L151)). | `&'static dyn ChainRuntime` | [`zallet-core/src/components/chain.rs` § `ChainRuntime`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/chain.rs#L78) |
-| `Chain` | A handle to the source. Cheap to clone; clones share the source. Serves reads that are not tied to a tip, submission, and snapshots. | generic parameter `C: Chain` | [`zallet-core/src/components/chain.rs` § `Chain`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/chain.rs#L141) |
-| `ChainView` | A chain view: reads as of the tip that `Chain::snapshot` captured. | associated type `Chain::View` | [`zallet-core/src/components/chain.rs` § `ChainView`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/chain.rs#L622) |
+| `ChainFactory` | Constructs the backend from the configuration, at most once per command: `migrate-zcashd-wallet --no-scan` and `import-address --no-rescan` skip construction ([`zallet-core/src/commands/migrate_zcashd_wallet.rs` § `no_scan`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/commands/migrate_zcashd_wallet.rs#L77); [`zallet-core/src/commands/import_address.rs` § `no_rescan`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/commands/import_address.rs#L85)). | static; implemented by a unit struct (`ZebraBackend`) | [`zallet-core/src/components/chain.rs` § `ChainFactory`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/chain.rs#L47) |
+| `ChainRuntime` | The object-safe boundary through which commands reach the registered backend. A blanket implementation covers every `ChainFactory`, so the concrete `Chain` type never crosses it: the chain-dependent body of a command is dispatched through it once. Configuration checking also calls `backend_name()` through it when the loaded file names a backend ([`zallet-core/src/application.rs` § `after_config`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/application.rs#L151)). | `&'static dyn ChainRuntime` | [`zallet-core/src/components/chain.rs` § `ChainRuntime`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/chain.rs#L78) |
+| `Chain` | A handle to the source. Cheap to clone; clones share the source. Serves reads that are not tied to a tip, submission, and snapshots. | generic parameter `C: Chain` | [`zallet-core/src/components/chain.rs` § `Chain`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/chain.rs#L141) |
+| `ChainView` | A chain view: reads as of the tip that `Chain::snapshot` captured. | associated type `Chain::View` | [`zallet-core/src/components/chain.rs` § `ChainView`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/chain.rs#L622) |
 
 ![Class diagram of the chain seam: the four traits as interfaces, the Zebra backend types that implement them, the internal ChainReader trait, and the value and error types the traits return.](../diagrams/a5-traits.svg)
 
@@ -92,18 +92,18 @@ How the registered backend is reached at startup is described on
 
 | Item | Contract | Source |
 |---|---|---|
-| `type Chain: Chain` | The backend handle the factory constructs. | [`zallet-core/src/components/chain.rs` § `ChainFactory`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/chain.rs#L47) |
-| `const NAME: &'static str` | The backend name, as written in the configuration's top-level `backend` key. Nonempty, `a-z`, `0-9` and `-` only; by convention the binary is `zallet-<NAME>`. Zebra: `"zebra"`. | [`zallet-core/src/components/chain.rs` § `NAME`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/chain.rs#L56) |
-| `build(&self, &ZalletConfig) -> impl Future<Output = Result<(Self::Chain, TaskHandle), Error>> + Send` | The trait documentation obliges a factory to return `Ok` only when discovery found every service and capability the complete `Chain` contract needs, and to reject a partial composition with an initialization error. The guarantee covers the shape of the composition, not later availability; individual reads can still fail. Consensus compatibility is checked separately, after `build`. `start` supervises the returned `TaskHandle` as an ongoing task; the import commands hold it without supervision. What the Zebra factory actually checks is listed under [Construction](#construction). | [`zallet-core/src/components/chain.rs` § `build`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/chain.rs#L67) |
+| `type Chain: Chain` | The backend handle the factory constructs. | [`zallet-core/src/components/chain.rs` § `ChainFactory`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/chain.rs#L47) |
+| `const NAME: &'static str` | The backend name, as written in the configuration's top-level `backend` key. Nonempty, `a-z`, `0-9` and `-` only; by convention the binary is `zallet-<NAME>`. Zebra: `"zebra"`. | [`zallet-core/src/components/chain.rs` § `NAME`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/chain.rs#L56) |
+| `build(&self, &ZalletConfig) -> impl Future<Output = Result<(Self::Chain, TaskHandle), Error>> + Send` | The trait documentation obliges a factory to return `Ok` only when discovery found every service and capability the complete `Chain` contract needs, and to reject a partial composition with an initialization error. The guarantee covers the shape of the composition, not later availability; individual reads can still fail. Consensus compatibility is checked separately, after `build`. `start` supervises the returned `TaskHandle` as an ongoing task; the import commands hold it without supervision. What the Zebra factory actually checks is listed under [Construction](#construction). | [`zallet-core/src/components/chain.rs` § `build`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/chain.rs#L67) |
 
 ### `ChainRuntime`
 
 | Method | Build condition | Blanket implementation calls | Source |
 |---|---|---|---|
-| `backend_name()` | all | `F::NAME` | [`zallet-core/src/components/chain.rs` § `backend_name`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/chain.rs#L111) |
-| `run_start()` | all | `StartCmd::run_with(self)` | [`zallet-core/src/components/chain.rs` § `run_start`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/chain.rs#L115) |
-| `run_migrate_zcashd_wallet(cmd)` | `zallet_build = "wallet"` and feature `zcashd-import` | `MigrateZcashdWalletCmd::run_with(self)` | [`zallet-core/src/components/chain.rs` § `run_migrate_zcashd_wallet`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/chain.rs#L121) |
-| `run_import_address(cmd)` | `zallet_build = "wallet"` and feature `transparent-key-import` | `ImportAddressCmd::run_with(self)` | [`zallet-core/src/components/chain.rs` § `run_import_address`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/chain.rs#L130) |
+| `backend_name()` | all | `F::NAME` | [`zallet-core/src/components/chain.rs` § `backend_name`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/chain.rs#L111) |
+| `run_start()` | all | `StartCmd::run_with(self)` | [`zallet-core/src/components/chain.rs` § `run_start`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/chain.rs#L115) |
+| `run_migrate_zcashd_wallet(cmd)` | `zallet_build = "wallet"` and feature `zcashd-import` | `MigrateZcashdWalletCmd::run_with(self)` | [`zallet-core/src/components/chain.rs` § `run_migrate_zcashd_wallet`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/chain.rs#L121) |
+| `run_import_address(cmd)` | `zallet_build = "wallet"` and feature `transparent-key-import` | `ImportAddressCmd::run_with(self)` | [`zallet-core/src/components/chain.rs` § `run_import_address`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/chain.rs#L130) |
 
 The three `run_*` methods return a `BoxFuture<Result<(), Error>>`. A command that needs the
 chain therefore adds one method here and one blanket arm.
@@ -115,13 +115,13 @@ time of the call, not a captured tip.
 
 | Method | Input | Output | Error type | Tip | Source |
 |---|---|---|---|---|---|
-| `params()` | — | `&Network`: the network this build expects, used for the activation heights of the consensus compatibility check | — | — | [`zallet-core/src/components/chain.rs` § `params`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/chain.rs#L147) |
-| `reported_upgrades()` | — | `Vec<ReportedUpgrade>`: the network upgrades the node reports | `Error` (not `ChainError`) | live | [`zallet-core/src/components/chain.rs` § `reported_upgrades`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/chain.rs#L153) |
-| `broadcast_transaction(&Transaction)` | a transaction | `()` | `ChainError` | live | [`zallet-core/src/components/chain.rs` § `broadcast_transaction`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/chain.rs#L157) |
-| `get_sapling_subtree_roots()` | — | `Vec<CommitmentTreeRoot<sapling::Node>>`, in index order | `ChainError` | live | [`zallet-core/src/components/chain.rs` § `get_sapling_subtree_roots`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/chain.rs#L163) |
-| `get_orchard_subtree_roots()` | — | `Vec<CommitmentTreeRoot<MerkleHashOrchard>>`, in index order | `ChainError` | live | [`zallet-core/src/components/chain.rs` § `get_orchard_subtree_roots`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/chain.rs#L168) |
-| `get_ironwood_subtree_roots()` | — | `Vec<CommitmentTreeRoot<MerkleHashOrchard>>`, in index order. The [Ironwood pool](../glossary.md#ironwood-pool) shares the Orchard node type. The trait documentation says that without these roots received Ironwood notes stay pending; scanning also builds the tree from frontiers and block commitments, and an upstream test selects scanned Ironwood notes as spendable with no subtree roots inserted, so the roots matter where the wallet lacks the tree data for a [witness](../glossary.md#witness) ([`zcash_client_sqlite 0.24.0` `src/wallet/orchard.rs` § `ironwood_received_note_id_carries_the_ironwood_pool`](https://docs.rs/crate/zcash_client_sqlite/0.24.0/source/src/wallet/orchard.rs#L2537)). | `ChainError` | live | [`zallet-core/src/components/chain.rs` § `get_ironwood_subtree_roots`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/chain.rs#L179) |
-| `snapshot()` | — | `Self::View`. Contract: every read through the view reflects one fixed chain history for the life of the view. | `ChainError` | captures the tip | [`zallet-core/src/components/chain.rs` § `snapshot`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/chain.rs#L189) |
+| `params()` | — | `&Network`: the network this build expects, used for the activation heights of the consensus compatibility check | — | — | [`zallet-core/src/components/chain.rs` § `params`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/chain.rs#L147) |
+| `reported_upgrades()` | — | `Vec<ReportedUpgrade>`: the network upgrades the node reports | `Error` (not `ChainError`) | live | [`zallet-core/src/components/chain.rs` § `reported_upgrades`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/chain.rs#L153) |
+| `broadcast_transaction(&Transaction)` | a transaction | `()` | `ChainError` | live | [`zallet-core/src/components/chain.rs` § `broadcast_transaction`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/chain.rs#L157) |
+| `get_sapling_subtree_roots()` | — | `Vec<CommitmentTreeRoot<sapling::Node>>`, in index order | `ChainError` | live | [`zallet-core/src/components/chain.rs` § `get_sapling_subtree_roots`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/chain.rs#L163) |
+| `get_orchard_subtree_roots()` | — | `Vec<CommitmentTreeRoot<MerkleHashOrchard>>`, in index order | `ChainError` | live | [`zallet-core/src/components/chain.rs` § `get_orchard_subtree_roots`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/chain.rs#L168) |
+| `get_ironwood_subtree_roots()` | — | `Vec<CommitmentTreeRoot<MerkleHashOrchard>>`, in index order. The [Ironwood pool](../glossary.md#ironwood-pool) shares the Orchard node type. The trait documentation says that without these roots received Ironwood notes stay pending; scanning also builds the tree from frontiers and block commitments, and an upstream test selects scanned Ironwood notes as spendable with no subtree roots inserted, so the roots matter where the wallet lacks the tree data for a [witness](../glossary.md#witness) ([`zcash_client_sqlite 0.24.0` `src/wallet/orchard.rs` § `ironwood_received_note_id_carries_the_ironwood_pool`](https://docs.rs/crate/zcash_client_sqlite/0.24.0/source/src/wallet/orchard.rs#L2537)). | `ChainError` | live | [`zallet-core/src/components/chain.rs` § `get_ironwood_subtree_roots`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/chain.rs#L179) |
+| `snapshot()` | — | `Self::View`. Contract: every read through the view reflects one fixed chain history for the life of the view. | `ChainError` | captures the tip | [`zallet-core/src/components/chain.rs` § `snapshot`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/chain.rs#L189) |
 
 ### `ChainView`
 
@@ -135,24 +135,24 @@ collection, and a snapshot of a source with no tip is `Unavailable`. The column
 "Pinned (trait)" states what the method documentation adds to the view-wide
 contract; what the Zebra backend delivers is in
 [Snapshot consistency](#snapshot-consistency)
-([`zallet-core/src/components/chain.rs` § `ChainView`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/chain.rs#L622)).
+([`zallet-core/src/components/chain.rs` § `ChainView`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/chain.rs#L622)).
 
 | Method | Build condition | Input | Output | Pinned (trait) | Source |
 |---|---|---|---|---|---|
-| `tip()` | all | — | `ChainBlock` of the view | yes | [`zallet-core/src/components/chain.rs` § `ChainView::tip`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/chain.rs#L624) |
-| `find_fork_point(&BlockLocator)` | all | the caller's locator | the most recent locator entry on the view's best chain, or `None`. Steady-state sync accepts the result as the fork point and asserts that its height is at or below the captured tip ([`zallet-core/src/components/sync.rs` § `locate_fork_point`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync.rs#L510)), so a result above the view's tip panics the task | yes | [`zallet-core/src/components/chain.rs` § `find_fork_point`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/chain.rs#L629) |
-| `tree_state_as_of(height)` | all | a height | `ChainState` with the final Sapling, Orchard and Ironwood frontiers at `height`, or `None` above the tip. MUST NOT substitute a placeholder frontier for one it could not read; an unreadable tree at or after the pool's activation is `Unavailable`. | yes | [`zallet-core/src/components/chain.rs` § `tree_state_as_of`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/chain.rs#L654) |
-| `get_block_header(height)` | all | a height | `BlockHeader`, or `None` above the tip | yes | [`zallet-core/src/components/chain.rs` § `get_block_header`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/chain.rs#L660) |
-| `get_block(height)` | all | a height | `Block`, or `None` above the tip | yes | [`zallet-core/src/components/chain.rs` § `get_block`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/chain.rs#L666) |
-| `stream_blocks_to_tip(start)` | all | a start height | `BoxStream` (not a future) of `Result<Block, ChainError>` from `start` to the tip, inclusive | yes | [`zallet-core/src/components/chain.rs` § `stream_blocks_to_tip`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/chain.rs#L672) |
-| `stream_blocks(&Range)` | all | a half-open range | `BoxStream` (not a future) of `Result<Block, ChainError>` over the range | yes | [`zallet-core/src/components/chain.rs` § `stream_blocks`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/chain.rs#L675) |
-| `get_mempool_stream()` | all | — | `None` if the tip already changed; otherwise a stream of `Result<Transaction, ChainError>` that ends cleanly when the tip changes. Acquisition errors are the outer error; consumption errors are stream items. | ends at a tip change | [`zallet-core/src/components/chain.rs` § `get_mempool_stream`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/chain.rs#L684) |
-| `get_transaction(TxId)` | all | a transaction ID | `ChainTx`, or `None` if unknown | view-wide contract only | [`zallet-core/src/components/chain.rs` § `get_transaction`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/chain.rs#L691) |
-| `get_transaction_status(TxId)` | all | a transaction ID | `TransactionStatus`: "the current status" | view-wide contract only | [`zallet-core/src/components/chain.rs` § `get_transaction_status`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/chain.rs#L697) |
-| `outpoint_spend_status(&OutPoint)` | feature `spend-index` | a transparent [outpoint](../glossary.md#outpoint) | `SpendStatus` "on this view's chain". Presence in the node's set of unspent transaction outputs establishes that the output is unspent; absence alone does not establish a spend, since an unmined or reorganized-out output is also absent. The Zebra backend reports a miss as spent and asks the spend index for the spender; a miss in both yields `SpentSpenderUnknown` ([`backends/zebra/src/chain.rs` § `outpoint_spend_status`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/backends/zebra/src/chain.rs#L590)). | yes | [`zallet-core/src/components/chain.rs` § `outpoint_spend_status`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/chain.rs#L709) |
-| `get_address_unspent_outpoints(&TransparentAddress)` | not `spend-index` | a transparent address | `Vec<(TxId, u32)>` unspent at the address | yes | [`zallet-core/src/components/chain.rs` § `get_address_unspent_outpoints`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/chain.rs#L718) |
-| `get_address_tx_ids(&TransparentAddress, Range)` | not `spend-index` | an address and a half-open height range | `Vec<TxId>` of transactions involving the address | view-wide contract only | [`zallet-core/src/components/chain.rs` § `get_address_tx_ids`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/chain.rs#L727) |
-| `block_height(&BlockHash)` | wallet build and feature `zcashd-import` | a block hash | the height if the block is on the view's main chain | yes | [`zallet-core/src/components/chain.rs` § `block_height`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/chain.rs#L739) |
+| `tip()` | all | — | `ChainBlock` of the view | yes | [`zallet-core/src/components/chain.rs` § `ChainView::tip`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/chain.rs#L624) |
+| `find_fork_point(&BlockLocator)` | all | the caller's locator | the most recent locator entry on the view's best chain, or `None`. Steady-state sync accepts the result as the fork point and asserts that its height is at or below the captured tip ([`zallet-core/src/components/sync.rs` § `locate_fork_point`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync.rs#L510)), so a result above the view's tip panics the task | yes | [`zallet-core/src/components/chain.rs` § `find_fork_point`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/chain.rs#L629) |
+| `tree_state_as_of(height)` | all | a height | `ChainState` with the final Sapling, Orchard and Ironwood frontiers at `height`, or `None` above the tip. MUST NOT substitute a placeholder frontier for one it could not read; an unreadable tree at or after the pool's activation is `Unavailable`. | yes | [`zallet-core/src/components/chain.rs` § `tree_state_as_of`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/chain.rs#L654) |
+| `get_block_header(height)` | all | a height | `BlockHeader`, or `None` above the tip | yes | [`zallet-core/src/components/chain.rs` § `get_block_header`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/chain.rs#L660) |
+| `get_block(height)` | all | a height | `Block`, or `None` above the tip | yes | [`zallet-core/src/components/chain.rs` § `get_block`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/chain.rs#L666) |
+| `stream_blocks_to_tip(start)` | all | a start height | `BoxStream` (not a future) of `Result<Block, ChainError>` from `start` to the tip, inclusive | yes | [`zallet-core/src/components/chain.rs` § `stream_blocks_to_tip`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/chain.rs#L672) |
+| `stream_blocks(&Range)` | all | a half-open range | `BoxStream` (not a future) of `Result<Block, ChainError>` over the range | yes | [`zallet-core/src/components/chain.rs` § `stream_blocks`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/chain.rs#L675) |
+| `get_mempool_stream()` | all | — | `None` if the tip already changed; otherwise a stream of `Result<Transaction, ChainError>` that ends cleanly when the tip changes. Acquisition errors are the outer error; consumption errors are stream items. | ends at a tip change | [`zallet-core/src/components/chain.rs` § `get_mempool_stream`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/chain.rs#L684) |
+| `get_transaction(TxId)` | all | a transaction ID | `ChainTx`, or `None` if unknown | view-wide contract only | [`zallet-core/src/components/chain.rs` § `get_transaction`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/chain.rs#L691) |
+| `get_transaction_status(TxId)` | all | a transaction ID | `TransactionStatus`: "the current status" | view-wide contract only | [`zallet-core/src/components/chain.rs` § `get_transaction_status`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/chain.rs#L697) |
+| `outpoint_spend_status(&OutPoint)` | feature `spend-index` | a transparent [outpoint](../glossary.md#outpoint) | `SpendStatus` "on this view's chain". Presence in the node's set of unspent transaction outputs establishes that the output is unspent; absence alone does not establish a spend, since an unmined or reorganized-out output is also absent. The Zebra backend reports a miss as spent and asks the spend index for the spender; a miss in both yields `SpentSpenderUnknown` ([`backends/zebra/src/chain.rs` § `outpoint_spend_status`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/backends/zebra/src/chain.rs#L590)). | yes | [`zallet-core/src/components/chain.rs` § `outpoint_spend_status`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/chain.rs#L709) |
+| `get_address_unspent_outpoints(&TransparentAddress)` | not `spend-index` | a transparent address | `Vec<(TxId, u32)>` unspent at the address | yes | [`zallet-core/src/components/chain.rs` § `get_address_unspent_outpoints`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/chain.rs#L718) |
+| `get_address_tx_ids(&TransparentAddress, Range)` | not `spend-index` | an address and a half-open height range | `Vec<TxId>` of transactions involving the address | view-wide contract only | [`zallet-core/src/components/chain.rs` § `get_address_tx_ids`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/chain.rs#L727) |
+| `block_height(&BlockHash)` | wallet build and feature `zcashd-import` | a block hash | the height if the block is on the view's main chain | yes | [`zallet-core/src/components/chain.rs` § `block_height`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/chain.rs#L739) |
 
 Every `ChainView` method returns `ChainError` as its error type. The key words
 MUST NOT in the `tree_state_as_of` row is to be interpreted as described in
@@ -160,7 +160,7 @@ MUST NOT in the `tree_state_as_of` row is to be interpreted as described in
 trait. The rationale given in the trait documentation is that the tree-size
 check in `put_blocks` cannot validate the frontier, because Zallet derives the
 expected size from the same `ChainState`
-([`zallet-core/src/components/chain.rs` § `tree_state_as_of`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/chain.rs#L654)).
+([`zallet-core/src/components/chain.rs` § `tree_state_as_of`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/chain.rs#L654)).
 The documentation then overstates the consequence: it says that a wrong
 frontier is committed "without complaint", but the same `put_blocks` write
 inserts the frontier into the [shard](../glossary.md#shard) tree and adds a checkpoint, and both reject
@@ -175,18 +175,18 @@ describes the checks.
 
 | Type | Shape | Contract | Source |
 |---|---|---|---|
-| `ChainBlock` | `{ height: BlockHeight, hash: BlockHash }`, `Copy`, `PartialEq` | a block's height and hash | [`zallet-core/src/components/chain.rs` § `ChainBlock`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/chain.rs#L747) |
-| `BlockLocator` | `Vec<BlockHash>`, highest height first | `from_blocks` is public and panics unless heights strictly decrease; an empty locator is valid. The only production builder is `build_block_locator`, which samples the wallet tip, exponentially spaced offsets below it and the floor `max(0, tip − MAX_LOCATOR_DEPTH)` (1000), keeping only the heights for which the wallet has a hash. | [`zallet-core/src/components/chain.rs` § `BlockLocator`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/chain.rs#L772); [`zallet-core/src/components/sync/locator.rs` § `build_block_locator`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync/locator.rs#L42) |
-| `ChainTx` | `inner`, `raw`, `block_hash`, `mined_height`, `block_time`, each metadata field optional | three documented states: mined on the best chain (all `Some`), mined on a side chain (only `block_hash`), in the mempool (all `None`). The Zebra backend can return other combinations; see [Transactions and submission](#transactions-and-submission) | [`zallet-core/src/components/chain.rs` § `ChainTx`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/chain.rs#L810) |
-| `SpendStatus` (feature `spend-index`) | `Unspent`, `SpentBy(TxId)`, `SpentSpenderUnknown` | on `SpentSpenderUnknown` the caller retries later instead of concluding that the output is unspent | [`zallet-core/src/components/chain.rs` § `SpendStatus`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/chain.rs#L873) |
-| `ReportedUpgrade` | `branch_id: u32`, `name: String`, `activation_height: u32`, `status: UpgradeStatus` | backend-neutral form of one upgrade the node reports; the name is diagnostic only; the height is ignored when the status is `Disabled` | [`zallet-core/src/components/chain.rs` § `ReportedUpgrade`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/chain.rs#L214) |
-| `UpgradeStatus` | `Active`, `Pending`, `Disabled`; deserialized from the lowercase strings | the node's view of the upgrade | [`zallet-core/src/components/chain.rs` § `UpgradeStatus`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/chain.rs#L200) |
-| `TreePool` | `Sapling`, `Orchard`, `Ironwood`, activated by Sapling, NU5 and NU6.3 | `empty_tree_is_legitimate(params, pool, height)` is true when the activating upgrade is not scheduled or `height` is below it: only then may a missing tree be read as the empty tree | [`zallet-core/src/components/chain.rs` § `empty_tree_is_legitimate`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/chain.rs#L610) |
+| `ChainBlock` | `{ height: BlockHeight, hash: BlockHash }`, `Copy`, `PartialEq` | a block's height and hash | [`zallet-core/src/components/chain.rs` § `ChainBlock`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/chain.rs#L747) |
+| `BlockLocator` | `Vec<BlockHash>`, highest height first | `from_blocks` is public and panics unless heights strictly decrease; an empty locator is valid. The only production builder is `build_block_locator`, which samples the wallet tip, exponentially spaced offsets below it and the floor `max(0, tip − MAX_LOCATOR_DEPTH)` (1000), keeping only the heights for which the wallet has a hash. | [`zallet-core/src/components/chain.rs` § `BlockLocator`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/chain.rs#L772); [`zallet-core/src/components/sync/locator.rs` § `build_block_locator`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync/locator.rs#L42) |
+| `ChainTx` | `inner`, `raw`, `block_hash`, `mined_height`, `block_time`, each metadata field optional | three documented states: mined on the best chain (all `Some`), mined on a side chain (only `block_hash`), in the mempool (all `None`). The Zebra backend can return other combinations; see [Transactions and submission](#transactions-and-submission) | [`zallet-core/src/components/chain.rs` § `ChainTx`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/chain.rs#L810) |
+| `SpendStatus` (feature `spend-index`) | `Unspent`, `SpentBy(TxId)`, `SpentSpenderUnknown` | on `SpentSpenderUnknown` the caller retries later instead of concluding that the output is unspent | [`zallet-core/src/components/chain.rs` § `SpendStatus`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/chain.rs#L873) |
+| `ReportedUpgrade` | `branch_id: u32`, `name: String`, `activation_height: u32`, `status: UpgradeStatus` | backend-neutral form of one upgrade the node reports; the name is diagnostic only; the height is ignored when the status is `Disabled` | [`zallet-core/src/components/chain.rs` § `ReportedUpgrade`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/chain.rs#L214) |
+| `UpgradeStatus` | `Active`, `Pending`, `Disabled`; deserialized from the lowercase strings | the node's view of the upgrade | [`zallet-core/src/components/chain.rs` § `UpgradeStatus`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/chain.rs#L200) |
+| `TreePool` | `Sapling`, `Orchard`, `Ironwood`, activated by Sapling, NU5 and NU6.3 | `empty_tree_is_legitimate(params, pool, height)` is true when the activating upgrade is not scheduled or `height` is below it: only then may a missing tree be read as the empty tree | [`zallet-core/src/components/chain.rs` § `empty_tree_is_legitimate`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/chain.rs#L610) |
 
 `ChainError` is `#[non_exhaustive]`. Each variant wraps a boxed source and has
 a snake-case constructor: `unavailable`, `view_expired`, `invalid_data` and
 `backend`
-([`zallet-core/src/components/chain/error.rs` § `ChainError`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/chain/error.rs#L13)).
+([`zallet-core/src/components/chain/error.rs` § `ChainError`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/chain/error.rs#L13)).
 
 | Variant | Meaning | `Display` prefix |
 |---|---|---|
@@ -200,7 +200,7 @@ predicate `is_retryable` accepts `SyncError::Chain(Unavailable | ViewExpired)`;
 the scan loops of `initialize`, steady-state sync and history recovery catch
 such an error from a scan, wait `REORG_RETRY_BACKOFF` = 200 ms and take a new
 snapshot, and the best-effort tip scan of `initialize` logs it and continues
-([`zallet-core/src/components/sync.rs` § `is_retryable`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync.rs#L483)).
+([`zallet-core/src/components/sync.rs` § `is_retryable`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync.rs#L483)).
 A steady-state iteration's own `snapshot` and `tip` errors take the same retry,
 but the same variants are fatal from the subtree-root fetch, from the
 snapshot and tip of `initialize`, history recovery and the data-requests task,
@@ -212,7 +212,7 @@ query and the address service log every error, and the spender lookup after
 notification. The full table is under [Errors](sync-engine.md#errors) on the
 sync engine page.
 `From<ChainError> for Error` wraps the error in `ErrorKind::Chain`
-([`zallet-core/src/components/chain/error.rs` § `From<ChainError>`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/chain/error.rs#L76)).
+([`zallet-core/src/components/chain/error.rs` § `From<ChainError>`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/chain/error.rs#L76)).
 
 ## How the sync engine uses a view
 
@@ -222,10 +222,10 @@ reads in the table are conditional paths, not a fixed sequence.
 
 | Task | When a snapshot is taken | Reads through it | Source |
 |---|---|---|---|
-| `initialize` | each attempt of its loop, after `update_subtree_roots` has read the subtree roots outside any view | `tip`; then, with a selected range, `tree_state_as_of` and `stream_blocks` for that range; with no range, a tip above 0 and no wallet metadata at the tip, `get_block` and `tree_state_as_of` for the tip block | [`zallet-core/src/components/sync.rs` § `initialize`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync.rs#L328) |
-| steady-state sync | each iteration | `tip`; only if the tip changed, `find_fork_point` (and `get_block_header` in the fallback walk), `stream_blocks_to_tip` and `tree_state_as_of` per block; then `get_mempool_stream` until the tip changes | [`zallet-core/src/components/sync.rs` § `steady_state_iteration`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync.rs#L956) |
-| history recovery | each batch attempt; none while it waits for a range | `tree_state_as_of` and `stream_blocks` for one batch. A stream error discards the batch; a stream that ends cleanly but early yields the blocks received so far, which are written | [`zallet-core/src/components/sync/steps.rs` § `collect_block_range`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync/steps.rs#L112) |
-| transaction data requests | each wake | `tip` when requests exist; `get_transaction_status`, `get_transaction`, and with `spend-index` `outpoint_spend_status`, without it `get_address_unspent_outpoints` and `get_address_tx_ids` | [`zallet-core/src/components/sync.rs` § `data_requests`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync.rs#L1347) |
+| `initialize` | each attempt of its loop, after `update_subtree_roots` has read the subtree roots outside any view | `tip`; then, with a selected range, `tree_state_as_of` and `stream_blocks` for that range; with no range, a tip above 0 and no wallet metadata at the tip, `get_block` and `tree_state_as_of` for the tip block | [`zallet-core/src/components/sync.rs` § `initialize`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync.rs#L328) |
+| steady-state sync | each iteration | `tip`; only if the tip changed, `find_fork_point` (and `get_block_header` in the fallback walk), `stream_blocks_to_tip` and `tree_state_as_of` per block; then `get_mempool_stream` until the tip changes | [`zallet-core/src/components/sync.rs` § `steady_state_iteration`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync.rs#L956) |
+| history recovery | each batch attempt; none while it waits for a range | `tree_state_as_of` and `stream_blocks` for one batch. A stream error discards the batch; a stream that ends cleanly but early yields the blocks received so far, which are written | [`zallet-core/src/components/sync/steps.rs` § `collect_block_range`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync/steps.rs#L112) |
+| transaction data requests | each wake | `tip` when requests exist; `get_transaction_status`, `get_transaction`, and with `spend-index` `outpoint_spend_status`, without it `get_address_unspent_outpoints` and `get_address_tx_ids` | [`zallet-core/src/components/sync.rs` § `data_requests`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync.rs#L1347) |
 
 Neither block stream consumer checks that the stream reached the requested
 end: steady-state sync proceeds to `mark_tip_reached` after a stream that ends
@@ -244,9 +244,9 @@ path ([Transaction construction](transaction-construction.md)).
 `zallet-zebra` reads [zebrad](../references.md#zebra)'s state directly.
 `ZebraBackend` is a unit struct with `NAME = "zebra"`; its `build` calls
 `ZebraChain::new`
-([`backends/zebra/src/chain.rs` § `ZebraBackend`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/backends/zebra/src/chain.rs#L135)).
+([`backends/zebra/src/chain.rs` § `ZebraBackend`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/backends/zebra/src/chain.rs#L135)).
 The backend requires a zebrad built with its non-default `indexer` feature
-([`backends/zebra/src/main.rs` § `main`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/backends/zebra/src/main.rs#L17)).
+([`backends/zebra/src/main.rs` § `main`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/backends/zebra/src/main.rs#L17)).
 The operator setup is in [Setup](../../guide/setup.md).
 
 ### Construction
@@ -254,8 +254,8 @@ The operator setup is in [Setup](../../guide/setup.md).
 `ZebraChain::new` runs these steps. Every returned failure is
 `ErrorKind::Init`; one configuration accepted by the wallet panics instead
 (step 5)
-([`backends/zebra/src/chain.rs` § `ZebraChain::new`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/backends/zebra/src/chain.rs#L73);
-[`backends/zebra/src/read_state.rs` § `init_read_state_service`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/backends/zebra/src/read_state.rs#L163)).
+([`backends/zebra/src/chain.rs` § `ZebraChain::new`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/backends/zebra/src/chain.rs#L73);
+[`backends/zebra/src/read_state.rs` § `init_read_state_service`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/backends/zebra/src/read_state.rs#L163)).
 
 | Order | Step | Failure |
 |---|---|---|
@@ -263,7 +263,7 @@ The operator setup is in [Setup](../../guide/setup.md).
 | 2 | require `[indexer.read_state_service]` | "the zebra-state backend requires an [indexer.read_state_service] config section" |
 | 3 | require `indexer.validator_address` | "indexer.validator_address is required" |
 | 4 | `ValidatorRpcClient::new`: cookie authentication if `validator_cookie_path` is set, otherwise Basic with `validator_user` and `validator_password` (empty if unset). No connection is made. | none in practice |
-| 5 | `network_to_zebra`: Mainnet and Testnet map to Zebra's; regtest copies every configured activation height into a Zebra regtest network, whose builder fills omitted heights before NU5 with its regtest defaults | no returned error. The wallet accepts an activation at height 0, which Zebra's regtest parameter builder rejects with `InvalidHeightZero`; `Network::new_regtest` calls `expect` on that result, so such a `regtest_nuparams` panics here (derived from the source at the baseline) ([`backends/zebra/src/read_state.rs` § `network_to_zebra`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/backends/zebra/src/read_state.rs#L110); [`zebra-chain 20.0.0` `src/parameters/network.rs` § `new_regtest`](https://docs.rs/crate/zebra-chain/20.0.0/source/src/parameters/network.rs#L187)) |
+| 5 | `network_to_zebra`: Mainnet and Testnet map to Zebra's; regtest copies every configured activation height into a Zebra regtest network, whose builder fills omitted heights before NU5 with its regtest defaults | no returned error. The wallet accepts an activation at height 0, which Zebra's regtest parameter builder rejects with `InvalidHeightZero`; `Network::new_regtest` calls `expect` on that result, so such a `regtest_nuparams` panics here (derived from the source at the baseline) ([`backends/zebra/src/read_state.rs` § `network_to_zebra`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/backends/zebra/src/read_state.rs#L110); [`zebra-chain 20.0.0` `src/parameters/network.rs` § `new_regtest`](https://docs.rs/crate/zebra-chain/20.0.0/source/src/parameters/network.rs#L187)) |
 | 6 | resolve `grpc_address` and take the first address | `ResolveGrpcAddress` |
 | 7 | read the on-disk database format version under `zebra_state_path`, resolved against the data directory. `DatabaseMissing` means that neither a version file nor the database path exists; an existing directory without a version file is assigned version `<major>.0.0` and passes, so passing this check does not establish that the path holds an openable database ([`zebra-state 22.0.0` `src/config.rs` § `database_format_version_at_path`](https://docs.rs/crate/zebra-state/22.0.0/source/src/config.rs#L447)) | `DatabaseVersion`, `DatabaseMissing` |
 | 8 | `init_read_state_with_syncer`: open zebrad's database read-only as a RocksDB secondary, create the `ReadStateService`, connect the gRPC transport to zebrad's indexer service and spawn `TrustedChainSync`; its subscriptions run in background tasks and can fail after `build` returns | `Init` |
@@ -297,10 +297,10 @@ transaction submission.
 | Finalized state: zebrad's RocksDB opened with `open_cf_descriptors_as_secondary` at `<zebra_state_path>/state/v<major>/<network>`, with a temporary secondary directory | every `ReadRequest`, for heights in the finalized region | all `ReadStateChainReader` methods | [`zebra-state 22.0.0` `src/service/finalized_state/disk_db.rs` § `open_cf_descriptors_as_secondary`](https://docs.rs/crate/zebra-state/22.0.0/source/src/service/finalized_state/disk_db.rs#L1088) |
 | Non-finalized state: the latest `NonFinalizedState` in a `watch` channel, which readers borrow or clone and which can skip intermediate publications. `TrustedChainSync` subscribes to the gRPC method `non_finalized_state_change`, passing the tip of every chain it holds, commits each streamed block to the best chain or to a side chain, and publishes a clone of the whole state, side chains included, after each commit. Only when its non-finalized state is empty and a streamed block does not build on the secondary's finalized tip does it call `get_block` to bridge the gap | every `ReadRequest` that reads the best chain or any chain | all `ReadStateChainReader` methods | [`zebra-rpc 25.0.0` `src/sync.rs` § `subscribe_to_non_finalized_state_change`](https://docs.rs/crate/zebra-rpc/25.0.0/source/src/sync.rs#L573); [`zebra-rpc 25.0.0` `src/sync.rs` § `update_channels`](https://docs.rs/crate/zebra-rpc/25.0.0/source/src/sync.rs#L622); [`zebra-rpc 25.0.0` `src/sync.rs` § `fill_finalized_gap`](https://docs.rs/crate/zebra-rpc/25.0.0/source/src/sync.rs#L484) |
 | Finalized tip updater: a separate task, started with the syncer, that subscribes to the gRPC method `chain_tip_change`, catches the secondary up with the primary and publishes the finalized tip, until the syncer receives its first parseable streamed block | — | the `Tip` request before the first non-finalized block | [`zebra-rpc 25.0.0` `src/sync.rs` § `update_finalized_chain_tip`](https://docs.rs/crate/zebra-rpc/25.0.0/source/src/sync.rs#L94) |
-| Validator JSON-RPC (plain HTTP to `validator_address`, Basic or cookie authentication, cookie file re-read on every request) | `getblockchaininfo` | `Chain::reported_upgrades` | [`backends/zebra/src/chain/rpc.rs` § `get_blockchain_info`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/backends/zebra/src/chain/rpc.rs#L117) |
-| | `getrawmempool` | `get_mempool_stream`, `get_transaction`, `get_transaction_status` | [`backends/zebra/src/chain/rpc.rs` § `get_raw_mempool`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/backends/zebra/src/chain/rpc.rs#L125) |
-| | `getrawtransaction(txid, 0)` | `get_mempool_stream`, and `get_transaction` for a transaction found only in the mempool | [`backends/zebra/src/chain/rpc.rs` § `get_raw_transaction`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/backends/zebra/src/chain/rpc.rs#L133) |
-| | `sendrawtransaction(hex)` | `Chain::broadcast_transaction` | [`backends/zebra/src/chain/rpc.rs` § `send_raw_transaction`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/backends/zebra/src/chain/rpc.rs#L105) |
+| Validator JSON-RPC (plain HTTP to `validator_address`, Basic or cookie authentication, cookie file re-read on every request) | `getblockchaininfo` | `Chain::reported_upgrades` | [`backends/zebra/src/chain/rpc.rs` § `get_blockchain_info`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/backends/zebra/src/chain/rpc.rs#L117) |
+| | `getrawmempool` | `get_mempool_stream`, `get_transaction`, `get_transaction_status` | [`backends/zebra/src/chain/rpc.rs` § `get_raw_mempool`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/backends/zebra/src/chain/rpc.rs#L125) |
+| | `getrawtransaction(txid, 0)` | `get_mempool_stream`, and `get_transaction` for a transaction found only in the mempool | [`backends/zebra/src/chain/rpc.rs` § `get_raw_transaction`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/backends/zebra/src/chain/rpc.rs#L133) |
+| | `sendrawtransaction(hex)` | `Chain::broadcast_transaction` | [`backends/zebra/src/chain/rpc.rs` § `send_raw_transaction`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/backends/zebra/src/chain/rpc.rs#L105) |
 
 Each `ChainReader` method issues one `ReadRequest`. The chain scope below is
 the one zebra-state applies.
@@ -320,12 +320,12 @@ the one zebra-state applies.
 | `spending_transaction` (feature `spend-index`) | `SpendingTransactionId(Spend)`, which exists only with zebra-state's `indexer` feature | best chain | [`zebra-state 22.0.0` `src/service.rs` § `ReadRequest::SpendingTransactionId`](https://docs.rs/crate/zebra-state/22.0.0/source/src/service.rs#L2001) |
 
 The reader trait is
-[`backends/zebra/src/chain/reader.rs` § `ChainReader`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/backends/zebra/src/chain/reader.rs#L42).
+[`backends/zebra/src/chain/reader.rs` § `ChainReader`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/backends/zebra/src/chain/reader.rs#L42).
 Every reader method maps a service error to `ChainError::Backend`, except
 `block_header_by_hash`, which maps any error to `None` because zebra-state
 reports an unknown hash as an error. An unexpected response variant is
 `unreachable!`
-([`backends/zebra/src/chain/reader.rs` § `block_header_by_hash`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/backends/zebra/src/chain/reader.rs#L172)).
+([`backends/zebra/src/chain/reader.rs` § `block_header_by_hash`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/backends/zebra/src/chain/reader.rs#L172)).
 
 A failed subscription, a stream that ends, times out or carries a malformed
 message, and a failed commit all return the syncer to its loop, which
@@ -339,7 +339,7 @@ Zallet holds the syncer's join handle only in `AbortOnDrop`, which aborts the
 task when the last `ZebraChain` clone is dropped, and never forwards its result
 to the supervisor; reads after a termination can therefore serve stale state
 without an error (derived from the source at the baseline)
-([`backends/zebra/src/read_state.rs` § `AbortOnDrop`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/backends/zebra/src/read_state.rs#L141)).
+([`backends/zebra/src/read_state.rs` § `AbortOnDrop`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/backends/zebra/src/read_state.rs#L141)).
 
 ### Snapshots and height resolution
 
@@ -348,10 +348,10 @@ without an error (derived from the source at the baseline)
 [finalized floor](../glossary.md#finalized-floor) of `H − MAX_REORG_DEPTH` (saturating), where
 `MAX_REORG_DEPTH` = 1000 mirrors zebra-state's `MAX_BLOCK_REORG_HEIGHT`, and a
 cache `{H: hash}`
-([`backends/zebra/src/chain.rs` § `snapshot`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/backends/zebra/src/chain.rs#L204);
-[`backends/zebra/src/chain.rs` § `MAX_REORG_DEPTH`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/backends/zebra/src/chain.rs#L55)).
+([`backends/zebra/src/chain.rs` § `snapshot`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/backends/zebra/src/chain.rs#L204);
+[`backends/zebra/src/chain.rs` § `MAX_REORG_DEPTH`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/backends/zebra/src/chain.rs#L55)).
 Every height-based read first calls `resolve(height)`
-([`backends/zebra/src/chain.rs` § `resolve`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/backends/zebra/src/chain.rs#L250)):
+([`backends/zebra/src/chain.rs` § `resolve`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/backends/zebra/src/chain.rs#L250)):
 
 | Height | Resolution |
 |---|---|
@@ -366,7 +366,7 @@ also finds blocks on retained side chains, so a block whose hash is cached
 stays readable after a reorganization for as long as Zebra keeps its chain. If
 the block is gone, `get_block` and `get_block_header` return `Ok(None)` rather
 than `ViewExpired`, and a block stream ends cleanly at that height
-([`backends/zebra/src/chain.rs` § `get_block`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/backends/zebra/src/chain.rs#L416)).
+([`backends/zebra/src/chain.rs` § `get_block`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/backends/zebra/src/chain.rs#L416)).
 `ViewExpired` arises from an uncached walk through a header that is no longer
 on the best chain, and from a missing non-finalized tree.
 
@@ -381,7 +381,7 @@ returns `Ok(None)`), and the decode errors.*
 `tree_state_as_of(h)` resolves `h`, reads the three tree encodings by hash and
 parses them; a parse failure is `InvalidData`. A missing tree is handled by
 region
-([`backends/zebra/src/chain.rs` § `tree_state_as_of`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/backends/zebra/src/chain.rs#L320)):
+([`backends/zebra/src/chain.rs` § `tree_state_as_of`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/backends/zebra/src/chain.rs#L320)):
 
 | Region of `h` | Pool active at `h` | Result |
 |---|---|---|
@@ -392,11 +392,11 @@ region
 The block streams call `get_block` once per height. They end cleanly after the
 last height or at the first `None`, and end after yielding an error item when
 `get_block` fails
-([`backends/zebra/src/chain.rs` § `stream_blocks_inner`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/backends/zebra/src/chain.rs#L286)).
+([`backends/zebra/src/chain.rs` § `stream_blocks_inner`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/backends/zebra/src/chain.rs#L286)).
 `stream_blocks(range)` converts the half-open range to the inclusive end
 `range.end − 1`; `BlockHeight` subtraction saturates, so an empty range
 `0..0` yields block 0 (derived from the source at the baseline)
-([`backends/zebra/src/chain.rs` § `stream_blocks`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/backends/zebra/src/chain.rs#L430)).
+([`backends/zebra/src/chain.rs` § `stream_blocks`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/backends/zebra/src/chain.rs#L430)).
 
 ### Mempool
 
@@ -417,13 +417,13 @@ each transaction ID not yet in its seen set, adds the ID to the set, then calls
 three steps is logged with `warn!` and the transaction is skipped for the rest
 of that stream, because its ID is already in the seen set; a new stream
 starts with an empty set. The stream never yields an error item
-([`backends/zebra/src/chain.rs` § `get_mempool_stream`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/backends/zebra/src/chain.rs#L437)).
+([`backends/zebra/src/chain.rs` § `get_mempool_stream`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/backends/zebra/src/chain.rs#L437)).
 The gRPC method `mempool_change` is not used.
 
 ### Transactions and submission
 
 `get_transaction` tries three sources in order
-([`backends/zebra/src/chain.rs` § `get_transaction`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/backends/zebra/src/chain.rs#L522)):
+([`backends/zebra/src/chain.rs` § `get_transaction`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/backends/zebra/src/chain.rs#L522)):
 
 | Order | Source | Height used for the branch-ID argument | `ChainTx` metadata |
 |---|---|---|---|
@@ -440,7 +440,7 @@ reorganization that replaced the block at a height the view has cached, a
 transaction mined in the replacement block carries the cached hash of the old
 block. Nothing checks that the block named by `block_hash` contains the
 transaction
-([`backends/zebra/src/chain/reader.rs` § `transaction`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/backends/zebra/src/chain/reader.rs#L254)).
+([`backends/zebra/src/chain/reader.rs` § `transaction`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/backends/zebra/src/chain/reader.rs#L254)).
 
 The callers consume these fields as follows (derived from the source at the
 baseline):
@@ -451,20 +451,20 @@ baseline):
   saturates) and no block hash. With an explicit `blockhash` equal to the
   `block_hash` of a side-chain result, it calls `mined_height().expect(..)`,
   which panics because a side-chain result has no mined height
-  ([`zallet-core/src/components/json_rpc/methods/get_raw_transaction.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/get_raw_transaction.rs#L554)).
+  ([`zallet-core/src/components/json_rpc/methods/get_raw_transaction.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/get_raw_transaction.rs#L554)).
 - The sync engine's enhancement and spender lookup pass `mined_height` to
   `decrypt_and_store_transaction` and do not consult `block_hash`
-  ([`zallet-core/src/components/sync.rs` § `data_requests`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync.rs#L1347)).
+  ([`zallet-core/src/components/sync.rs` § `data_requests`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync.rs#L1347)).
 
 `get_transaction_status` checks the best chain, then side chains, then mempool
 membership through `getrawmempool` only; it fetches no transaction bytes and
 resolves no hash. It returns `Mined(height)`, `NotInMainChain` for a
 side-chain hit or a mempool hit, or `TxidNotRecognized`
-([`backends/zebra/src/chain.rs` § `get_transaction_status`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/backends/zebra/src/chain.rs#L570)).
+([`backends/zebra/src/chain.rs` § `get_transaction_status`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/backends/zebra/src/chain.rs#L570)).
 `broadcast_transaction` serializes the transaction and calls
 `sendrawtransaction`; any failure is `ChainError::Backend` and the returned
 transaction ID is discarded
-([`backends/zebra/src/chain.rs` § `broadcast_transaction`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/backends/zebra/src/chain.rs#L176)).
+([`backends/zebra/src/chain.rs` § `broadcast_transaction`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/backends/zebra/src/chain.rs#L176)).
 
 ### Spend status
 
@@ -477,7 +477,7 @@ not compile without that feature (derived from the source at the baseline).
 unspent the answer is `Unspent`. Otherwise it asks `SpendingTransactionId`, a
 separate live request: `Some` gives `SpentBy`, `None` gives
 `SpentSpenderUnknown`, because the spend index may not have caught up
-([`backends/zebra/src/chain.rs` § `outpoint_spend_status`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/backends/zebra/src/chain.rs#L590)).
+([`backends/zebra/src/chain.rs` § `outpoint_spend_status`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/backends/zebra/src/chain.rs#L590)).
 An outpoint that never existed misses both requests and also gives
 `SpentSpenderUnknown`, so the answer alone does not establish that an
 arbitrary outpoint exists; for an output the wallet knows, the data-requests
@@ -495,19 +495,19 @@ In the default Zebra build five view methods consult live sources:
 `find_fork_point`, `get_mempool_stream`, `get_transaction`,
 `get_transaction_status` and `outpoint_spend_status`. A wallet build with
 `zcashd-import` adds `block_height`
-([`backends/zebra/Cargo.toml` § `default`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/backends/zebra/Cargo.toml#L62)).
+([`backends/zebra/Cargo.toml` § `default`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/backends/zebra/Cargo.toml#L62)).
 
 | Method | Zebra source | Pinned to the view's tip | Source |
 |---|---|---|---|
-| `tip` | the captured value | yes, without `resolve` | [`backends/zebra/src/chain.rs` § `tip`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/backends/zebra/src/chain.rs#L309) |
-| `tree_state_as_of`, `get_block_header`, `get_block`, `stream_blocks_to_tip`, `stream_blocks` | `resolve`, then reads by hash | heights are pinned. An uncached walk through a header no longer on the best chain, or a missing non-finalized tree, gives `ViewExpired`; a cached hash whose block is gone gives `Ok(None)` from the block and header reads, and a block stream ends cleanly | [`backends/zebra/src/chain.rs` § `resolve`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/backends/zebra/src/chain.rs#L250) |
-| `find_fork_point` | `FindForkPoint` | no: the live best chain, with no bound at the view's tip; the cache is not used | [`backends/zebra/src/chain.rs` § `find_fork_point`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/backends/zebra/src/chain.rs#L313) |
-| `get_mempool_stream` | live `Tip`, JSON-RPC | ends at the first poll, after the buffer drains, that finds the live tip changed, missing or unreadable | [`backends/zebra/src/chain.rs` § `get_mempool_stream`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/backends/zebra/src/chain.rs#L437) |
-| `get_transaction` | `Transaction`, `AnyChainTransaction`, JSON-RPC | mixed: only `block_hash` of a best-chain result is pinned; see [Transactions and submission](#transactions-and-submission) | [`backends/zebra/src/chain.rs` § `get_transaction`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/backends/zebra/src/chain.rs#L522) |
-| `get_transaction_status` | `Transaction`, `AnyChainTransaction`, `getrawmempool` | no | [`backends/zebra/src/chain.rs` § `get_transaction_status`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/backends/zebra/src/chain.rs#L570) |
-| `outpoint_spend_status` | `UnspentBestChainUtxo`, `SpendingTransactionId` | no | [`backends/zebra/src/chain.rs` § `outpoint_spend_status`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/backends/zebra/src/chain.rs#L590) |
-| `block_height` | `BlockHeader(Hash)` | no | [`backends/zebra/src/chain.rs` § `block_height`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/backends/zebra/src/chain.rs#L607) |
-| `Chain::get_*_subtree_roots` | `*Subtrees` | not a view method: live | [`backends/zebra/src/chain.rs` § `get_sapling_subtree_roots`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/backends/zebra/src/chain.rs#L186) |
+| `tip` | the captured value | yes, without `resolve` | [`backends/zebra/src/chain.rs` § `tip`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/backends/zebra/src/chain.rs#L309) |
+| `tree_state_as_of`, `get_block_header`, `get_block`, `stream_blocks_to_tip`, `stream_blocks` | `resolve`, then reads by hash | heights are pinned. An uncached walk through a header no longer on the best chain, or a missing non-finalized tree, gives `ViewExpired`; a cached hash whose block is gone gives `Ok(None)` from the block and header reads, and a block stream ends cleanly | [`backends/zebra/src/chain.rs` § `resolve`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/backends/zebra/src/chain.rs#L250) |
+| `find_fork_point` | `FindForkPoint` | no: the live best chain, with no bound at the view's tip; the cache is not used | [`backends/zebra/src/chain.rs` § `find_fork_point`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/backends/zebra/src/chain.rs#L313) |
+| `get_mempool_stream` | live `Tip`, JSON-RPC | ends at the first poll, after the buffer drains, that finds the live tip changed, missing or unreadable | [`backends/zebra/src/chain.rs` § `get_mempool_stream`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/backends/zebra/src/chain.rs#L437) |
+| `get_transaction` | `Transaction`, `AnyChainTransaction`, JSON-RPC | mixed: only `block_hash` of a best-chain result is pinned; see [Transactions and submission](#transactions-and-submission) | [`backends/zebra/src/chain.rs` § `get_transaction`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/backends/zebra/src/chain.rs#L522) |
+| `get_transaction_status` | `Transaction`, `AnyChainTransaction`, `getrawmempool` | no | [`backends/zebra/src/chain.rs` § `get_transaction_status`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/backends/zebra/src/chain.rs#L570) |
+| `outpoint_spend_status` | `UnspentBestChainUtxo`, `SpendingTransactionId` | no | [`backends/zebra/src/chain.rs` § `outpoint_spend_status`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/backends/zebra/src/chain.rs#L590) |
+| `block_height` | `BlockHeader(Hash)` | no | [`backends/zebra/src/chain.rs` § `block_height`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/backends/zebra/src/chain.rs#L607) |
+| `Chain::get_*_subtree_roots` | `*Subtrees` | not a view method: live | [`backends/zebra/src/chain.rs` § `get_sapling_subtree_roots`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/backends/zebra/src/chain.rs#L186) |
 
 A pinned height in the finalized region keeps its block identity, because the
 floor is `max(0, H − 1000)` and Zebra does not reorganize below that depth;
@@ -521,24 +521,24 @@ compatibility check, which runs once at startup between `build` and the
 opening of the wallet database. The Zebra `reported_upgrades` parses the
 `upgrades` map of `getblockchaininfo`, whose keys are eight-digit hexadecimal
 branch IDs; a key that does not parse is `ErrorKind::Init`
-([`backends/zebra/src/chain.rs` § `reported_upgrades`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/backends/zebra/src/chain.rs#L154)).
+([`backends/zebra/src/chain.rs` § `reported_upgrades`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/backends/zebra/src/chain.rs#L154)).
 The algorithm is specified on [Network upgrades](../protocol/network-upgrades.md).
 
 ## Test doubles
 
 | Double | Build | Behaviour | Source |
 |---|---|---|---|
-| `MockChain` | `cfg(test)` in `zallet-core` | Mainnet parameters; a fixed upgrade list (`MockChain::reporting(upgrades, tip)`); a tip shared by clones, which `set_tip` moves for later snapshots only; an optional async hook run inside every view's `tree_state_as_of` (`before_tree_state`). Submission and subtree roots return `Backend`. | [`zallet-core/src/components/chain.rs` § `MockChain`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/chain.rs#L1451) |
-| `MockChainView` | `cfg(test)` in `zallet-core` | Stores the tip it is given (`MockChain::snapshot` supplies an all-zero hash; a unit test constructs one with `[7; 32]`); `find_fork_point` returns the tip only if the locator contains it; `tree_state_as_of` returns an empty `ChainState` only at the tip; blocks, mempool and transactions absent; `outpoint_spend_status` is `Unspent`. | [`zallet-core/src/components/chain.rs` § `MockChainView`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/chain.rs#L931) |
-| sync `MockChainView` | `cfg(test)` in `sync.rs` | A header map and a `find_fork_point` that always returns `None`, for the fork-search fallback. | [`zallet-core/src/components/sync.rs` § `MockChainView`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync.rs#L2097) |
-| `MockChainReader` | `cfg(test)` in `zallet-zebra` | A linear chain with hash `[h as u8; 32]` at height `h`, distinct only below 256, and a header-call counter; tests the cache of `resolve` and the three `tree_state_as_of` regions. | [`backends/zebra/src/chain.rs` § `MockChainReader`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/backends/zebra/src/chain.rs#L679) |
+| `MockChain` | `cfg(test)` in `zallet-core` | Mainnet parameters; a fixed upgrade list (`MockChain::reporting(upgrades, tip)`); a tip shared by clones, which `set_tip` moves for later snapshots only; an optional async hook run inside every view's `tree_state_as_of` (`before_tree_state`). Submission and subtree roots return `Backend`. | [`zallet-core/src/components/chain.rs` § `MockChain`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/chain.rs#L1451) |
+| `MockChainView` | `cfg(test)` in `zallet-core` | Stores the tip it is given (`MockChain::snapshot` supplies an all-zero hash; a unit test constructs one with `[7; 32]`); `find_fork_point` returns the tip only if the locator contains it; `tree_state_as_of` returns an empty `ChainState` only at the tip; blocks, mempool and transactions absent; `outpoint_spend_status` is `Unspent`. | [`zallet-core/src/components/chain.rs` § `MockChainView`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/chain.rs#L931) |
+| sync `MockChainView` | `cfg(test)` in `sync.rs` | A header map and a `find_fork_point` that always returns `None`, for the fork-search fallback. | [`zallet-core/src/components/sync.rs` § `MockChainView`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync.rs#L2097) |
+| `MockChainReader` | `cfg(test)` in `zallet-zebra` | A linear chain with hash `[h as u8; 32]` at height `h`, distinct only below 256, and a header-call counter; tests the cache of `resolve` and the three `tree_state_as_of` regions. | [`backends/zebra/src/chain.rs` § `MockChainReader`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/backends/zebra/src/chain.rs#L679) |
 
 The startup tests use two factories, `AdmissionRejectingFactory` and
 `ConsensusIncompatibleFactory`
-([`zallet-core/src/commands/start.rs` § `AdmissionRejectingFactory`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/commands/start.rs#L286)),
+([`zallet-core/src/commands/start.rs` § `AdmissionRejectingFactory`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/commands/start.rs#L286)),
 and the application tests implement `ChainRuntime` directly with
 `NoopRuntime`
-([`zallet-core/src/application.rs` § `NoopRuntime`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/application.rs#L209)).
+([`zallet-core/src/application.rs` § `NoopRuntime`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/application.rs#L209)).
 No test runs the Zebra backend against a live zebrad inside this repository;
 stack tests live in the [integration tests](../references.md#integration-tests).
 
@@ -550,9 +550,9 @@ backend exists at the baseline to confirm it.
 1. Create a Cargo workspace under `backends/<name>/` with a binary
    `zallet-<name>` that calls `zallet_core::application::boot(&Factory,
    languages)`
-   ([`backends/zebra/src/main.rs` § `main`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/backends/zebra/src/main.rs#L17)).
+   ([`backends/zebra/src/main.rs` § `main`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/backends/zebra/src/main.rs#L17)).
    Copy the build script that sets the default `zallet_build`
-   ([`backends/zebra/build.rs` § `zallet_build`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/backends/zebra/build.rs#L5)).
+   ([`backends/zebra/build.rs` § `zallet_build`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/backends/zebra/build.rs#L5)).
 2. Implement `ChainFactory` with `NAME = "<name>"`. The trait requires
    `Send + Sync + 'static`, and `build` returns a future that is `Send`.
    `build` rejects an incomplete composition with `ErrorKind::Init`. The
@@ -576,9 +576,9 @@ backend exists at the baseline to confirm it.
    shipped package explicitly, and CI names each workspace in its build and
    test steps; a new directory under `backends/` is not discovered, so it
    must be added to each of them
-   ([`utils/check-lockstep.sh` § `LOCKFILES`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/utils/check-lockstep.sh#L19);
-   [`utils/sync-lockfiles.sh` § `DIRS`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/utils/sync-lockfiles.sh#L32);
-   [`utils/bump-version.sh` § `PACKAGES`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/utils/bump-version.sh#L34)).
+   ([`utils/check-lockstep.sh` § `LOCKFILES`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/utils/check-lockstep.sh#L19);
+   [`utils/sync-lockfiles.sh` § `DIRS`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/utils/sync-lockfiles.sh#L32);
+   [`utils/bump-version.sh` § `PACKAGES`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/utils/bump-version.sh#L34)).
 5. Install the binary beside `zallet`. The launcher dispatches to it when the
    configuration sets `backend = "<name>"`; the binary refuses a configuration
    that names another backend.

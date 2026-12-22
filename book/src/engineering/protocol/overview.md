@@ -1,6 +1,6 @@
 # Value pools and the wallet's view of the ledger
 
-Status: Reviewed. Baseline: Zallet v0.1.0-beta.5 (affd707).
+Status: Reviewed. Baseline: Zallet 6017537 (v0.1.0-beta.5 plus 4 commits).
 
 ## Abstract
 
@@ -54,7 +54,7 @@ The NU8 design ([ZIP 273](https://zips.z.cash/zip-0273), Draft) adds transparent
 coins for a [post-quantum receiver](../glossary.md#post-quantum-receiver), which carry a
 commitment and no output script. Zallet refuses a payment routed to such a
 [receiver](../glossary.md#receiver).
-[`zallet-core/src/components/json_rpc/payments.rs` § `pq_receiver_payment`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/payments.rs#L749)
+[`zallet-core/src/components/json_rpc/payments.rs` § `pq_receiver_payment`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/payments.rs#L749)
 [The transparent pool](transparent.md) covers this half.
 
 The second half is shielded. In a shielded pool, value is held as shielded
@@ -165,7 +165,7 @@ variant and no lockbox variant.
 [`zcash_protocol 0.12.1` `src/lib.rs` § `PoolType`](https://docs.rs/crate/zcash_protocol/0.12.1/source/src/lib.rs#L86).
 Zallet's own enumeration of pools with a tree, `TreePool`, has the same three
 shielded variants and records the upgrade that activates each.
-[`zallet-core/src/components/chain.rs` § `TreePool`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/chain.rs#L563)
+[`zallet-core/src/components/chain.rs` § `TreePool`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/chain.rs#L563)
 
 ### Zallet and Sprout
 
@@ -175,16 +175,16 @@ Zallet has no Sprout wallet pool:
   `zcash_client_sqlite`, `zcash_keys`) represents a Sprout note or key. The
   import dependency `zewif-zcashd` does: it parses the Sprout spending keys
   and note data of a [zcashd](../glossary.md#zcashd) wallet.
-  [`zewif-zcashd 0.1.0-rc.8` `src/zcashd_parser.rs` § `SproutSpendingKey`](https://docs.rs/crate/zewif-zcashd/0.1.0-rc.8/source/src/zcashd_parser.rs#L694)
+  [`zewif-zcashd 0.1.0-rc.9` `src/zcashd_parser.rs` § `SproutSpendingKey`](https://docs.rs/crate/zewif-zcashd/0.1.0-rc.9/source/src/zcashd_parser.rs#L727)
 - The key sink of the [zcashd wallet migration](../glossary.md#zcashd-wallet-migration)
   counts the Sprout spending keys it receives and stores none of them.
-  [`zallet-core/src/components/keystore/zewif.rs` § `store_sprout_key`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/keystore/zewif.rs#L224)
+  [`zallet-core/src/components/keystore/zewif.rs` § `store_sprout_key`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/keystore/zewif.rs#L224)
 - The decoded JSON of the transaction decoding methods omits the structured
   JoinSplit fields. The code that would render them is compiled only under
   `cfg(zallet_unimplemented)`, which no build sets. The serialized transaction
   hex, which `getrawtransaction` also returns in verbose mode, still contains
   the JoinSplit descriptions.
-  [`zallet-core/src/components/json_rpc/methods/get_raw_transaction.rs` § `tx_to_json`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/get_raw_transaction.rs#L643)
+  [`zallet-core/src/components/json_rpc/methods/get_raw_transaction.rs` § `tx_to_json`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/get_raw_transaction.rs#L643)
 
 NU7 (Mainnet height 3,543,405) accepts only
 [transaction versions](../glossary.md#transaction-version) 5 and 6; the NU8 rules also
@@ -237,7 +237,7 @@ authority suffices to track shielded funds, as in a
 [view-only account](../glossary.md#view-only-account); spend authority,
 [confirmations](../glossary.md#confirmation) and wallet policy decide which of those funds
 can be spent.
-[`zallet-core/src/components/json_rpc/methods/get_balances.rs` § `ironwood`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/get_balances.rs#L83)
+[`zallet-core/src/components/json_rpc/methods/get_balances.rs` § `ironwood`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/get_balances.rs#L83)
 
 ### The deferred pool
 
@@ -275,7 +275,7 @@ coinbase transaction, and Zallet's transaction decoding prints them as
 `lockboxDeposits`, each with its `lockboxId`: 0 for the deferred pool, 1 for
 the Future Dev and Legal Defense Fund Lockbox. That is a rendering of chain
 data, not wallet state.
-[`zallet-core/src/components/json_rpc/methods/get_raw_transaction.rs` § `Coinbase::encode`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/get_raw_transaction.rs#L764),
+[`zallet-core/src/components/json_rpc/methods/get_raw_transaction.rs` § `Coinbase::encode`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/get_raw_transaction.rs#L764),
 [`zcash_primitives 0.32.1` `src/transaction/zip248.rs` § `LockboxId`](https://docs.rs/crate/zcash_primitives/0.32.1/source/src/transaction/zip248.rs#L994)
 
 ## Permitted value flows
@@ -317,13 +317,13 @@ Notes on the table:
   [`zcash_client_backend 0.26.0` `src/data_api/wallet.rs` § `ironwood_active_at`](https://docs.rs/crate/zcash_client_backend/0.26.0/source/src/data_api/wallet.rs#L178)
 - **Change.** A send whose [spend policy](../glossary.md#spend-policy) can spend transparent funds may return
   transparent change; otherwise change is shielded.
-  [`zallet-core/src/components/json_rpc/payments.rs` § `transparent_change_policy_for`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/payments.rs#L271)
+  [`zallet-core/src/components/json_rpc/payments.rs` § `transparent_change_policy_for`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/payments.rs#L271)
   For shielded change in a transaction with no shielded flows, Zallet names
   Orchard as the fallback pool. The pinned change strategy sends change bound
   for Orchard to Ironwood once NU6.3 is active at the target height, unless the
   transaction spends Orchard notes worth more than the upper bound of the
   change.
-  [`zallet-core/src/components/json_rpc/payments.rs` § `fallback_change_pool`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/payments.rs#L382),
+  [`zallet-core/src/components/json_rpc/payments.rs` § `fallback_change_pool`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/payments.rs#L382),
   [`zcash_client_backend 0.26.0` `src/fees/common.rs` § `select_change_pool`](https://docs.rs/crate/zcash_client_backend/0.26.0/source/src/fees/common.rs#L188)
 - **Sapling.** ZIP 219 and the deployment of NU8 are drafts. The NU8 heights
   are nevertheless present in the pinned `zcash_protocol`. Three checks apply
@@ -335,7 +335,7 @@ Notes on the table:
   [transaction proposal](../glossary.md#transaction-proposal). The check looks at the shape
   of each step, not at values: a zero-valued Sapling payment or [change output](../glossary.md#change-output)
   counts.
-  [`zallet-core/src/components/json_rpc/payments.rs` § `check_sapling_pool_deposit`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/payments.rs#L861)
+  [`zallet-core/src/components/json_rpc/payments.rs` § `check_sapling_pool_deposit`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/payments.rs#L861)
 - **Transparent.** No rule closes the transparent pool. A proposal to do so
   exists only as an unnumbered draft in the ZIPs repository, and no pinned
   code refers to it.
@@ -401,12 +401,12 @@ The consequences for a wallet, and the pinned code that carries them:
   [`zcash_client_sqlite 0.24.0` `src/wallet/db.rs` § `TABLE_NULLIFIER_MAP`](https://docs.rs/crate/zcash_client_sqlite/0.24.0/source/src/wallet/db.rs#L1384)
 - **Separate reporting.** Zallet reports an `ironwood` balance and note count
   next to `orchard`.
-  [`zallet-core/src/components/json_rpc/methods/get_balances.rs` § `ironwood`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/get_balances.rs#L83)
+  [`zallet-core/src/components/json_rpc/methods/get_balances.rs` § `ironwood`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/get_balances.rs#L83)
 - **One source name for spending.** A source address with an Orchard receiver
   permits selection from the Orchard pool and the Ironwood pool, and from the
   Sapling pool if the address also has a Sapling receiver. The [input selector](../glossary.md#input-selection)
   chooses the actual inputs.
-  [`zallet-core/src/components/json_rpc/payments.rs` § `spend_policy_for`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/payments.rs#L230)
+  [`zallet-core/src/components/json_rpc/payments.rs` § `spend_policy_for`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/payments.rs#L230)
 
 Value held in the Orchard pool stays spendable: it can be withdrawn to the
 Ironwood pool or to the transparent pool. Each such
@@ -434,8 +434,8 @@ node's stored tree data. The table lists what Zallet needs for each pool from
 mined data. At the tip, Zallet also scans the mempool transactions that the
 backend streams and records relevant activity as unmined; see
 [The sync engine](../architecture/sync-engine.md#mempool).
-[`backends/zebra/src/chain.rs` § `tree_state_as_of`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/backends/zebra/src/chain.rs#L320),
-[`zallet-core/src/components/sync.rs` § `steady_state_iteration`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync.rs#L956)
+[`backends/zebra/src/chain.rs` § `tree_state_as_of`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/backends/zebra/src/chain.rs#L320),
+[`zallet-core/src/components/sync.rs` § `steady_state_iteration`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync.rs#L956)
 
 | Need | Transparent | Sapling | Orchard and Ironwood |
 |---|---|---|---|
@@ -460,18 +460,18 @@ Evidence in the pinned code and in Zallet:
   [wallet account](../glossary.md#wallet-account).
   [`zcash_client_backend 0.26.0` `src/scanning/full.rs` § `scan_block`](https://docs.rs/crate/zcash_client_backend/0.26.0/source/src/scanning/full.rs#L399),
   [`zcash_client_backend 0.26.0` `src/scanning.rs` § `SpendIdentifiers`](https://docs.rs/crate/zcash_client_backend/0.26.0/source/src/scanning.rs#L641),
-  [`zallet-core/src/components/sync/steps.rs` § `scan_blocks`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync/steps.rs#L134)
+  [`zallet-core/src/components/sync/steps.rs` § `scan_blocks`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync/steps.rs#L134)
 - The scan of a range that starts at height h reads the chain state at h − 1,
   which carries one frontier for each of Sapling, Orchard and Ironwood.
-  [`zallet-core/src/components/sync/steps.rs` § `collect_block_range`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync/steps.rs#L112),
+  [`zallet-core/src/components/sync/steps.rs` § `collect_block_range`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync/steps.rs#L112),
   [`zcash_client_backend 0.26.0` `src/data_api/chain.rs` § `ChainState`](https://docs.rs/crate/zcash_client_backend/0.26.0/source/src/data_api/chain.rs#L506)
 - At initialization, Zallet fetches and writes the subtree roots of Sapling,
   then Orchard, then Ironwood, each from index 0. Each pool's write is its own
   database transaction. An error stops initialization; the next
   initialization fetches every list from index 0 again. See
   [The sync engine](../architecture/sync-engine.md#initialization).
-  [`zallet-core/src/components/sync/steps.rs` § `update_subtree_roots`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync/steps.rs#L30),
-  [`zallet-core/src/components/chain.rs` § `Chain::get_ironwood_subtree_roots`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/chain.rs#L179)
+  [`zallet-core/src/components/sync/steps.rs` § `update_subtree_roots`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync/steps.rs#L30),
+  [`zallet-core/src/components/chain.rs` § `Chain::get_ironwood_subtree_roots`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/chain.rs#L179)
 - `empty_tree_is_legitimate` allows an absent tree to be read as empty only
   when the pool is not active at the height, including when its upgrade is not
   scheduled. The Zebra backend applies it only to a finalized height. A
@@ -479,9 +479,9 @@ Evidence in the pinned code and in Zallet:
   missing tree at a finalized height at or after activation is reported as
   `Unavailable`. The sync engine re-pins the [chain view](../glossary.md#chain-view) and retries both. A
   tree that is present and empty is valid.
-  [`zallet-core/src/components/chain.rs` § `empty_tree_is_legitimate`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/chain.rs#L610),
-  [`backends/zebra/src/chain.rs` § `pinned_finalized`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/backends/zebra/src/chain.rs#L339),
-  [`zallet-core/src/components/sync.rs` § `is_retryable`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync.rs#L483)
+  [`zallet-core/src/components/chain.rs` § `empty_tree_is_legitimate`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/chain.rs#L610),
+  [`backends/zebra/src/chain.rs` § `pinned_finalized`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/backends/zebra/src/chain.rs#L339),
+  [`zallet-core/src/components/sync.rs` § `is_retryable`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync.rs#L483)
 - Where the wallet database stores a pool code, the codes are 0 transparent,
   2 Sapling, 3 Orchard and 4 Ironwood. Received notes are instead stored in
   pool-specific tables.
@@ -490,9 +490,9 @@ Evidence in the pinned code and in Zallet:
   output is spent from the node's UTXO set, and reports a spent output whose
   spender it cannot resolve as `SpentSpenderUnknown`, which stays queued. The
   Zebra backend package enables the feature by default.
-  [`zallet-core/src/components/chain.rs` § `outpoint_spend_status`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/chain.rs#L709),
-  [`zallet-core/src/components/sync.rs` § `data_requests`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync.rs#L1347),
-  [`zallet-core/src/components/sync.rs` § `service_address_request`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync.rs#L1281)
+  [`zallet-core/src/components/chain.rs` § `outpoint_spend_status`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/chain.rs#L709),
+  [`zallet-core/src/components/sync.rs` § `data_requests`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync.rs#L1347),
+  [`zallet-core/src/components/sync.rs` § `service_address_request`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync.rs#L1281)
 
 Both the [wallet build](../glossary.md#wallet-build) and the
 [merchant terminal build](../glossary.md#merchant-terminal-build) compile and run the sync
@@ -502,9 +502,9 @@ in both builds. The wallet build adds the [keystore](../glossary.md#keystore) an
 [JSON-RPC](../glossary.md#json-rpc) methods, including the balance and spending methods. See
 [Building blocks](../architecture/building-blocks.md) and
 [The sync engine](../architecture/sync-engine.md#overview).
-[`zallet-core/src/components.rs` § `sync`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components.rs#L13),
-[`zallet-core/src/components.rs` § `keystore`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components.rs#L17),
-[`zallet-core/src/commands/start.rs` § `WalletSync::spawn`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/commands/start.rs#L208)
+[`zallet-core/src/components.rs` § `sync`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components.rs#L13),
+[`zallet-core/src/components.rs` § `keystore`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components.rs#L17),
+[`zallet-core/src/commands/start.rs` § `WalletSync::spawn`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/commands/start.rs#L208)
 
 ## Concept model
 
@@ -545,24 +545,24 @@ ground from the point of view of a user of the wallet.
 
 | Concept | Location | Build |
 |---|---|---|
-| Pools with a note commitment tree, and the upgrade that activates each | [`zallet-core/src/components/chain.rs` § `TreePool`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/chain.rs#L563) | All |
-| Absent tree versus empty tree | [`zallet-core/src/components/chain.rs` § `empty_tree_is_legitimate`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/chain.rs#L610) | All |
-| Final tree state at a height, for the three pools; the scan of a range starting at h queries h − 1 | [`zallet-core/src/components/chain.rs` § `ChainView::tree_state_as_of`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/chain.rs#L654) | All |
-| Absent tree in the Zebra backend | [`backends/zebra/src/chain.rs` § `tree_state_as_of`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/backends/zebra/src/chain.rs#L320) | `zallet-zebra` |
-| Subtree roots for the three pools | [`zallet-core/src/components/sync/steps.rs` § `update_subtree_roots`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync/steps.rs#L30) | All |
-| Scan of blocks for all supported pools | [`zallet-core/src/components/sync/steps.rs` § `scan_blocks`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync/steps.rs#L134), [`zallet-core/src/components/sync/steps.rs` § `scan_block`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync/steps.rs#L238) | All |
-| Mempool scan at the tip | [`zallet-core/src/components/sync.rs` § `steady_state_iteration`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync.rs#L956) | All |
-| Transparent spends missed by the scan | [`zallet-core/src/components/sync.rs` § `data_requests`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync.rs#L1347) | All; feature `spend-index` selects the method |
-| Pools a source address may spend from | [`zallet-core/src/components/json_rpc/payments.rs` § `spend_policy_for`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/payments.rs#L230) | Wallet |
-| Pools an account source may spend from | [`zallet-core/src/components/json_rpc/fund_source.rs` § `spend_policy`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/fund_source.rs#L107) | Wallet |
-| Transparent change policy and fallback change pool | [`zallet-core/src/components/json_rpc/payments.rs` § `transparent_change_policy_for`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/payments.rs#L271) | Wallet |
-| Sapling deposit rule from NU8 | [`zallet-core/src/components/json_rpc/payments.rs` § `check_sapling_pool_deposit`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/payments.rs#L861) | Wallet |
-| Payments to post-quantum receivers refused | [`zallet-core/src/components/json_rpc/payments.rs` § `pq_receiver_payment`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/payments.rs#L749) | Wallet |
-| Balances for each pool | [`zallet-core/src/components/json_rpc/methods/get_balances.rs` § `ironwood`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/get_balances.rs#L83) | Wallet |
-| Spending transparent coinbase outputs into a shielded pool | [`zallet-core/src/components/json_rpc/methods/z_shieldcoinbase.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/z_shieldcoinbase.rs#L159) | Wallet |
-| Sprout keys counted and not stored on import | [`zallet-core/src/components/keystore/zewif.rs` § `store_sprout_key`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/keystore/zewif.rs#L224) | Wallet, feature `zcashd-import` |
-| Rendering of the parts of a transaction by pool | [`zallet-core/src/components/json_rpc/methods/get_raw_transaction.rs` § `tx_to_json`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/get_raw_transaction.rs#L643) | All |
-| Upgrades that Zallet knows | [`zallet-core/src/network.rs` § `NETWORK_UPGRADES`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/network.rs#L22) | All |
+| Pools with a note commitment tree, and the upgrade that activates each | [`zallet-core/src/components/chain.rs` § `TreePool`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/chain.rs#L563) | All |
+| Absent tree versus empty tree | [`zallet-core/src/components/chain.rs` § `empty_tree_is_legitimate`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/chain.rs#L610) | All |
+| Final tree state at a height, for the three pools; the scan of a range starting at h queries h − 1 | [`zallet-core/src/components/chain.rs` § `ChainView::tree_state_as_of`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/chain.rs#L654) | All |
+| Absent tree in the Zebra backend | [`backends/zebra/src/chain.rs` § `tree_state_as_of`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/backends/zebra/src/chain.rs#L320) | `zallet-zebra` |
+| Subtree roots for the three pools | [`zallet-core/src/components/sync/steps.rs` § `update_subtree_roots`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync/steps.rs#L30) | All |
+| Scan of blocks for all supported pools | [`zallet-core/src/components/sync/steps.rs` § `scan_blocks`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync/steps.rs#L134), [`zallet-core/src/components/sync/steps.rs` § `scan_block`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync/steps.rs#L238) | All |
+| Mempool scan at the tip | [`zallet-core/src/components/sync.rs` § `steady_state_iteration`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync.rs#L956) | All |
+| Transparent spends missed by the scan | [`zallet-core/src/components/sync.rs` § `data_requests`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync.rs#L1347) | All; feature `spend-index` selects the method |
+| Pools a source address may spend from | [`zallet-core/src/components/json_rpc/payments.rs` § `spend_policy_for`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/payments.rs#L230) | Wallet |
+| Pools an account source may spend from | [`zallet-core/src/components/json_rpc/fund_source.rs` § `spend_policy`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/fund_source.rs#L107) | Wallet |
+| Transparent change policy and fallback change pool | [`zallet-core/src/components/json_rpc/payments.rs` § `transparent_change_policy_for`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/payments.rs#L271) | Wallet |
+| Sapling deposit rule from NU8 | [`zallet-core/src/components/json_rpc/payments.rs` § `check_sapling_pool_deposit`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/payments.rs#L861) | Wallet |
+| Payments to post-quantum receivers refused | [`zallet-core/src/components/json_rpc/payments.rs` § `pq_receiver_payment`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/payments.rs#L749) | Wallet |
+| Balances for each pool | [`zallet-core/src/components/json_rpc/methods/get_balances.rs` § `ironwood`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/get_balances.rs#L83) | Wallet |
+| Spending transparent coinbase outputs into a shielded pool | [`zallet-core/src/components/json_rpc/methods/z_shieldcoinbase.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/z_shieldcoinbase.rs#L159) | Wallet |
+| Sprout keys counted and not stored on import | [`zallet-core/src/components/keystore/zewif.rs` § `store_sprout_key`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/keystore/zewif.rs#L224) | Wallet, feature `zcashd-import` |
+| Rendering of the parts of a transaction by pool | [`zallet-core/src/components/json_rpc/methods/get_raw_transaction.rs` § `tx_to_json`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/get_raw_transaction.rs#L643) | All |
+| Upgrades that Zallet knows | [`zallet-core/src/network.rs` § `NETWORK_UPGRADES`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/network.rs#L22) | All |
 | Pool types | [`zcash_protocol 0.12.1` `src/lib.rs` § `PoolType`](https://docs.rs/crate/zcash_protocol/0.12.1/source/src/lib.rs#L86) | Dependency |
 | Orchard receiver to Ironwood pool from NU6.3 | [`zcash_client_backend 0.26.0` `src/data_api/wallet.rs` § `ironwood_active_at`](https://docs.rs/crate/zcash_client_backend/0.26.0/source/src/data_api/wallet.rs#L178) | Dependency |
 | Change bound for Orchard sent to Ironwood from NU6.3 | [`zcash_client_backend 0.26.0` `src/fees/common.rs` § `select_change_pool`](https://docs.rs/crate/zcash_client_backend/0.26.0/source/src/fees/common.rs#L188) | Dependency |

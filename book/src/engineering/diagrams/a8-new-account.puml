@@ -7,6 +7,7 @@ title z_getnewaccount: checks, birthday choice and account creation
 ' evidence: zallet zallet-core/src/components/chain.rs § `snapshot` `tip` `tree_state_as_of`
 ' evidence: zallet zallet-core/src/components/database/connection.rs § `with_mut`
 ' evidence: zcash_client_sqlite-0.24.0 src/lib.rs § `transactionally` `create_account` `block_max_scanned`
+' evidence: zcash_client_sqlite-0.24.0 src/wallet.rs § `max_zip32_account_index`
 ' evidence: zcash_client_backend-0.26.0 src/sync/decryptor.rs § `reload_keys`
 
 actor "RPC client" as client
@@ -55,6 +56,13 @@ loop at most MAX_BIRTHDAY_ATTEMPTS = 3
     call -> DbConnection : block_max_scanned()
     alt None, or scanned < birthday
       call -> DbConnection : create_account(name, seed, birthday, None)
+      note right of call
+        next index = highest index of
+        any account row of the seed + 1
+      end note
+      break create_account fails (highest index 0x7FFFFFFF included)
+        call --> client : Database
+      end
       DbConnection --> call : Created(account_id): leave loop
     else scanned >= birthday
       DbConnection --> call : ScannedPastBirthday: nothing written

@@ -1,6 +1,6 @@
 # Transactions
 
-Status: Reviewed. Baseline: Zallet v0.1.0-beta.5 (affd707).
+Status: Reviewed. Baseline: Zallet 6017537 (v0.1.0-beta.5 plus 4 commits).
 
 ## Abstract
 
@@ -144,8 +144,8 @@ version of built PCZT parts. ZIP 248 recommends the oldest
 valid format that can express the transaction
 ([Choice of transaction format when sending](https://zips.z.cash/zip-0248#choice-of-transaction-format-when-sending),
 Draft).
-[`zallet-core/src/components/json_rpc/payments.rs` § `propose_transfer`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/payments.rs#L406)
-[`zallet-core/src/components/json_rpc/payments.rs` § `pq_receiver_payment`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/payments.rs#L440)
+[`zallet-core/src/components/json_rpc/payments.rs` § `propose_transfer`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/payments.rs#L406)
+[`zallet-core/src/components/json_rpc/payments.rs` § `pq_receiver_payment`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/payments.rs#L440)
 [`zcash_client_backend 0.26.0` `src/data_api/wallet.rs` § `with_proposed_version`](https://docs.rs/crate/zcash_client_backend/0.26.0/source/src/data_api/wallet.rs#L1055)
 [`zcash_client_backend 0.26.0` `src/data_api/wallet.rs` § `propose_version`](https://docs.rs/crate/zcash_client_backend/0.26.0/source/src/data_api/wallet.rs#L2931)
 [`zcash_primitives 0.32.1` `src/transaction/builder.rs` § `Builder::new`, `suggested_for_branch`](https://docs.rs/crate/zcash_primitives/0.32.1/source/src/transaction/builder.rs#L1446)
@@ -177,15 +177,15 @@ ZIP 248 distinguishes parsing such a bundle opaquely from accepting it by
 consensus
 ([Transaction format](https://zips.z.cash/zip-0248#transaction-format), Draft).
 
-[`zallet-core/src/components/json_rpc/methods/get_raw_transaction.rs` § `tx_to_json`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/get_raw_transaction.rs#L643)
-[`zallet-core/src/components/json_rpc/methods/get_raw_transaction.rs` § `auth_commitment`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/get_raw_transaction.rs#L729)
+[`zallet-core/src/components/json_rpc/methods/get_raw_transaction.rs` § `tx_to_json`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/get_raw_transaction.rs#L643)
+[`zallet-core/src/components/json_rpc/methods/get_raw_transaction.rs` § `auth_commitment`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/get_raw_transaction.rs#L729)
 [`zcash_primitives 0.32.1` `src/transaction/mod.rs` § `Transaction::read`](https://docs.rs/crate/zcash_primitives/0.32.1/source/src/transaction/mod.rs#L2492)
-[`zallet-core/src/components/json_rpc/methods/get_raw_transaction.rs` § `OrchardFlags`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/get_raw_transaction.rs#L540)
+[`zallet-core/src/components/json_rpc/methods/get_raw_transaction.rs` § `OrchardFlags`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/get_raw_transaction.rs#L540)
 
 `decoderawtransaction` reads every transaction with `BranchId::Nu6` as the
 caller-supplied branch. The pinned parser uses a supplied branch only for
 versions below 5; a later version states its branch in the encoding.
-[`zallet-core/src/components/json_rpc/methods/decode_raw_transaction.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/decode_raw_transaction.rs#L18)
+[`zallet-core/src/components/json_rpc/methods/decode_raw_transaction.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/decode_raw_transaction.rs#L18)
 [`zcash_primitives 0.32.1` `src/transaction/mod.rs` § `from_bytes`](https://docs.rs/crate/zcash_primitives/0.32.1/source/src/transaction/mod.rs#L2632)
 
 ## Header fields
@@ -277,7 +277,7 @@ placeholder that ZIP 244 uses for such a transaction in the block's
 authorizing data tree
 ([ZIP 244, Authorizing Data Commitment](https://zips.z.cash/zip-0244#authorizing-data-commitment), Final).
 The transaction ID of such a transaction is still the hash of its encoding.
-[`zallet-core/src/components/json_rpc/methods/get_raw_transaction.rs` § `authdigest`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/get_raw_transaction.rs#L737)
+[`zallet-core/src/components/json_rpc/methods/get_raw_transaction.rs` § `authdigest`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/get_raw_transaction.rs#L737)
 
 Version 6 moves the [anchors](../glossary.md#tree-anchor) of the Sapling, Orchard and
 Ironwood bundles from the effecting data to the authorizing data. A version 6
@@ -341,12 +341,12 @@ How Zallet applies it:
   Zallet passes no override: the expiry argument of
   `create_proposed_transactions` and of `create_pczt_from_proposal` is `None`.
   [`zcash_primitives 0.32.1` `src/transaction/builder.rs` § `default_tx_expiry_delta`](https://docs.rs/crate/zcash_primitives/0.32.1/source/src/transaction/builder.rs#L1496)
-  [`zallet-core/src/components/json_rpc/methods/z_send_many.rs` § `create_proposed_transactions`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/z_send_many.rs#L286)
+  [`zallet-core/src/components/json_rpc/methods/z_send_many.rs` § `create_proposed_transactions`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/z_send_many.rs#L290)
 - The configuration option `builder.tx_expiry_delta` is parsed and has no
   effect. Its getter documents a default of 40, which is not the delta in
   effect from NU7. `zallet start` logs a warning when the option is set.
-  [`zallet-core/src/config.rs` § `tx_expiry_delta`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/config.rs#L281)
-  [`zallet-core/src/commands/start.rs` § `warn_unused`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/commands/start.rs#L141)
+  [`zallet-core/src/config.rs` § `tx_expiry_delta`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/config.rs#L281)
+  [`zallet-core/src/commands/start.rs` § `warn_unused`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/commands/start.rs#L141)
 - The client backend replaces the default with the rolling expiry of
   [ZIP 318](https://zips.z.cash/zip-0318) (Draft) when a proposal step is a
   canonical [pool crossing](../glossary.md#pool-crossing) from Orchard to Ironwood. This
@@ -374,9 +374,9 @@ How Zallet applies it:
 | `expiringsoon` | Not mined, not a coinbase transaction, `E` nonzero, the tip height at most `E`, and the tip height plus 1 plus 3 above `E` |
 | `waiting` | Otherwise, including every unmined coinbase transaction and every transaction with an expiry of zero |
 
-[`zallet-core/src/components/json_rpc/methods/view_transaction.rs` § `mined`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/view_transaction.rs#L475)
-[`zallet-core/src/components/json_rpc/methods/view_transaction.rs` § `is_expired_tx`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/view_transaction.rs#L1182)
-[`zallet-core/src/components/json_rpc/methods/view_transaction.rs` § `is_expiring_soon_tx`, `TX_EXPIRING_SOON_THRESHOLD`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/view_transaction.rs#L1215)
+[`zallet-core/src/components/json_rpc/methods/view_transaction.rs` § `mined`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/view_transaction.rs#L475)
+[`zallet-core/src/components/json_rpc/methods/view_transaction.rs` § `is_expired_tx`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/view_transaction.rs#L1182)
+[`zallet-core/src/components/json_rpc/methods/view_transaction.rs` § `is_expiring_soon_tx`, `TX_EXPIRING_SOON_THRESHOLD`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/view_transaction.rs#L1215)
 [`zcashd` `src/main.h` § `TX_EXPIRING_SOON_THRESHOLD`](https://github.com/zcash/zcash/blob/558f686599586f55def3db86955d74d3be44605e/src/main.h#L97)
 
 ## Coinbase transactions and shielding
@@ -415,7 +415,7 @@ transparent output. Zallet separates the two cases:
   its block is unknown is treated as non-coinbase (see the maturity item
   below). Shielded coinbase receipts are ordinary notes and are spent
   normally.
-  [`zallet-core/src/components/json_rpc/payments.rs` § `spend_policy_for`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/payments.rs#L230)
+  [`zallet-core/src/components/json_rpc/payments.rs` § `spend_policy_for`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/payments.rs#L230)
   [`zcash_client_backend 0.26.0` `src/data_api/wallet/input_selection.rs` § `CoinbasePolicy`](https://docs.rs/crate/zcash_client_backend/0.26.0/source/src/data_api/wallet/input_selection.rs#L742)
 - `z_shieldcoinbase` (wallet build) calls `propose_shielding_coinbase`, which
   selects only coinbase outputs and pays one shielded recipient with no
@@ -425,8 +425,8 @@ transparent output. Zallet separates the two cases:
   active at the target height. From NU8, a destination that resolves to the
   Sapling pool is refused by `check_sapling_pool_deposit` before the
   transaction is built.
-  [`zallet-core/src/components/json_rpc/methods/z_shieldcoinbase.rs` § `check_sapling_pool_deposit`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/z_shieldcoinbase.rs#L261)
-  [`zallet-core/src/components/json_rpc/methods/z_shieldcoinbase.rs` § `propose_shielding_coinbase`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/z_shieldcoinbase.rs#L237)
+  [`zallet-core/src/components/json_rpc/methods/z_shieldcoinbase.rs` § `check_sapling_pool_deposit`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/z_shieldcoinbase.rs#L265)
+  [`zallet-core/src/components/json_rpc/methods/z_shieldcoinbase.rs` § `propose_shielding_coinbase`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/z_shieldcoinbase.rs#L241)
   [`zcash_client_backend 0.26.0` `src/data_api/wallet/input_selection.rs` § `resolve_shielded_destination`](https://docs.rs/crate/zcash_client_backend/0.26.0/source/src/data_api/wallet/input_selection.rs#L3971)
 - Maturity is enforced in the query that selects spendable transparent
   outputs: an output whose transaction has index 0 in its block and fewer
@@ -441,13 +441,13 @@ transparent output. Zallet separates the two cases:
   returned output with `generated` true has `blockstomaturity` 0. An output
   whose block position is unknown is listed as non-coinbase (derived from
   the source).
-  [`zallet-core/src/components/json_rpc/methods/list_unspent.rs` § `get_spendable_transparent_outputs`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/list_unspent.rs#L252)
-  [`zallet-core/src/components/json_rpc/methods/list_unspent.rs` § `COINBASE_MATURITY_BLOCKS`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/list_unspent.rs#L605)
+  [`zallet-core/src/components/json_rpc/methods/list_unspent.rs` § `get_spendable_transparent_outputs`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/list_unspent.rs#L252)
+  [`zallet-core/src/components/json_rpc/methods/list_unspent.rs` § `COINBASE_MATURITY_BLOCKS`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/list_unspent.rs#L605)
 
 Zallet does not create coinbase transactions; that is the work of the
 [full node](../glossary.md#full-node). It decodes them, including the coinbase bundle of a
 version 7 transaction.
-[`zallet-core/src/components/json_rpc/methods/get_raw_transaction.rs` § `Coinbase::encode`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/get_raw_transaction.rs#L764)
+[`zallet-core/src/components/json_rpc/methods/get_raw_transaction.rs` § `Coinbase::encode`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/get_raw_transaction.rs#L764)
 
 ## Memos
 
@@ -471,10 +471,10 @@ In Zallet the memo is an RPC representation:
 
 | Direction | Behaviour | Source |
 |---|---|---|
-| Input (`memo` of a recipient) | A hexadecimal string of at most 512 bytes (`MAX_MEMO_BYTES`). Shorter input is padded with zero bytes. An empty string therefore gives an empty text memo, not the "no memo" encoding | [`zallet-core/src/components/json_rpc/payments.rs` § `parse_memo`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/payments.rs#L1108) [`zcash_protocol 0.12.1` `src/memo.rs` § `from_bytes`](https://docs.rs/crate/zcash_protocol/0.12.1/source/src/memo.rs#L103) |
-| Input to a transparent recipient | Refused: "Cannot send memo to transparent recipient" | [`zallet-core/src/components/json_rpc/payments.rs` § `build_request`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/payments.rs#L123) |
-| Change | No memo is attached to change | [`zallet-core/src/components/json_rpc/payments.rs` § `change_memo`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/payments.rs#L393) |
-| Output | The memo in hexadecimal, and `memoStr` only when the memo decodes as text. A memo that fails to decode is still shown in hexadecimal | [`zallet-core/src/components/json_rpc/methods/view_transaction.rs` § `memoStr`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/view_transaction.rs#L264) |
+| Input (`memo` of a recipient) | A hexadecimal string of at most 512 bytes (`MAX_MEMO_BYTES`). Shorter input is padded with zero bytes. An empty string therefore gives an empty text memo, not the "no memo" encoding | [`zallet-core/src/components/json_rpc/payments.rs` § `parse_memo`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/payments.rs#L1108) [`zcash_protocol 0.12.1` `src/memo.rs` § `from_bytes`](https://docs.rs/crate/zcash_protocol/0.12.1/source/src/memo.rs#L103) |
+| Input to a transparent recipient | Refused: "Cannot send memo to transparent recipient" | [`zallet-core/src/components/json_rpc/payments.rs` § `build_request`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/payments.rs#L123) |
+| Change | No memo is attached to change | [`zallet-core/src/components/json_rpc/payments.rs` § `change_memo`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/payments.rs#L393) |
+| Output | The memo in hexadecimal, and `memoStr` only when the memo decodes as text. A memo that fails to decode is still shown in hexadecimal | [`zallet-core/src/components/json_rpc/methods/view_transaction.rs` § `memoStr`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/view_transaction.rs#L264) |
 
 [ZIP 231](https://zips.z.cash/zip-0231) (Draft) proposes memo bundles. ZIP 280
 does not deploy it, and Zallet has no code for it.
@@ -504,8 +504,8 @@ proposal functions take as input. To validate a nonempty request, the pinned
 | A total that overflows | RPC representation |
 | More than 9,999 payments, where the method has no lower limit of its own | Rule of the `TransactionRequest` type |
 
-[`zallet-core/src/components/json_rpc/payments.rs` § `build_request`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/payments.rs#L123)
-[`zallet-core/src/components/json_rpc/utils.rs` § `zatoshis_from_value`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/utils.rs#L412)
+[`zallet-core/src/components/json_rpc/payments.rs` § `build_request`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/payments.rs#L123)
+[`zallet-core/src/components/json_rpc/utils.rs` § `zatoshis_from_value`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/utils.rs#L433)
 
 ## Partially created Zcash transactions
 
@@ -543,8 +543,8 @@ keeping the original for combination.
 
 [`pczt 0.11.0` `src/lib.rs` § `parse`](https://docs.rs/crate/pczt/0.11.0/source/src/lib.rs#L743)
 [`pczt 0.11.0` `src/lib.rs` § `serialize`](https://docs.rs/crate/pczt/0.11.0/source/src/lib.rs#L769)
-[`zallet-core/src/components/json_rpc/methods/pczt_common.rs` § `MAX_PCZT_BASE64_LEN`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/pczt_common.rs#L31)
-[`zallet-core/src/components/json_rpc/methods/pczt_common.rs` § `decode_pczt_base64`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/pczt_common.rs#L299)
+[`zallet-core/src/components/json_rpc/methods/pczt_common.rs` § `MAX_PCZT_BASE64_LEN`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/pczt_common.rs#L31)
+[`zallet-core/src/components/json_rpc/methods/pczt_common.rs` § `decode_pczt_base64`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/pczt_common.rs#L299)
 ([ZIP 374, Versioning](https://zips.z.cash/zip-0374#versioning).)
 
 The PCZT Creator of the pinned crate rejects a transaction of version 4 or
@@ -595,13 +595,14 @@ client backend's Updater step adds a key derivation path to a real spend but
 no key. Zallet supplies none, and the Sapling prover fails with
 `MissingProofGenerationKey`, which `pczt_prove` reports as -25. A PCZT whose
 proposal spends a Sapling note therefore cannot be proven by `pczt_prove` as
-`pczt_create` returns it, and `z_sendfromaccount` fails at proving for such a
-proposal. A Sapling output alone does not need the key. This is derived from
+`pczt_create` returns it, and `z_sendfromaccount` fails for such a
+proposal: at proving, or before it when the wallet cannot obtain the account's
+seed (-5 or -20). A Sapling output alone does not need the key. This is derived from
 the source; no test in the Zallet repository covers it.
 [`sapling-crypto 0.10.0` `src/builder.rs` § `into_pczt`](https://docs.rs/crate/sapling-crypto/0.10.0/source/src/builder.rs#L380)
 [`zcash_client_backend 0.26.0` `src/data_api/wallet.rs` § `update_sapling_with`](https://docs.rs/crate/zcash_client_backend/0.26.0/source/src/data_api/wallet.rs#L4246)
 [`sapling-crypto 0.10.0` `src/pczt/prover.rs` § `MissingProofGenerationKey`](https://docs.rs/crate/sapling-crypto/0.10.0/source/src/pczt/prover.rs#L34)
-[`zallet-core/src/components/json_rpc/methods/pczt_prove.rs` § `create_sapling_proofs`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/pczt_prove.rs#L87)
+[`zallet-core/src/components/json_rpc/methods/pczt_prove.rs` § `create_sapling_proofs`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/pczt_prove.rs#L87)
 
 ![UML activity diagram with three swimlanes. The wallet build of Zallet runs pczt_create, pczt_sign and pczt_extract. Any build runs pczt_inspect, pczt_prove and pczt_combine. An optional parallel branch proves and signs and then combines; the other branch proves and signs in sequence. pczt_extract branches on the presence of proposal_info. Submission of the transaction happens outside Zallet.](../diagrams/p4-pczt-roles.svg)
 
@@ -627,9 +628,9 @@ inspect or combine.*
 | `pczt_combine` | Any | Combiner | 1 to 20 PCZTs (`MAX_PCZTS_TO_COMBINE`) | One PCZT |
 | `pczt_extract` | Wallet | Spend Finalizer, Transaction Extractor | Wallet database, sync gate, a proving slot | The transaction in hexadecimal, its ID, and `stored` |
 
-[`zallet-core/src/components/json_rpc/methods.rs` § `pczt_create`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods.rs#L943)
-[`zallet-core/src/components/json_rpc/methods.rs` § `pczt_combine`, `pczt_prove`, `pczt_inspect`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods.rs#L330)
-[`zallet-core/src/components/json_rpc/methods.rs` § `pczt_sign`, `pczt_extract`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods.rs#L979)
+[`zallet-core/src/components/json_rpc/methods.rs` § `pczt_create`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods.rs#L943)
+[`zallet-core/src/components/json_rpc/methods.rs` § `pczt_combine`, `pczt_prove`, `pczt_inspect`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods.rs#L330)
+[`zallet-core/src/components/json_rpc/methods.rs` § `pczt_sign`, `pczt_extract`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods.rs#L979)
 
 Behaviour that the format does not prescribe:
 
@@ -638,8 +639,10 @@ Behaviour that the format does not prescribe:
   pays a TEX recipient in two steps. ZIP 320 requires two transactions when
   a TEX payment is funded from shielded value
   ([ZIP 320](https://zips.z.cash/zip-0320), Active). It accepts at most 1000 recipients (`MAX_RECIPIENTS`).
-  [`zallet-core/src/components/json_rpc/methods/pczt_create.rs` § `call`, `MAX_RECIPIENTS`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/pczt_create.rs#L85)
-  [`zallet-core/src/components/json_rpc/methods/pczt_create.rs` § `build_pczt`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/pczt_create.rs#L178)
+  Before proposing it also refuses a [legacy Sapling child account](../glossary.md#legacy-sapling-child-account)
+  with -4.
+  [`zallet-core/src/components/json_rpc/methods/pczt_create.rs` § `call`, `MAX_RECIPIENTS`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/pczt_create.rs#L86)
+  [`zallet-core/src/components/json_rpc/methods/pczt_create.rs` § `build_pczt`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/pczt_create.rs#L179)
 - **Proprietary fields.** Besides the fields that the client backend writes
   (`zcash_client_backend:proposal_info` among them), `pczt_create` records
   the fields below. The signing hints are what `pczt_sign` reads. The code
@@ -657,8 +660,8 @@ Behaviour that the format does not prescribe:
   | `zallet.v1.scope` | Transparent input | The [key scope](../glossary.md#key-scope), 4 bytes, little-endian. Present only when the input's address has both a recorded scope and an address index |
   | `zallet.v1.address_index` | Transparent input | The address index, 4 bytes, little-endian. Present under the same condition |
 
-  [`zallet-core/src/components/json_rpc/methods/pczt_common.rs` § `PROP_SEED_FINGERPRINT`, `PROP_PRIVACY_POLICY`, `PROP_ACCOUNT_INDEX`, `PROP_SCOPE`, `PROP_ADDRESS_INDEX`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/pczt_common.rs#L47)
-  [`zallet-core/src/components/json_rpc/methods/pczt_create.rs` § `Updater`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/pczt_create.rs#L272)
+  [`zallet-core/src/components/json_rpc/methods/pczt_common.rs` § `PROP_SEED_FINGERPRINT`, `PROP_PRIVACY_POLICY`, `PROP_ACCOUNT_INDEX`, `PROP_SCOPE`, `PROP_ADDRESS_INDEX`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/pczt_common.rs#L47)
+  [`zallet-core/src/components/json_rpc/methods/pczt_create.rs` § `Updater`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/pczt_create.rs#L279)
 - **Acknowledgement of the privacy policy.** `pczt_sign` takes a privacy
   policy, `FullPrivacy` by default. When the PCZT records a required policy,
   the caller's policy has to be compatible with it, or the method fails with
@@ -666,7 +669,7 @@ Behaviour that the format does not prescribe:
   is not authenticated; the source describes it as a guard against
   accident. Passing the check does not imply that anything is signed; that
   depends on the signing hints, the keys, the kinds of input, and `strict`.
-  [`zallet-core/src/components/json_rpc/methods/pczt_sign.rs` § `check_privacy_policy`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/pczt_sign.rs#L107)
+  [`zallet-core/src/components/json_rpc/methods/pczt_sign.rs` § `check_privacy_policy`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/pczt_sign.rs#L107)
 - **Partial signing.** `pczt_sign` decrypts a seed only when the PCZT
   carries account signing hints; malformed hints are -8. It then attempts
   every legacy transparent input that has per-input hints and every Sapling
@@ -684,8 +687,8 @@ Behaviour that the format does not prescribe:
   unsigned: the source intends -13 for a locked keystore, but its text
   comparison does not match at the baseline (see
   [Transaction construction](../architecture/transaction-construction.md#spending-keys-and-the-locked-keystore)).
-  [`zallet-core/src/components/json_rpc/methods/pczt_sign.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/pczt_sign.rs#L137)
-  [`zallet-core/src/components/json_rpc/methods/pczt_sign.rs` § `usk`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/pczt_sign.rs#L234)
+  [`zallet-core/src/components/json_rpc/methods/pczt_sign.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/pczt_sign.rs#L137)
+  [`zallet-core/src/components/json_rpc/methods/pczt_sign.rs` § `usk`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/pczt_sign.rs#L234)
 - **Storage.** The presence of `zcash_client_backend:proposal_info` selects
   the store path; it establishes no provenance. On that path,
   `extract_and_store_transaction_from_pczt` finalizes the spends, decodes
@@ -700,8 +703,8 @@ Behaviour that the format does not prescribe:
   from which the field was removed. Creation locks no input, so outstanding
   PCZTs can select the same funds; until extraction nothing marks the inputs
   of a PCZT as spent.
-  [`zallet-core/src/components/json_rpc/methods/pczt_extract.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/pczt_extract.rs#L84)
-  [`zallet-core/src/components/json_rpc/methods/pczt_extract.rs` § `get_transaction`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/pczt_extract.rs#L135)
+  [`zallet-core/src/components/json_rpc/methods/pczt_extract.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/pczt_extract.rs#L84)
+  [`zallet-core/src/components/json_rpc/methods/pczt_extract.rs` § `get_transaction`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/pczt_extract.rs#L135)
   [`zcash_client_backend 0.26.0` `src/data_api/wallet.rs` § `extract_and_store_transaction_from_pczt`](https://docs.rs/crate/zcash_client_backend/0.26.0/source/src/data_api/wallet.rs#L5050)
   [`zcash_client_sqlite 0.24.0` `src/lib.rs` § `store_transactions_to_be_sent`](https://docs.rs/crate/zcash_client_sqlite/0.24.0/source/src/lib.rs#L2330)
   [`zcash_client_sqlite 0.24.0` `src/wallet.rs` § `put_tx_data`](https://docs.rs/crate/zcash_client_sqlite/0.24.0/source/src/wallet.rs#L5827)
@@ -712,7 +715,7 @@ Behaviour that the format does not prescribe:
   transparent signatures receive structural checks (the signing key matches
   the script, the expected signature count) and sighash-type checks, but no
   cryptographic verification. Validation against the chain is the node's.
-  [`zallet-core/src/components/json_rpc/methods/pczt_extract.rs` § `SpendFinalizer`, `TransactionExtractor`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/pczt_extract.rs#L146)
+  [`zallet-core/src/components/json_rpc/methods/pczt_extract.rs` § `SpendFinalizer`, `TransactionExtractor`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/pczt_extract.rs#L146)
   [`zcash_transparent 0.13.1` `src/pczt/spend_finalizer.rs` § `finalizer_signatures`](https://docs.rs/crate/zcash_transparent/0.13.1/source/src/pczt/spend_finalizer.rs#L196)
   [`pczt 0.11.0` `src/roles/tx_extractor/mod.rs` § `extract`](https://docs.rs/crate/pczt/0.11.0/source/src/roles/tx_extractor/mod.rs#L153)
 - **No submission.** `pczt_extract` does not send the transaction to the
@@ -726,20 +729,20 @@ Behaviour that the format does not prescribe:
 | Subject | Zallet code | Upstream code |
 |---|---|---|
 | Transaction types and versions | None; Zallet uses the upstream types | [`zcash_primitives 0.32.1` `src/transaction/mod.rs` § `TxVersion`](https://docs.rs/crate/zcash_primitives/0.32.1/source/src/transaction/mod.rs#L135) |
-| Choice of version | [`zallet-core/src/components/json_rpc/payments.rs` § `propose_and_check`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/payments.rs#L284) | [`zcash_primitives 0.32.1` `src/transaction/mod.rs` § `suggested_for_branch`](https://docs.rs/crate/zcash_primitives/0.32.1/source/src/transaction/mod.rs#L283) |
-| Decoding to JSON | [`zallet-core/src/components/json_rpc/methods/get_raw_transaction.rs` § `tx_to_json`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/get_raw_transaction.rs#L643), [`zallet-core/src/components/json_rpc/methods/decode_raw_transaction.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/decode_raw_transaction.rs#L18) | [`zcash_primitives 0.32.1` `src/transaction/mod.rs` § `read`](https://docs.rs/crate/zcash_primitives/0.32.1/source/src/transaction/mod.rs#L2492) |
-| Branch for a height | Network parameters, including the configured regtest activation schedule: [`zallet-core/src/network.rs` § `Network::from_type`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/network.rs#L48), [`zallet-core/src/network.rs` § `activation_height`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/network.rs#L82) | [`zcash_protocol 0.12.1` `src/consensus.rs` § `BranchId::for_height`](https://docs.rs/crate/zcash_protocol/0.12.1/source/src/consensus.rs#L869) |
-| Transaction ID and signature hash | [`zallet-core/src/components/json_rpc/methods/get_raw_transaction.rs` § `authdigest`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/get_raw_transaction.rs#L737) | [`zcash_primitives 0.32.1` `src/transaction/sighash.rs` § `signature_hash`](https://docs.rs/crate/zcash_primitives/0.32.1/source/src/transaction/sighash.rs#L395) |
-| Expiry | [`zallet-core/src/config.rs` § `tx_expiry_delta`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/config.rs#L281) (unused), [`zallet-core/src/components/json_rpc/methods/view_transaction.rs` § `is_expired_tx`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/view_transaction.rs#L1182) | [`zcash_protocol 0.12.1` `src/consensus.rs` § `default_tx_expiry_delta`](https://docs.rs/crate/zcash_protocol/0.12.1/source/src/consensus.rs#L83) |
-| Coinbase shielding | [`zallet-core/src/components/json_rpc/methods/z_shieldcoinbase.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/z_shieldcoinbase.rs#L159) | [`zcash_client_backend 0.26.0` `src/data_api/wallet.rs` § `propose_shielding_coinbase`](https://docs.rs/crate/zcash_client_backend/0.26.0/source/src/data_api/wallet.rs#L1920) |
-| Memos | [`zallet-core/src/components/json_rpc/payments.rs` § `parse_memo`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/payments.rs#L1108) | [`zcash_protocol 0.12.1` `src/memo.rs` § `MemoBytes`](https://docs.rs/crate/zcash_protocol/0.12.1/source/src/memo.rs#L56) |
-| Payment requests | [`zallet-core/src/components/json_rpc/payments.rs` § `build_request`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/payments.rs#L123) | `zip321` 0.11.0, re-exported by the client backend |
-| PCZT creation | [`zallet-core/src/components/json_rpc/methods/pczt_create.rs` § `build_pczt`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/pczt_create.rs#L178) | [`zcash_client_backend 0.26.0` `src/data_api/wallet.rs` § `create_pczt_from_proposal`](https://docs.rs/crate/zcash_client_backend/0.26.0/source/src/data_api/wallet.rs#L3946) |
-| PCZT proving | [`zallet-core/src/components/json_rpc/methods/pczt_prove.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/pczt_prove.rs#L52) | `pczt::roles::prover` |
-| PCZT signing | [`zallet-core/src/components/json_rpc/methods/pczt_sign.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/pczt_sign.rs#L137) | `pczt::roles::signer` |
-| PCZT combining | [`zallet-core/src/components/json_rpc/methods/pczt_combine.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/pczt_combine.rs#L29) | `pczt::roles::combiner` |
-| PCZT extraction | [`zallet-core/src/components/json_rpc/methods/pczt_extract.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/pczt_extract.rs#L84) | `pczt::roles::spend_finalizer`, `pczt::roles::tx_extractor` |
-| PCZT inspection | [`zallet-core/src/components/json_rpc/methods/pczt_inspect.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/pczt_inspect.rs#L205) | `pczt::roles::prover::Prover`, for the proof-completion predicates only |
+| Choice of version | [`zallet-core/src/components/json_rpc/payments.rs` § `propose_and_check`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/payments.rs#L284) | [`zcash_primitives 0.32.1` `src/transaction/mod.rs` § `suggested_for_branch`](https://docs.rs/crate/zcash_primitives/0.32.1/source/src/transaction/mod.rs#L283) |
+| Decoding to JSON | [`zallet-core/src/components/json_rpc/methods/get_raw_transaction.rs` § `tx_to_json`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/get_raw_transaction.rs#L643), [`zallet-core/src/components/json_rpc/methods/decode_raw_transaction.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/decode_raw_transaction.rs#L18) | [`zcash_primitives 0.32.1` `src/transaction/mod.rs` § `read`](https://docs.rs/crate/zcash_primitives/0.32.1/source/src/transaction/mod.rs#L2492) |
+| Branch for a height | Network parameters, including the configured regtest activation schedule: [`zallet-core/src/network.rs` § `Network::from_type`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/network.rs#L48), [`zallet-core/src/network.rs` § `activation_height`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/network.rs#L82) | [`zcash_protocol 0.12.1` `src/consensus.rs` § `BranchId::for_height`](https://docs.rs/crate/zcash_protocol/0.12.1/source/src/consensus.rs#L869) |
+| Transaction ID and signature hash | [`zallet-core/src/components/json_rpc/methods/get_raw_transaction.rs` § `authdigest`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/get_raw_transaction.rs#L737) | [`zcash_primitives 0.32.1` `src/transaction/sighash.rs` § `signature_hash`](https://docs.rs/crate/zcash_primitives/0.32.1/source/src/transaction/sighash.rs#L395) |
+| Expiry | [`zallet-core/src/config.rs` § `tx_expiry_delta`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/config.rs#L281) (unused), [`zallet-core/src/components/json_rpc/methods/view_transaction.rs` § `is_expired_tx`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/view_transaction.rs#L1182) | [`zcash_protocol 0.12.1` `src/consensus.rs` § `default_tx_expiry_delta`](https://docs.rs/crate/zcash_protocol/0.12.1/source/src/consensus.rs#L83) |
+| Coinbase shielding | [`zallet-core/src/components/json_rpc/methods/z_shieldcoinbase.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/z_shieldcoinbase.rs#L159) | [`zcash_client_backend 0.26.0` `src/data_api/wallet.rs` § `propose_shielding_coinbase`](https://docs.rs/crate/zcash_client_backend/0.26.0/source/src/data_api/wallet.rs#L1920) |
+| Memos | [`zallet-core/src/components/json_rpc/payments.rs` § `parse_memo`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/payments.rs#L1108) | [`zcash_protocol 0.12.1` `src/memo.rs` § `MemoBytes`](https://docs.rs/crate/zcash_protocol/0.12.1/source/src/memo.rs#L56) |
+| Payment requests | [`zallet-core/src/components/json_rpc/payments.rs` § `build_request`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/payments.rs#L123) | `zip321` 0.11.0, re-exported by the client backend |
+| PCZT creation | [`zallet-core/src/components/json_rpc/methods/pczt_create.rs` § `build_pczt`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/pczt_create.rs#L179) | [`zcash_client_backend 0.26.0` `src/data_api/wallet.rs` § `create_pczt_from_proposal`](https://docs.rs/crate/zcash_client_backend/0.26.0/source/src/data_api/wallet.rs#L3946) |
+| PCZT proving | [`zallet-core/src/components/json_rpc/methods/pczt_prove.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/pczt_prove.rs#L52) | `pczt::roles::prover` |
+| PCZT signing | [`zallet-core/src/components/json_rpc/methods/pczt_sign.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/pczt_sign.rs#L137) | `pczt::roles::signer` |
+| PCZT combining | [`zallet-core/src/components/json_rpc/methods/pczt_combine.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/pczt_combine.rs#L29) | `pczt::roles::combiner` |
+| PCZT extraction | [`zallet-core/src/components/json_rpc/methods/pczt_extract.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/pczt_extract.rs#L84) | `pczt::roles::spend_finalizer`, `pczt::roles::tx_extractor` |
+| PCZT inspection | [`zallet-core/src/components/json_rpc/methods/pczt_inspect.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/pczt_inspect.rs#L205) | `pczt::roles::prover::Prover`, for the proof-completion predicates only |
 
 ## Open questions
 

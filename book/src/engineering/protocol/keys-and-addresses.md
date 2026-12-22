@@ -1,6 +1,6 @@
 # Keys and addresses
 
-Status: Reviewed. Baseline: Zallet v0.1.0-beta.5 (affd707).
+Status: Reviewed. Baseline: Zallet 6017537 (v0.1.0-beta.5 plus 4 commits).
 
 ## Abstract
 
@@ -57,18 +57,34 @@ optional passphrase with `PBKDF2` (`PBKDF2_ROUNDS = 2048`, 64 bytes of output).
 
 | Step | In Zallet | Source |
 |---|---|---|
-| Generate a phrase | `generate-mnemonic` draws 32 bytes from the operating system random number generator and encodes them as 24 English words. | [`zallet-core/src/commands/generate_mnemonic.rs` § `run`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/commands/generate_mnemonic.rs#L18) |
-| Phrase to seed | `Mnemonic::to_seed("")`. The passphrase is always the empty string. | [`zallet-core/src/components/keystore.rs` § `KeyStore::decrypt_seed`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/keystore.rs#L960); [`bip0039 0.14.2` `src/mnemonic/seed.rs` § `to_seed`](https://docs.rs/crate/bip0039/0.14.2/source/src/mnemonic/seed.rs#L24) |
-| Seed to fingerprint | `SeedFingerprint::from_seed(seed)`. | [`zallet-core/src/components/keystore.rs` § `KeyStore::encrypt_and_store_mnemonic`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/keystore.rs#L638) |
+| Generate a phrase | `generate-mnemonic` draws 32 bytes from the operating system random number generator and encodes them as 24 English words. | [`zallet-core/src/commands/generate_mnemonic.rs` § `run`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/commands/generate_mnemonic.rs#L18) |
+| Phrase to seed | `Mnemonic::to_seed("")`. The passphrase is always the empty string. | [`zallet-core/src/components/keystore.rs` § `KeyStore::decrypt_seed`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/keystore.rs#L960); [`bip0039 0.14.2` `src/mnemonic/seed.rs` § `to_seed`](https://docs.rs/crate/bip0039/0.14.2/source/src/mnemonic/seed.rs#L24) |
+| Seed to fingerprint | `SeedFingerprint::from_seed(seed)`. | [`zallet-core/src/components/keystore.rs` § `KeyStore::encrypt_and_store_mnemonic`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/keystore.rs#L638) |
 
 For a seed backed by a mnemonic phrase, Zallet stores the encrypted phrase,
 not the seed, and derives the seed with `KeyStore::decrypt_seed` each time it
 is needed. A [legacy seed](../glossary.md#legacy-seed) brought in by the
 [zcashd wallet migration](../glossary.md#zcashd-wallet-migration) has no
-phrase; it is stored as encrypted raw bytes and read with the separate
+phrase of its own; it is stored as encrypted raw bytes and read with the separate
 `KeyStore::decrypt_legacy_seed`. `decrypt_seed` reads only phrases.
-([`zallet-core/src/components/keystore.rs` § `KeyStore::decrypt_legacy_seed`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/keystore.rs#L980);
-[`zallet-core/src/components/keystore/zewif.rs` § `LegacySeed`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/keystore/zewif.rs#L159))
+The migration also stores a phrase: the one recorded in the wallet, if there
+is one, or else the
+[reconstructed mnemonic](../glossary.md#reconstructed-mnemonic), the English
+phrase whose entropy is the 32 bytes of the raw legacy seed. The exporter
+withholds the reconstructed phrase when the seed fingerprint in the wallet's
+mnemonic chain record (`mnemonichdchain`) is not the fingerprint of that
+phrase. The exporter also compares the fingerprint of an encrypted mnemonic
+that it skipped, but Zallet never selects the policy that skips encrypted
+records ([`zallet-core/src/commands/migrate_zcashd_wallet.rs` § `EncryptedKeyPolicy::Decrypt`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/commands/migrate_zcashd_wallet.rs#L204)). The reconstructed phrase equals the phrase that
+[zcashd](../glossary.md#zcashd) derives on upgrade when zcashd uses English
+and accepts its first candidate; zcashd uses its configured language and
+increments the first byte until account keys derive. Either phrase has its own
+seed and fingerprint, different from those of the raw legacy seed.
+([`zewif-zcashd 0.1.0-rc.9` `src/migrate/secrets.rs` § `fallback_mnemonic_seed`](https://docs.rs/crate/zewif-zcashd/0.1.0-rc.9/source/src/migrate/secrets.rs#L39);
+[`zcash_keys 0.18.1` `src/keys/zcashd.rs` § `derive_mnemonic`](https://docs.rs/crate/zcash_keys/0.18.1/source/src/keys/zcashd.rs#L15);
+[`zcashd` `src/zcash/address/mnemonic.cpp` § `MnemonicSeed::FromLegacySeed`](https://github.com/zcash/zcash/blob/558f686599586f55def3db86955d74d3be44605e/src/zcash/address/mnemonic.cpp#L50);
+[`zallet-core/src/components/keystore.rs` § `KeyStore::decrypt_legacy_seed`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/keystore.rs#L980);
+[`zallet-core/src/components/keystore/zewif.rs` § `LegacySeed`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/keystore/zewif.rs#L159))
 [The keystore](../architecture/keystore.md) describes storage.
 
 ### Seed fingerprint
@@ -93,14 +109,14 @@ Uses of the fingerprint in Zallet include:
   built for a derived account;
 - the configuration option `features.legacy_pool_seed_fingerprint`.
 
-([`zallet-core/src/components/keystore/db.rs` § `TABLE_MNEMONICS`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/keystore/db.rs#L60);
+([`zallet-core/src/components/keystore/db.rs` § `TABLE_MNEMONICS`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/keystore/db.rs#L60);
 [`zcash_client_sqlite 0.24.0` `src/wallet/db.rs` § `INDEX_HD_ACCOUNT`](https://docs.rs/crate/zcash_client_sqlite/0.24.0/source/src/wallet/db.rs#L125);
-[`zallet-core/src/components/json_rpc/methods/pczt_create.rs` § `PROP_SEED_FINGERPRINT`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/pczt_create.rs#L285))
+[`zallet-core/src/components/json_rpc/methods/pczt_create.rs` § `PROP_SEED_FINGERPRINT`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/pczt_create.rs#L292))
 
 The `seedfp` parser accepts the Bech32m form. It also accepts the
 64-character hexadecimal form that [zcashd](../glossary.md#zcashd) printed,
 which has the bytes in reverse order.
-([`zallet-core/src/components/json_rpc/utils.rs` § `parse_seedfp`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/utils.rs#L271))
+([`zallet-core/src/components/json_rpc/utils.rs` § `parse_seedfp`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/utils.rs#L273))
 
 ## Hierarchical derivation
 
@@ -208,8 +224,8 @@ Zallet's proposal-based sends (`z_sendmany`, `z_shieldcoinbase`, and the
 creation of a partially created Zcash transaction) build outputs with
 `OvkPolicy::Sender`, which encrypts external outputs to the sending account's
 own outgoing viewing key.
-([`zallet-core/src/components/json_rpc/methods/z_send_many.rs` § `OvkPolicy::Sender`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/z_send_many.rs#L294);
-[`zallet-core/src/components/json_rpc/methods/pczt_create.rs` § `OvkPolicy::Sender`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/pczt_create.rs#L229);
+([`zallet-core/src/components/json_rpc/methods/z_send_many.rs` § `OvkPolicy::Sender`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/z_send_many.rs#L298);
+[`zallet-core/src/components/json_rpc/methods/pczt_create.rs` § `OvkPolicy::Sender`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/pczt_create.rs#L236);
 [`zcash_client_backend 0.26.0` `src/wallet.rs` § `OvkPolicy`](https://docs.rs/crate/zcash_client_backend/0.26.0/source/src/wallet.rs#L1605))
 
 ### Sapling
@@ -285,7 +301,7 @@ which has all three components. A key imported through
 `z_importkey` or `z_importviewingkey` has only a Sapling component. Each grant
 applies to the components present.
 ([`zcash_keys 0.18.1` `src/keys.rs` § `UnifiedFullViewingKey`](https://docs.rs/crate/zcash_keys/0.18.1/source/src/keys.rs#L1135);
-[`zallet-core/src/components/json_rpc/methods/import_viewing_key.rs` § `from_sapling_extended_full_viewing_key`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/import_viewing_key.rs#L118))
+[`zallet-core/src/components/json_rpc/methods/import_viewing_key.rs` § `from_sapling_extended_full_viewing_key`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/import_viewing_key.rs#L118))
 
 | Key | Contains (seed-derived) | Grants | Type |
 |---|---|---|---|
@@ -302,7 +318,7 @@ demand, for example to sign a send or a message
 (see [The keystore](../architecture/keystore.md#obtaining-a-spending-key-at-signing-time)).
 A message signed with a [standalone key](../glossary.md#standalone-key) uses
 the decrypted stored secret directly and derives no unified spending key.
-([`zallet-core/src/components/json_rpc/methods/sign_message.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/sign_message.rs#L40))
+([`zallet-core/src/components/json_rpc/methods/sign_message.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/sign_message.rs#L43))
 
 Accounts created by Zallet's account and import methods have a unified full
 viewing key. The [wallet database](../glossary.md#wallet-database) schema also
@@ -310,7 +326,7 @@ admits an account without one (an incoming-only import), which the loader
 skips. The [sync engine](../glossary.md#sync-engine) builds its
 [scanning keys](../glossary.md#scanning-keys) from the unified full viewing
 keys the database returns, in every build.
-([`zallet-core/src/components/sync.rs` § `ScanningKeys::from_account_ufvks`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync.rs#L1476))
+([`zallet-core/src/components/sync.rs` § `ScanningKeys::from_account_ufvks`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync.rs#L1476))
 
 The transparent component of a unified full viewing key derives the account's
 transparent addresses, so its holder recognises the account's
@@ -322,7 +338,7 @@ transaction whose sender used them. Zallet collects both when it describes a
 transaction.
 ([ZIP 316](https://zips.z.cash/zip-0316#deriving-internal-keys), Deriving Internal Keys, [Revision 0] Active;
 [`zcash_keys 0.18.1` `src/keys/transparent.rs` § `ovks_for_shielding`](https://docs.rs/crate/zcash_keys/0.18.1/source/src/keys/transparent.rs#L897);
-[`zallet-core/src/components/json_rpc/methods/view_transaction.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/view_transaction.rs#L316))
+[`zallet-core/src/components/json_rpc/methods/view_transaction.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/view_transaction.rs#L316))
 
 ## Unified addresses and receivers
 
@@ -433,7 +449,7 @@ value arrived in: for example an address derived from a viewing key with
 expiry metadata, or a decoded Revision 0 address holding an Orchard and a
 post-quantum receiver. Viewing key encoding can fail at both revisions; the
 RPC then returns an error.
-([`zallet-core/src/components/json_rpc/unified_encoding.rs` § `encode_unified_address`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/unified_encoding.rs#L26);
+([`zallet-core/src/components/json_rpc/unified_encoding.rs` § `encode_unified_address`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/unified_encoding.rs#L26);
 [`zcash_keys 0.18.1` `src/address.rs` § `to_zcash_address`](https://docs.rs/crate/zcash_keys/0.18.1/source/src/address.rs#L532);
 [`zcash_keys 0.18.1` `src/keys.rs` § `UnifiedFullViewingKey::encode`](https://docs.rs/crate/zcash_keys/0.18.1/source/src/keys.rs#L1497))
 
@@ -447,17 +463,19 @@ scheme.*
 
 `z_getaddressforaccount` derives a unified address for an account.
 
-1. In the [wallet build](../glossary.md#wallet-build), if the account has a
+1. The `account` parameter is parsed. In the
+   [wallet build](../glossary.md#wallet-build), if the account has a
    recorded key derivation and backup enforcement is on, the seed's
-   [backup confirmation](../glossary.md#backup-confirmation) is checked first;
-   an unconfirmed seed is refused before any parameter is validated. An
+   [backup confirmation](../glossary.md#backup-confirmation) is checked next;
+   an unconfirmed seed is refused before the other parameters are validated.
+   A legacy seed always counts as unconfirmed. An
    imported account with no derivation skips this check.
    `keystore.require_backup` defaults to on for Mainnet and Testnet and off
    for regtest.
 2. With `receiver_types` omitted or empty, it requires an Orchard, a Sapling
    and a pay-to-public-key-hash receiver. An account without all three
    components, such as an imported Sapling-only account, cannot satisfy this
-   default; it must request `["sapling"]`.
+   default; it must request Sapling alone (`["sapling"]`).
 3. With a nonempty `receiver_types`, it accepts `orchard`, `sapling` and
    `p2pkh`, rejects `p2sh`, and returns an error if no shielded receiver is
    requested.
@@ -482,9 +500,9 @@ scheme.*
 
    Each call without an index can therefore issue another address.
 
-([`zallet-core/src/components/json_rpc/methods/get_address_for_account.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/get_address_for_account.rs#L59);
-[`zallet-core/src/components/json_rpc/utils.rs` § `ensure_seed_is_backed_up`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/utils.rs#L80);
-[`zallet-core/src/config.rs` § `require_backup`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/config.rs#L192);
+([`zallet-core/src/components/json_rpc/methods/get_address_for_account.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/get_address_for_account.rs#L59);
+[`zallet-core/src/components/json_rpc/utils.rs` § `ensure_seed_is_backed_up`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/utils.rs#L82);
+[`zallet-core/src/config.rs` § `require_backup`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/config.rs#L192);
 [`zcash_client_sqlite 0.24.0` `src/wallet.rs` § `get_next_available_address`](https://docs.rs/crate/zcash_client_sqlite/0.24.0/source/src/wallet.rs#L1347);
 [`zcash_client_sqlite 0.24.0` `src/wallet.rs` § `upsert_address`](https://docs.rs/crate/zcash_client_sqlite/0.24.0/source/src/wallet.rs#L1841))
 
@@ -568,7 +586,7 @@ payment.
 
 - `z_converttex` converts a pay-to-public-key-hash address to its TEX form and
   rejects a pay-to-script-hash address.
-  ([`zallet-core/src/components/json_rpc/methods/convert_tex.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/convert_tex.rs#L26))
+  ([`zallet-core/src/components/json_rpc/methods/convert_tex.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/convert_tex.rs#L26))
 - A payment to a TEX address from shielded funds takes two transactions. The
   first moves the value to an ephemeral address of the account. The second pays
   the recipient from it. See
@@ -598,9 +616,9 @@ What the pinned code implements:
 | `zcash_address 0.15.1` | Parses and encodes typecode `0x04` independently of any signing feature; decodes a Revision 0 Orchard and post-quantum address. | [`src/kind/unified/pq.rs` § `PqP2shReceiver`](https://docs.rs/crate/zcash_address/0.15.1/source/src/kind/unified/pq.rs#L70) |
 | `zcash_keys 0.18.1` | `Receiver::PqP2sh` and `UnifiedAddressRequest::PQ_P2SH_ONLY` exist. Signing support is behind the feature `pq-transparent`. | [`src/address.rs` § `Receiver`](https://docs.rs/crate/zcash_keys/0.18.1/source/src/address.rs#L698) |
 | Zallet build | No Zallet manifest enables `pq-transparent`. | Search for `pq-transparent` in `Cargo.toml`, `zallet-core/Cargo.toml` and `backends/zebra/Cargo.toml`: no match. |
-| Zallet address generation | `z_getaddressforaccount` cannot request a post-quantum receiver: it accepts only `orchard`, `sapling` and `p2pkh`. | [`zallet-core/src/components/json_rpc/methods/get_address_for_account.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/get_address_for_account.rs#L59) |
-| Zallet database | `DbConnection` forwards `store_pq_p2sh_receivers` to the `zcash_client_sqlite` writer, so the database interface can store provisioned receivers. No Zallet code was found that calls it directly. | [`zallet-core/src/components/database/connection.rs` § `store_pq_p2sh_receivers`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/database/connection.rs#L966) |
-| Zallet payments (wallet build) | A payment to a unified address whose only usable receiver is post-quantum is refused with `err-pq-receiver-unsupported`. A built transaction with a post-quantum output is rejected before broadcast. | [`zallet-core/src/components/json_rpc/payments.rs` § `only_pq_receiver_payable`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/payments.rs#L736) |
+| Zallet address generation | `z_getaddressforaccount` cannot request a post-quantum receiver: it accepts only `orchard`, `sapling` and `p2pkh`. | [`zallet-core/src/components/json_rpc/methods/get_address_for_account.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/get_address_for_account.rs#L59) |
+| Zallet database | `DbConnection` forwards `store_pq_p2sh_receivers` to the `zcash_client_sqlite` writer, so the database interface can store provisioned receivers. No Zallet code was found that calls it directly. | [`zallet-core/src/components/database/connection.rs` § `store_pq_p2sh_receivers`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/database/connection.rs#L966) |
+| Zallet payments (wallet build) | A payment to a unified address whose only usable receiver is post-quantum is refused with `err-pq-receiver-unsupported`. A built transaction with a post-quantum output is rejected before broadcast. | [`zallet-core/src/components/json_rpc/payments.rs` § `only_pq_receiver_payable`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/payments.rs#L736) |
 | Zallet [input selection](../glossary.md#input-selection) | `DbConnection` does not forward `select_spendable_pq_outputs`, so the trait default returns no outputs. | [`zcash_client_backend 0.26.0` `src/data_api.rs` § `select_spendable_pq_outputs`](https://docs.rs/crate/zcash_client_backend/0.26.0/source/src/data_api.rs#L2424) |
 
 ([ZIP 273](https://zips.z.cash/zip-0273#unified-address-receiver), Unified Address receiver, Draft;
@@ -617,14 +635,14 @@ They are not interchangeable.
 | Identifier | Form | Assigned by | Scope | Accepted by |
 |---|---|---|---|---|
 | Account UUID | Random version 4 UUID (`AccountUuid`) | `zcash_client_sqlite`, when the account row is created | One stored account row. A restored database keeps the row and its UUID; rebuilding the account in a fresh database creates a new row with a new UUID. | Every `account` parameter, as a JSON string. Some methods, such as `z_importaddress`, accept only this form. |
-| ZIP 32 derivation | Network (coin type), seed fingerprint and account index below 2^31; for zcashd legacy keys also an address index | The derivation path | Portable: the same network, seed and indices give the same keys in any wallet that uses the same derivation scheme. | `account` parameters, as a JSON number, in the [wallet build](../glossary.md#wallet-build) only, for methods that call `parse_account_parameter`, and only when exactly one mnemonic seed has accounts. |
+| ZIP 32 derivation | Network (coin type), seed fingerprint and account index below 2^31; for zcashd legacy keys also an address index | The derivation path | Portable: the same network, seed and indices give the same keys in any wallet that uses the same derivation scheme. | `account` parameters, as a JSON number, in the [wallet build](../glossary.md#wallet-build) only, for methods that call `parse_account_parameter`, and only when the accounts with an account-level derivation name at most one seed, legacy seeds left out. The legacy account counts toward that condition, although its index is not accepted; [legacy Sapling child accounts](../glossary.md#legacy-sapling-child-account) neither count nor are selectable by number. |
 | Legacy account | The reserved ZIP 32 index `0x7fffffff` | zcashd | The zcashd [legacy pool account](../glossary.md#legacy-pool-account). | Not accepted as a number: `parse_account_parameter` requires a value below `ZCASH_LEGACY_ACCOUNT`. |
 
 ([`zcash_client_sqlite 0.24.0` `src/wallet.rs` § `add_account`](https://docs.rs/crate/zcash_client_sqlite/0.24.0/source/src/wallet.rs#L481);
 [`zcash_client_sqlite 0.24.0` `src/wallet/db.rs` § `INDEX_HD_ACCOUNT`](https://docs.rs/crate/zcash_client_sqlite/0.24.0/source/src/wallet/db.rs#L125);
-[`zallet-core/src/components/json_rpc/utils.rs` § `parse_account_parameter`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/utils.rs#L292);
-[`zallet-core/src/components/json_rpc/utils.rs` § `ZCASH_LEGACY_ACCOUNT`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/utils.rs#L47);
-[`zallet-core/src/components/json_rpc/methods/z_import_address.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/z_import_address.rs#L42))
+[`zallet-core/src/components/json_rpc/utils.rs` § `parse_account_parameter`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/utils.rs#L307);
+[`zallet-core/src/components/json_rpc/utils.rs` § `ZCASH_LEGACY_ACCOUNT`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/utils.rs#L49);
+[`zallet-core/src/components/json_rpc/methods/z_import_address.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/z_import_address.rs#L42))
 
 An account also records where its keys came from. The table gives the outcome
 for a key the wallet does not yet hold.
@@ -632,8 +650,9 @@ for a key the wallet does not yet hold.
 | `AccountSource` | Created by | Key derivation known |
 |---|---|---|
 | `Derived { derivation }` | `z_getnewaccount`, `z_recoveraccounts`, [zcashd wallet migration](../glossary.md#zcashd-wallet-migration) | Yes: seed fingerprint and account index. |
-| `Imported { purpose: Spending { derivation: None } }` | `z_importkey` | No. |
-| `Imported { purpose: ViewOnly }` | `z_importviewingkey` | No. |
+| `Imported { purpose: Spending { derivation: Some(..) } }` | zcashd wallet migration, for a Sapling key that an exported seed reproduces at the path recorded for the key | Yes: seed fingerprint (of the mnemonic seed or the legacy seed) and account index; for a legacy Sapling child account also the legacy address index. |
+| `Imported { purpose: Spending { derivation: None } }` | `z_importkey`; zcashd wallet migration, for any other Sapling spending key | No. |
+| `Imported { purpose: ViewOnly }` | `z_importviewingkey`; zcashd wallet migration, for a viewing key without its spending key | No. |
 
 ([`zcash_client_backend 0.26.0` `src/data_api.rs` § `AccountSource`](https://docs.rs/crate/zcash_client_backend/0.26.0/source/src/data_api.rs#L692))
 
@@ -648,8 +667,8 @@ For a key the wallet already holds:
   error.
 - Neither method rescans for a known key when `rescan` is `yes`.
 
-([`zallet-core/src/components/json_rpc/methods/import_key.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/import_key.rs#L88);
-[`zallet-core/src/components/json_rpc/methods/import_viewing_key.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/import_viewing_key.rs#L80))
+([`zallet-core/src/components/json_rpc/methods/import_key.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/import_key.rs#L88);
+[`zallet-core/src/components/json_rpc/methods/import_viewing_key.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/import_viewing_key.rs#L80))
 
 Account creation and recovery:
 
@@ -660,7 +679,8 @@ Account creation and recovery:
   require a known wallet height, and return a warmup error otherwise.
 - `z_getnewaccount` does not take an index. The first account of a seed gets
   index 0; a later one gets the successor of the highest index recorded for
-  the seed. That maximum includes the reserved legacy index, which has no
+  the seed. That maximum includes the reserved legacy index, held by the
+  legacy account or by any legacy Sapling child account. The index has no
   successor, so creation then fails with `Zip32AccountIndexOutOfRange`. If the
   sync engine scans past the chosen birthday, the call chooses again, up to
   `MAX_BIRTHDAY_ATTEMPTS = 3` times, and then returns a retryable warmup
@@ -672,14 +692,16 @@ Account creation and recovery:
   accounts committed; re-submitting an account already committed fails with
   an account collision. The [batch decryptor](../glossary.md#batch-decryptor)
   is asked to reload keys only after the whole batch succeeds.
-- When a numeric `account` is resolved, accounts whose seed is a legacy seed
-  and accounts with no key derivation are ignored.
+- When a numeric `account` is resolved, legacy Sapling child accounts,
+  accounts whose seed is a legacy seed and accounts with no key derivation are
+  ignored. The remaining accounts, the legacy account included, must name at
+  most one seed.
 
-([`zallet-core/src/components/json_rpc/methods/get_new_account.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/get_new_account.rs#L106);
-[`zallet-core/src/components/json_rpc/methods/get_new_account.rs` § `MAX_BIRTHDAY_ATTEMPTS`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/get_new_account.rs#L64);
+([`zallet-core/src/components/json_rpc/methods/get_new_account.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/get_new_account.rs#L106);
+[`zallet-core/src/components/json_rpc/methods/get_new_account.rs` § `MAX_BIRTHDAY_ATTEMPTS`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/get_new_account.rs#L64);
 [`zcash_client_sqlite 0.24.0` `src/lib.rs` § `create_account`](https://docs.rs/crate/zcash_client_sqlite/0.24.0/source/src/lib.rs#L2522);
 [`zcash_client_sqlite 0.24.0` `src/wallet.rs` § `max_zip32_account_index`](https://docs.rs/crate/zcash_client_sqlite/0.24.0/source/src/wallet.rs#L465);
-[`zallet-core/src/components/json_rpc/methods/recover_accounts.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/recover_accounts.rs#L57);
+[`zallet-core/src/components/json_rpc/methods/recover_accounts.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/recover_accounts.rs#L57);
 [`zcash_client_sqlite 0.24.0` `src/lib.rs` § `import_account_hd`](https://docs.rs/crate/zcash_client_sqlite/0.24.0/source/src/lib.rs#L2159);
 [`zcash_client_sqlite 0.24.0` `src/wallet.rs` § `upgrade_account_ufvk`](https://docs.rs/crate/zcash_client_sqlite/0.24.0/source/src/wallet.rs#L2265))
 
@@ -703,18 +725,37 @@ comment on `is_legacy_pool_account`.
 
 In Zallet the legacy pool account is the account whose derivation has the seed
 fingerprint named by the option `features.legacy_pool_seed_fingerprint` and the
-index `ZCASH_LEGACY_ACCOUNT`. It is not inferred.
-([`zallet-core/src/components/json_rpc/payments.rs` § `is_legacy_pool_account`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/payments.rs#L1310))
+index `ZCASH_LEGACY_ACCOUNT`, and has no legacy address index. It is not
+inferred.
+([`zallet-core/src/components/json_rpc/payments.rs` § `is_legacy_pool_account`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/payments.rs#L1332))
 The operator page [The legacy transparent pool](../../concepts/legacy-pool.md)
 describes its use, and [zcashd migration](../architecture/zcashd-migration.md)
 describes how the importer creates it.
+
+A key at the legacy Sapling path is not part of that account in Zallet. The
+migration imports such a key as a legacy Sapling child account of its own,
+whose derivation carries the hardened `address_index`, when two conditions
+hold: no other migrated account already scans with the key's
+[incoming viewing key](../glossary.md#incoming-viewing-key), as a parent key
+does for its change key; and an exported seed reproduces the key at its
+recorded path. If only the second fails, the key still gets an account, with
+no key derivation. `z_listaccounts` and
+`z_getaccount` report the index of a child account as `legacy_address_index`
+and omit the account index
+([`zewif-zcashd 0.1.0-rc.9` `src/migrate/accounts.rs` § `uncovered_sapling_keys`](https://docs.rs/crate/zewif-zcashd/0.1.0-rc.9/source/src/migrate/accounts.rs#L419);
+[`zewif-zcashd 0.1.0-rc.9` `src/migrate/accounts.rs` § `sapling_key_source`](https://docs.rs/crate/zewif-zcashd/0.1.0-rc.9/source/src/migrate/accounts.rs#L488);
+[`zallet-core/src/components/json_rpc/methods/list_accounts.rs` § `account_details`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/list_accounts.rs#L120)).
 
 ## Viewing-only and imported keys
 
 The table states what each kind of account can do in Zallet at the baseline.
 "Spend" means that `z_sendmany`, `z_sendfromaccount` or `z_shieldcoinbase`
-can sign for the account. Each of these methods first builds a proposal, which
-can fail on its own. It then requires the account's key derivation and
+can sign for the account. Each of these methods refuses a legacy Sapling child
+account with -4 when it reaches that check, then builds a proposal, which
+can fail on its own. `z_shieldcoinbase` first resolves transparent source
+addresses: the UUID of an account that has none, such as a freshly migrated
+Sapling-only account, gives -8, and a Sapling or unified address gives -5.
+After the proposal, each method requires the account's key derivation and
 decrypts that seed with `decrypt_seed`; an account with no key derivation has
 no signing path. The missing-derivation error differs by method:
 `err-from-address-no-payment-source` in `z_sendmany`,
@@ -728,26 +769,31 @@ no signing path. The missing-derivation error differs by method:
 | Derived from a stored mnemonic | Yes | Yes | Yes | Yes, when the keystore is unlocked | Viewing keys with `z_exportviewingkey`; the phrase, encrypted to the wallet's [age identity](../glossary.md#age-identity), with `export-mnemonic`. |
 | Imported with `z_importkey` (Sapling extended spending key) | Yes (Sapling only) | Yes | Yes (Sapling; request `["sapling"]`) | No local signing path through these methods. The stored key is read only by `z_exportkey`. | `z_exportkey` returns the spending key. `z_exportviewingkey` as for the next row. |
 | Imported with `z_importviewingkey` (Sapling extended full viewing key) | Yes (Sapling only) | Yes | Yes (Sapling; request `["sapling"]`) | No | `z_exportviewingkey`: for a unified address of the account, the stored unified full or incoming viewing key; for a bare Sapling address, the unified incoming viewing key with `ivk = true`. The Sapling extended full viewing key export from a bare address is refused, because it needs a key derivation. |
-| Standalone transparent key or script attached to an account (feature `transparent-key-import`) | Yes | Yes | No: the address is fixed | In `z_sendmany` and `z_shieldcoinbase` only, when the proposal has an eligible input, the keystore is unlocked, the host account is seed-derived (its seed is decrypted first), and the keystore holds enough secret keys for the script (its threshold, for a supported multisignature script). No for an address imported without a key. | No. |
+| Migrated from zcashd: a Sapling spending key in an account of its own | Yes (Sapling only) | Yes | Yes (Sapling; request `["sapling"]`), subject to the backup gate when a derivation is known; the gate cannot be cleared for a legacy seed | No, for a legacy Sapling child account, a key of a legacy seed, or a key with no derivation. Yes, in `z_sendmany`, for a key that a stored mnemonic derives at an account-level path, a [narrow case](../zcashd-gap/storage-and-keys.md#sapling) | `z_exportkey` returns the spending key. `z_exportviewingkey` as for the row above, also when a derivation is known: the seed's account-level key is not this key (legacy Sapling child account, -4), or the seed is a legacy seed, which `decrypt_seed` does not read (-20). Only for an account-level path of a stored mnemonic does the export from a bare address succeed. |
+| Standalone transparent key or script attached to an account (feature `transparent-key-import`) | Yes | Yes | No: the address is fixed | In `z_sendmany` and `z_shieldcoinbase` only, when the proposal has an eligible input, the keystore is unlocked, the host account is seed-derived (its seed is decrypted first), and the keystore holds enough secret keys for the script (its threshold, for a supported multisignature script, with no uncompressed member key reached before it; see [`cscript`](../zcashd-gap/storage-and-keys.md#record-cscript)). No for an address imported without a key. | No. |
 
 `z_exportviewingkey` requires an unlocked keystore before any branch. Detect
 incoming in this table is a capability of the key; scanning with it starts as
 described below.
 
-([`zallet-core/src/components/json_rpc/methods/z_send_many.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/z_send_many.rs#L92);
-[`zallet-core/src/components/json_rpc/methods/z_send_from_account.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/z_send_from_account.rs#L53);
-[`zallet-core/src/components/json_rpc/methods/z_shieldcoinbase.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/z_shieldcoinbase.rs#L159);
-[`zallet-core/src/components/json_rpc/methods/import_key.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/import_key.rs#L88);
-[`zallet-core/src/components/json_rpc/methods/import_viewing_key.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/import_viewing_key.rs#L80);
-[`zallet-core/src/components/json_rpc/methods/z_export_viewing_key.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/z_export_viewing_key.rs#L34);
-[`zallet-core/src/components/json_rpc/utils.rs` § `standalone_transparent_receivers`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/utils.rs#L113))
+([`zallet-core/src/components/json_rpc/methods/z_send_many.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/z_send_many.rs#L92);
+[`zallet-core/src/components/json_rpc/methods/z_send_from_account.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/z_send_from_account.rs#L53);
+[`zallet-core/src/components/json_rpc/methods/z_shieldcoinbase.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/z_shieldcoinbase.rs#L159);
+[`zallet-core/src/components/json_rpc/methods/import_key.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/import_key.rs#L88);
+[`zallet-core/src/components/json_rpc/methods/import_viewing_key.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/import_viewing_key.rs#L80);
+[`zallet-core/src/components/json_rpc/methods/z_export_viewing_key.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/z_export_viewing_key.rs#L34);
+[`zallet-core/src/components/json_rpc/utils.rs` § `standalone_transparent_receivers`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/utils.rs#L115))
 
 The standalone transparent row is covered by a unit test that signs a
 multisignature spend at its threshold through `create_proposed_transactions`,
-the operation `z_sendmany` uses; it is not an end-to-end RPC test. No test
-that asserts the refusal for imported Sapling accounts was identified; that
-statement is derived from the source.
-([`zallet-core/src/components/json_rpc/utils.rs` § `collected_standalone_keys_sign_a_multisig_spend_at_its_threshold`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/utils.rs#L1014))
+the operation `z_sendmany` uses; it is not an end-to-end RPC test. A unit test
+asserts that `z_sendmany` and `pczt_create` refuse a legacy Sapling child
+account, and another that `z_exportviewingkey` does. No test that asserts the
+refusal for other imported Sapling accounts was identified; that statement is
+derived from the source.
+([`zallet-core/src/components/json_rpc/methods/pczt_create.rs` § `legacy_sapling_child_spending_and_pczt_creation_are_rejected`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/pczt_create.rs#L353);
+[`zallet-core/src/components/json_rpc/methods/z_export_viewing_key.rs` § `legacy_sapling_child_export_rejects_account_level_derivation`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/z_export_viewing_key.rs#L232))
+([`zallet-core/src/components/json_rpc/utils.rs` § `collected_standalone_keys_sign_a_multisig_spend_at_its_threshold`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/utils.rs#L1161))
 
 Notes on the table:
 
@@ -767,16 +813,26 @@ Notes on the table:
   from another import or account creation) or a restart. A successful import
   does not mean that historical scanning has completed.
   ([`zcash_client_backend 0.26.0` `src/sync/decryptor.rs` § `run`](https://docs.rs/crate/zcash_client_backend/0.26.0/source/src/sync/decryptor.rs#L354);
-  [`zallet-core/src/components/sync.rs` § `batch_decryptor`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync.rs#L1467))
+  [`zallet-core/src/components/sync.rs` § `batch_decryptor`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync.rs#L1467))
 - `export-mnemonic` writes the phrase encrypted to the wallet's age identity;
   recovering it requires that identity and, if the identity file is
   passphrase-encrypted, its passphrase. Zallet's mnemonic backup does not
   cover keys imported with `z_importkey` or `z_importviewingkey`, which carry
   no recorded seed derivation (whether such a key originally came from some
-  other mnemonic cannot be established from the wallet). Their original
-  recovery material, or the wallet database together with its age identity,
-  must be kept separately.
-  ([`zallet-core/src/commands/export_mnemonic.rs` § `run`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/commands/export_mnemonic.rs#L22))
+  other mnemonic cannot be established from the wallet). Zallet's restore from
+  a phrase also recreates no account for a migrated legacy Sapling key.
+  `z_recoveraccounts` takes a seed fingerprint and an account index but no
+  legacy address index: for a child account's fingerprint and index it derives
+  the legacy account, not the child. For a key of a legacy seed it finds no
+  phrase under the seed's fingerprint. The reconstructed mnemonic does encode the raw
+  legacy seed as its entropy, but no Zallet command or method extracts it:
+  `decrypt_seed` returns the 64-byte seed derived from the phrase. A phrase
+  that the migration generated has no relation to a legacy seed. The original
+  recovery material of these keys, or the wallet database together with its
+  age identity, must be kept separately.
+  ([`zallet-core/src/components/json_rpc/methods/recover_accounts.rs` § `AccountParameter`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/recover_accounts.rs#L29);
+  [`zcash_keys 0.18.1` `src/keys/zcashd.rs` § `derive_mnemonic`](https://docs.rs/crate/zcash_keys/0.18.1/source/src/keys/zcashd.rs#L15);
+  [`zallet-core/src/commands/export_mnemonic.rs` § `run`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/commands/export_mnemonic.rs#L22))
 - An account that holds only an incoming viewing key cannot be created through
   Zallet's methods: both import methods store a full viewing key.
 
@@ -787,25 +843,25 @@ The steps of each import are in
 
 | Concept | Location | Build condition |
 |---|---|---|
-| Mnemonic generation | [`zallet-core/src/commands/generate_mnemonic.rs` § `run`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/commands/generate_mnemonic.rs#L18) | `zallet_build = "wallet"` |
-| Phrase to seed, seed fingerprint | [`zallet-core/src/components/keystore.rs` § `KeyStore::decrypt_seed`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/keystore.rs#L960), [§ `seed_matches_fingerprint`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/keystore.rs#L1366) | `zallet_build = "wallet"` |
-| `seedfp` parsing | [`zallet-core/src/components/json_rpc/utils.rs` § `parse_seedfp`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/utils.rs#L271) | `zallet_build = "wallet"` |
-| Seed to unified spending key | `UnifiedSpendingKey::from_seed`, called on demand for seed-backed accounts; for example [`zallet-core/src/components/json_rpc/methods/z_send_many.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/z_send_many.rs#L92) and [`zallet-core/src/components/json_rpc/methods/sign_message.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/sign_message.rs#L40) | `zallet_build = "wallet"` |
-| Backup gate for accounts and addresses | [`zallet-core/src/components/json_rpc/utils.rs` § `ensure_seed_is_backed_up`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/utils.rs#L80) | `zallet_build = "wallet"` |
-| Account identifiers | [`zallet-core/src/components/json_rpc/utils.rs` § `parse_account_parameter`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/utils.rs#L292) | Numeric form: `zallet_build = "wallet"` |
-| Account creation and recovery | [`zallet-core/src/components/json_rpc/methods/get_new_account.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/get_new_account.rs#L106); [`zallet-core/src/components/json_rpc/methods/recover_accounts.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/recover_accounts.rs#L57) | `zallet_build = "wallet"` |
-| Legacy account | [`zallet-core/src/components/json_rpc/utils.rs` § `ZCASH_LEGACY_ACCOUNT`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/utils.rs#L47); [`zallet-core/src/components/json_rpc/payments.rs` § `is_legacy_pool_account`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/payments.rs#L1310) | `zallet_build = "wallet"` |
-| Address derivation | [`zallet-core/src/components/json_rpc/methods/get_address_for_account.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/get_address_for_account.rs#L59) | All builds; the backup check: `zallet_build = "wallet"` |
-| Diversifier index parsing | [`zallet-core/src/components/json_rpc/utils.rs` § `parse_diversifier_index`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/utils.rs#L372) | All builds |
-| Unified encodings | [`zallet-core/src/components/json_rpc/unified_encoding.rs` § `encode_unified_address`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/unified_encoding.rs#L26), [§ `encode_ufvk`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/unified_encoding.rs#L34), [§ `encode_uivk`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/unified_encoding.rs#L45) | Address: all builds. Viewing keys: `zallet_build = "wallet"` |
-| TEX conversion | [`zallet-core/src/components/json_rpc/methods/convert_tex.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/convert_tex.rs#L26) | All builds |
-| Spend source pools for a `fromaddress` | [`zallet-core/src/components/json_rpc/payments.rs` § `spend_policy_for`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/payments.rs#L230) | `zallet_build = "wallet"` (the `payments` module) |
+| Mnemonic generation | [`zallet-core/src/commands/generate_mnemonic.rs` § `run`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/commands/generate_mnemonic.rs#L18) | `zallet_build = "wallet"` |
+| Phrase to seed, seed fingerprint | [`zallet-core/src/components/keystore.rs` § `KeyStore::decrypt_seed`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/keystore.rs#L960), [§ `seed_matches_fingerprint`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/keystore.rs#L1366) | `zallet_build = "wallet"` |
+| `seedfp` parsing | [`zallet-core/src/components/json_rpc/utils.rs` § `parse_seedfp`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/utils.rs#L273) | `zallet_build = "wallet"` |
+| Seed to unified spending key | `UnifiedSpendingKey::from_seed`, called on demand for seed-backed accounts; for example [`zallet-core/src/components/json_rpc/methods/z_send_many.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/z_send_many.rs#L92) and [`zallet-core/src/components/json_rpc/methods/sign_message.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/sign_message.rs#L43) | `zallet_build = "wallet"` |
+| Backup gate for accounts and addresses | [`zallet-core/src/components/json_rpc/utils.rs` § `ensure_seed_is_backed_up`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/utils.rs#L82) | `zallet_build = "wallet"` |
+| Account identifiers | [`zallet-core/src/components/json_rpc/utils.rs` § `parse_account_parameter`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/utils.rs#L307) | Numeric form: `zallet_build = "wallet"` |
+| Account creation and recovery | [`zallet-core/src/components/json_rpc/methods/get_new_account.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/get_new_account.rs#L106); [`zallet-core/src/components/json_rpc/methods/recover_accounts.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/recover_accounts.rs#L57) | `zallet_build = "wallet"` |
+| Legacy account | [`zallet-core/src/components/json_rpc/utils.rs` § `ZCASH_LEGACY_ACCOUNT`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/utils.rs#L49); [`zallet-core/src/components/json_rpc/payments.rs` § `is_legacy_pool_account`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/payments.rs#L1332) | `zallet_build = "wallet"` |
+| Address derivation | [`zallet-core/src/components/json_rpc/methods/get_address_for_account.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/get_address_for_account.rs#L59) | All builds; the backup check: `zallet_build = "wallet"` |
+| Diversifier index parsing | [`zallet-core/src/components/json_rpc/utils.rs` § `parse_diversifier_index`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/utils.rs#L393) | All builds |
+| Unified encodings | [`zallet-core/src/components/json_rpc/unified_encoding.rs` § `encode_unified_address`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/unified_encoding.rs#L26), [§ `encode_ufvk`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/unified_encoding.rs#L34), [§ `encode_uivk`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/unified_encoding.rs#L45) | Address: all builds. Viewing keys: `zallet_build = "wallet"` |
+| TEX conversion | [`zallet-core/src/components/json_rpc/methods/convert_tex.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/convert_tex.rs#L26) | All builds |
+| Spend source pools for a `fromaddress` | [`zallet-core/src/components/json_rpc/payments.rs` § `spend_policy_for`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/payments.rs#L230) | `zallet_build = "wallet"` (the `payments` module) |
 | Orchard receiver to receiving pool | [`zcash_client_backend 0.26.0` `src/data_api/wallet/input_selection.rs` § `propose_transaction`](https://docs.rs/crate/zcash_client_backend/0.26.0/source/src/data_api/wallet/input_selection.rs#L1068): Ironwood once active at the target height, Orchard before | Dependency |
-| Post-quantum receiver refusal | [`zallet-core/src/components/json_rpc/payments.rs` § `only_pq_receiver_payable`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/payments.rs#L736), [§ `pq_receiver_payment`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/payments.rs#L749) | `zallet_build = "wallet"` (the `payments` module, [`zallet-core/src/components/json_rpc.rs` § `payments`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc.rs#L33)) |
-| Viewing key export and import | [`zallet-core/src/components/json_rpc/methods/z_export_viewing_key.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/z_export_viewing_key.rs#L34); [`zallet-core/src/components/json_rpc/methods/import_viewing_key.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/import_viewing_key.rs#L80) | `zallet_build = "wallet"` |
-| Spending key import and export | [`zallet-core/src/components/json_rpc/methods/import_key.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/import_key.rs#L88); [`zallet-core/src/components/json_rpc/methods/export_key.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/export_key.rs#L27) | `zallet_build = "wallet"` |
-| Scanning keys from viewing keys | [`zallet-core/src/components/sync.rs` § `ScanningKeys::from_account_ufvks`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync.rs#L1476) | All builds |
-| Encrypted storage of phrases and standalone keys | [The keystore](../architecture/keystore.md) | `zallet_build = "wallet"`; writing migrated standalone transparent keys also needs feature `zcashd-import` ([§ `store_encrypted_standalone_transparent_keys`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/keystore.rs#L882)); reading standalone transparent secrets needs feature `transparent-key-import` ([§ `decrypt_standalone_transparent_keys`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/keystore.rs#L1130)) |
+| Post-quantum receiver refusal | [`zallet-core/src/components/json_rpc/payments.rs` § `only_pq_receiver_payable`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/payments.rs#L736), [§ `pq_receiver_payment`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/payments.rs#L749) | `zallet_build = "wallet"` (the `payments` module, [`zallet-core/src/components/json_rpc.rs` § `payments`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc.rs#L33)) |
+| Viewing key export and import | [`zallet-core/src/components/json_rpc/methods/z_export_viewing_key.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/z_export_viewing_key.rs#L34); [`zallet-core/src/components/json_rpc/methods/import_viewing_key.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/import_viewing_key.rs#L80) | `zallet_build = "wallet"` |
+| Spending key import and export | [`zallet-core/src/components/json_rpc/methods/import_key.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/import_key.rs#L88); [`zallet-core/src/components/json_rpc/methods/export_key.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/export_key.rs#L27) | `zallet_build = "wallet"` |
+| Scanning keys from viewing keys | [`zallet-core/src/components/sync.rs` § `ScanningKeys::from_account_ufvks`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync.rs#L1476) | All builds |
+| Encrypted storage of phrases and standalone keys | [The keystore](../architecture/keystore.md) | `zallet_build = "wallet"`; writing migrated standalone transparent keys also needs feature `zcashd-import` ([§ `store_encrypted_standalone_transparent_keys`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/keystore.rs#L882)); reading standalone transparent secrets needs feature `transparent-key-import` ([§ `decrypt_standalone_transparent_keys`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/keystore.rs#L1130)) |
 
 ## Open questions
 

@@ -1,6 +1,6 @@
 # Notes, nullifiers and commitment trees
 
-Status: Reviewed. Baseline: Zallet v0.1.0-beta.5 (affd707).
+Status: Reviewed. Baseline: Zallet 6017537 (v0.1.0-beta.5 plus 4 commits).
 
 ## Abstract
 
@@ -226,7 +226,7 @@ ingests notes through two paths, and one [JSON-RPC](../glossary.md#json-rpc) met
   [`zcash_client_backend 0.26.0` `src/decrypt.rs` § `decrypt_transaction`](https://docs.rs/crate/zcash_client_backend/0.26.0/source/src/decrypt.rs#L170)).
 - **`z_viewtransaction`.** The method performs its own incoming decryption and
   outgoing recovery to build its response, and stores nothing
-  ([`zallet-core/src/components/json_rpc/methods/view_transaction.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/view_transaction.rs#L316)).
+  ([`zallet-core/src/components/json_rpc/methods/view_transaction.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/view_transaction.rs#L316)).
 
 ## Note commitment trees
 
@@ -342,7 +342,7 @@ height the trees share, then lies above the request; the sync engine retries
 once at it
 ([`zcash_client_sqlite 0.24.0` `src/wallet.rs` § `pool_truncation_tolerance_sql`](https://docs.rs/crate/zcash_client_sqlite/0.24.0/source/src/wallet.rs#L4542);
 [`zcash_client_sqlite 0.24.0` `src/wallet.rs` § `select_truncation_height`](https://docs.rs/crate/zcash_client_sqlite/0.24.0/source/src/wallet.rs#L4574);
-[`zallet-core/src/components/sync.rs` § `truncate_to_wallet_checkpoint`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync.rs#L702)).
+[`zallet-core/src/components/sync.rs` § `truncate_to_wallet_checkpoint`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync.rs#L702)).
 The achieved height can lie well below the request where ordinary checkpoints
 have been pruned. A rewind to a supplied `ChainState` takes a separate path
 ([`zcash_client_sqlite 0.24.0` `src/lib.rs` § `rewind_to_chain_state`](https://docs.rs/crate/zcash_client_sqlite/0.24.0/source/src/lib.rs#L2351)).
@@ -354,7 +354,7 @@ row that a truncation changes.
 ![Sequence diagram of steps::scan_block: read the tree state before the block from the chain view, queue the block on the batch decryptor, read the tracked nullifiers and transparent addresses, await the decryption results, call full::scan_block, and write the result with put_blocks in one SQLite transaction that stores rows, extends the trees, keeps a checkpoint at h when the policy requires one and updates the scan queue; an error rolls the whole batch back.](../diagrams/p3-scan-block.svg)
 
 *Figure P3-3. Scan of one block at height h by
-[`zallet-core/src/components/sync/steps.rs` § `scan_block`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync/steps.rs#L238).
+[`zallet-core/src/components/sync/steps.rs` § `scan_block`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync/steps.rs#L238).
 `scan_blocks` does the same for a range: it collects the whole range from one
 chain view before queuing any block, discards a partial batch if the range
 stream fails, and stores the batch with one `put_blocks` call. An error inside
@@ -371,7 +371,7 @@ nullifiers
 The tree sizes in the `BlockMetadata` passed to it come from the same
 `ChainState` that `put_blocks` later checks against, so that size check cannot
 detect a wrong frontier
-([`zallet-core/src/components/chain.rs` § `ChainView::tree_state_as_of`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/chain.rs#L654)).
+([`zallet-core/src/components/chain.rs` § `ChainView::tree_state_as_of`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/chain.rs#L654)).
 Inserting the frontier into the shard tree, and storing the checkpoint, does
 check it against the stored shards, cap and checkpoints: a frontier that
 contradicts stored data is rejected and the whole `put_blocks` transaction
@@ -401,7 +401,7 @@ The implementation:
   ([`zcash_client_backend 0.26.0` `src/data_api/wallet.rs` § `anchor_height`](https://docs.rs/crate/zcash_client_backend/0.26.0/source/src/data_api/wallet.rs#L645)).
   Zallet's `trusted_confirmations` and `untrusted_confirmations` settings
   default to the same values and impose no upper bound
-  ([`zallet-core/src/config.rs` § `confirmations_policy`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/config.rs#L309)).
+  ([`zallet-core/src/config.rs` § `confirmations_policy`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/config.rs#L309)).
   The target height is the chain tip plus one, so with tip `H` the default
   policy depth is `(H + 1) − 3 = H − 2`, one block shallower than the ZIP 315
   example.
@@ -431,7 +431,7 @@ The implementation:
 
 A pool's tree exists only from the network upgrade that activates the pool:
 Sapling, NU5 for Orchard, NU6.3 for Ironwood
-([`zallet-core/src/components/chain.rs` § `TreePool`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/chain.rs#L563)).
+([`zallet-core/src/components/chain.rs` § `TreePool`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/chain.rs#L563)).
 Below the activation height the empty tree is the correct frontier; a
 backend can report it as a serialized empty tree, as `zebra-state` does for an
 Ironwood tree below NU6.3
@@ -441,7 +441,7 @@ the validator could not read it, while a tree that is present but empty is
 legitimate, for example just after activation.
 `empty_tree_is_legitimate(params, pool, height)` returns true only below
 activation, or when the upgrade is not scheduled
-([`zallet-core/src/components/chain.rs` § `empty_tree_is_legitimate`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/chain.rs#L610)).
+([`zallet-core/src/components/chain.rs` § `empty_tree_is_legitimate`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/chain.rs#L610)).
 
 The distinction matters because an empty placeholder substituted for a tree
 that exists would be committed unless it contradicts tree data the wallet
@@ -452,12 +452,12 @@ finalized height for which `empty_tree_is_legitimate` holds; a missing tree at
 a finalized height at or above activation is `Unavailable`, and at a
 non-finalized height `ViewExpired`; the sync engine retries both. A height that
 the view cannot resolve yields no chain state
-([`backends/zebra/src/chain.rs` § `tree_state_as_of`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/backends/zebra/src/chain.rs#L320)).
+([`backends/zebra/src/chain.rs` § `tree_state_as_of`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/backends/zebra/src/chain.rs#L320)).
 The backend tests cover the absent-tree branches before, at and above
 activation and on a non-finalized view; they do not decode a present,
 serialized empty tree
-([`backends/zebra/src/chain.rs` § `tree_state_as_of_supplies_an_empty_tree_before_activation`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/backends/zebra/src/chain.rs#L859);
-[`backends/zebra/src/chain.rs` § `tree_state_as_of_rejects_a_missing_tree_after_activation`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/backends/zebra/src/chain.rs#L880)).
+([`backends/zebra/src/chain.rs` § `tree_state_as_of_supplies_an_empty_tree_before_activation`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/backends/zebra/src/chain.rs#L859);
+[`backends/zebra/src/chain.rs` § `tree_state_as_of_rejects_a_missing_tree_after_activation`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/backends/zebra/src/chain.rs#L880)).
 
 ## The lifecycle of a note in the wallet
 
@@ -589,7 +589,7 @@ every start, and `put_shard_roots` accepts an empty list. The comment in
 `update_subtree_roots` states that Ironwood notes cannot become spendable
 without these roots; derived from the source at the baseline, a note in the
 open shard settles from scanned commitments alone
-([`zallet-core/src/components/sync/steps.rs` § `update_subtree_roots`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync/steps.rs#L30)).
+([`zallet-core/src/components/sync/steps.rs` § `update_subtree_roots`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync/steps.rs#L30)).
 [The data model](../architecture/data-model.md) maps these conditions to the
 fields of the balance methods, and [Fees and policy](fees-and-policy.md)
 describes the confirmations policy.
@@ -598,18 +598,18 @@ describes the confirmations policy.
 
 | Concept | Zallet location | Upstream | Build condition |
 |---|---|---|---|
-| Pools with a tree, activation | [`zallet-core/src/components/chain.rs` § `TreePool`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/chain.rs#L563) | | all builds |
-| Absent versus empty tree | [`zallet-core/src/components/chain.rs` § `empty_tree_is_legitimate`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/chain.rs#L610); [`backends/zebra/src/chain.rs` § `tree_state_as_of`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/backends/zebra/src/chain.rs#L320) | | all builds |
-| Subtree roots | [`zallet-core/src/components/sync/steps.rs` § `update_subtree_roots`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync/steps.rs#L30), once per start | `put_shard_roots` | all builds |
-| Scanning keys | [`zallet-core/src/components/sync.rs` § `batch_decryptor`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync.rs#L1467) | `ScanningKeys::from_account_ufvks` | all builds |
-| Trial decryption of blocks | [`zallet-core/src/components/sync/steps.rs` § `scan_blocks`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync/steps.rs#L134) | `sync::decryptor`, `scanning::full` | all builds |
-| Decryption of single transactions | [`zallet-core/src/components/sync.rs` § `data_requests`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync.rs#L1347); mempool in `steady_state_iteration` | `decrypt_and_store_transaction` | all builds |
+| Pools with a tree, activation | [`zallet-core/src/components/chain.rs` § `TreePool`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/chain.rs#L563) | | all builds |
+| Absent versus empty tree | [`zallet-core/src/components/chain.rs` § `empty_tree_is_legitimate`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/chain.rs#L610); [`backends/zebra/src/chain.rs` § `tree_state_as_of`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/backends/zebra/src/chain.rs#L320) | | all builds |
+| Subtree roots | [`zallet-core/src/components/sync/steps.rs` § `update_subtree_roots`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync/steps.rs#L30), once per start | `put_shard_roots` | all builds |
+| Scanning keys | [`zallet-core/src/components/sync.rs` § `batch_decryptor`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync.rs#L1467) | `ScanningKeys::from_account_ufvks` | all builds |
+| Trial decryption of blocks | [`zallet-core/src/components/sync/steps.rs` § `scan_blocks`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync/steps.rs#L134) | `sync::decryptor`, `scanning::full` | all builds |
+| Decryption of single transactions | [`zallet-core/src/components/sync.rs` § `data_requests`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync.rs#L1347); mempool in `steady_state_iteration` | `decrypt_and_store_transaction` | all builds |
 | Tree and checkpoint storage | none (delegated) | `ShardTree`, `SqliteShardStore`, `put_blocks` | all builds |
-| Rewind to a checkpoint | [`zallet-core/src/components/sync.rs` § `truncate_to_wallet_checkpoint`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync.rs#L702) | `truncate_to_height` | all builds |
-| Confirmations policy | [`zallet-core/src/config.rs` § `confirmations_policy`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/config.rs#L309) | `ConfirmationsPolicy` | all builds |
+| Rewind to a checkpoint | [`zallet-core/src/components/sync.rs` § `truncate_to_wallet_checkpoint`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync.rs#L702) | `truncate_to_height` | all builds |
+| Confirmations policy | [`zallet-core/src/config.rs` § `confirmations_policy`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/config.rs#L309) | `ConfirmationsPolicy` | all builds |
 | Spendable note selection | none (delegated) | `select_spendable_notes` | wallet build (callers) |
-| Decryption for `z_viewtransaction` | [`zallet-core/src/components/json_rpc/methods/view_transaction.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/view_transaction.rs#L316) | `try_note_decryption`, `try_output_recovery_with_ovk` | all builds |
-| Witness check | [`zallet-core/src/components/database/connection.rs` § `DbConnection::check_witnesses`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/database/connection.rs#L249) | `check_witnesses` | all builds ([check-witnesses](../../cli/repair/check-witnesses.md)) |
+| Decryption for `z_viewtransaction` | [`zallet-core/src/components/json_rpc/methods/view_transaction.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/view_transaction.rs#L316) | `try_note_decryption`, `try_output_recovery_with_ovk` | all builds |
+| Witness check | [`zallet-core/src/components/database/connection.rs` § `DbConnection::check_witnesses`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/database/connection.rs#L249) | `check_witnesses` | all builds ([check-witnesses](../../cli/repair/check-witnesses.md)) |
 
 `zallet repair check-witnesses` reaches the older metadata selector
 `select_unspent_note_meta` for all three pools. That selector applies the
@@ -618,7 +618,7 @@ above the birthday) instead of `note_spendable_at_anchor_condition`; the
 command takes the chain tip as the anchor and attempts each candidate's witness
 at checkpoint depth zero to report the ranges to rescan. Ordinary payment
 input selection uses the newer anchor predicate
-([`zallet-core/src/commands/repair/check_witnesses.rs` § `check_witnesses`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/commands/repair/check_witnesses.rs#L22);
+([`zallet-core/src/commands/repair/check_witnesses.rs` § `check_witnesses`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/commands/repair/check_witnesses.rs#L22);
 [`zcash_client_sqlite 0.24.0` `src/lib.rs` § `check_witnesses`](https://docs.rs/crate/zcash_client_sqlite/0.24.0/source/src/lib.rs#L857);
 [`zcash_client_sqlite 0.24.0` `src/wallet/commitment_tree.rs` § `check_witnesses`](https://docs.rs/crate/zcash_client_sqlite/0.24.0/source/src/wallet/commitment_tree.rs#L1325);
 [`zcash_client_sqlite 0.24.0` `src/wallet/common.rs` § `select_unspent_note_meta`](https://docs.rs/crate/zcash_client_sqlite/0.24.0/source/src/wallet/common.rs#L1087)).

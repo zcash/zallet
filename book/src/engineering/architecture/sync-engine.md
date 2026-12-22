@@ -1,6 +1,6 @@
 # The sync engine
 
-Status: Reviewed. Baseline: Zallet v0.1.0-beta.5 (affd707).
+Status: Reviewed. Baseline: Zallet 6017537 (v0.1.0-beta.5 plus 4 commits).
 
 ## Abstract
 
@@ -86,11 +86,11 @@ chain interface that the engine reads is described in
 The engine lives in `zallet-core/src/components/sync.rs` and its submodules.
 It is compiled in both the wallet build and the merchant terminal build: the
 module declaration carries no build condition
-([`zallet-core/src/components.rs` § `sync`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components.rs#L13)).
+([`zallet-core/src/components.rs` § `sync`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components.rs#L13)).
 Both builds run the engine and publish its status. The JSON-RPC integration
 that is specific to the wallet build is the sync gate on wallet methods and the
 decryptor handle that those methods use to request a key reload
-([`zallet-core/src/components/json_rpc.rs` § `JsonRpc::spawn`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc.rs#L74)).
+([`zallet-core/src/components/json_rpc.rs` § `JsonRpc::spawn`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc.rs#L74)).
 
 | Module | Content |
 |---|---|
@@ -102,7 +102,7 @@ decryptor handle that those methods use to request a key reload
 
 The engine scans full blocks only, with `zcash_client_backend::scanning::full`;
 the compact-block scanner is not used
-([`zallet-core/src/components/sync/steps.rs` § `full`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync/steps.rs#L14)).
+([`zallet-core/src/components/sync/steps.rs` § `full`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync/steps.rs#L14)).
 All persistent effects go through the
 [`zcash_client_backend`](../references.md#zcash_client_backend) wallet traits
 (`WalletRead`, `WalletWrite`, `WalletCommitmentTrees`), called on Zallet's
@@ -114,19 +114,19 @@ engine owns no table of its own.
 `build_decryptor`, which builds the batch decryptor so that the JSON-RPC server
 can receive a handle before the initial scan, and `spawn`, which runs the
 initialization and starts the tasks
-([`zallet-core/src/components/sync.rs` § `WalletSync::build_decryptor`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync.rs#L144)).
+([`zallet-core/src/components/sync.rs` § `WalletSync::build_decryptor`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync.rs#L144)).
 `zallet start` calls them in this order: consensus compatibility check (which
 yields the shutdown height), database open, keystore [wallet build],
 `build_decryptor`, `status::channel(sync.lock_threshold)`, `JsonRpc::spawn`,
 `WalletSync::spawn`
-([`zallet-core/src/commands/start.rs` § `check_consensus_compatibility`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/commands/start.rs#L173)).
+([`zallet-core/src/commands/start.rs` § `check_consensus_compatibility`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/commands/start.rs#L173)).
 [Startup and supervision](startup-and-supervision.md) describes the whole
 sequence.
 
 ## Tasks and channels
 
 `WalletSync::spawn` performs these steps, in order
-([`zallet-core/src/components/sync.rs` § `WalletSync::spawn`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync.rs#L160)):
+([`zallet-core/src/components/sync.rs` § `WalletSync::spawn`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync.rs#L160)):
 
 1. Acquire a pooled database connection and spawn the "Batch decryptor" task.
 2. Acquire a second connection and await `initialize` on it.
@@ -139,7 +139,7 @@ sequence.
 
 Until step 7, a guard aborts every task already spawned if `spawn` fails or is
 cancelled; a test asserts this
-([`zallet-core/src/components/sync.rs` § `late_wallet_sync_error_cancels_all_earlier_tasks`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync.rs#L1688)).
+([`zallet-core/src/components/sync.rs` § `late_wallet_sync_error_cancels_all_earlier_tasks`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync.rs#L1688)).
 
 ![Component diagram: the four long-lived tasks steady_state, recover_history, data_requests and batch_decryptor, the awaited initialize step, and the shared state and channels inside the sync engine; steady_state and recover_history share an AtomicU32 boundary and a Notify signal to data_requests; initialize, steady_state and recover_history queue blocks to the batch decryptor queue, and JsonRpc requests key reloads in the wallet build; three writers update the SyncStatus watch channel that JsonRpc reads; every task uses its own database connection.](../diagrams/a6-tasks.svg)
 
@@ -157,10 +157,10 @@ decryptor engine spawns, and the supervisor.*
 | Recover history | `recover_history` | Scans scan-queue ranges below the boundary in batches | Only with `Err` |
 | Data requests | `data_requests` | Services the wallet's transaction data requests | Only with `Err` |
 
-Sources: [`zallet-core/src/components/sync.rs` § `steady_state`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync.rs#L824),
-[`zallet-core/src/components/sync.rs` § `recover_history`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync.rs#L1126),
-[`zallet-core/src/components/sync.rs` § `data_requests`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync.rs#L1347),
-[`zallet-core/src/components/sync.rs` § `batch_decryptor`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync.rs#L1467).
+Sources: [`zallet-core/src/components/sync.rs` § `steady_state`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync.rs#L824),
+[`zallet-core/src/components/sync.rs` § `recover_history`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync.rs#L1126),
+[`zallet-core/src/components/sync.rs` § `data_requests`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync.rs#L1347),
+[`zallet-core/src/components/sync.rs` § `batch_decryptor`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync.rs#L1467).
 
 The objects shared between the tasks:
 
@@ -179,9 +179,9 @@ methods are not starved. An explicit `database.max_connections` is passed to
 `pool_with_size` as is, without that floor: a value of 4 leaves no connection
 for other work once the sync tasks hold theirs, and a smaller value can stall
 `WalletSync::spawn` itself
-([`zallet-core/src/components/sync.rs` § `LONG_LIVED_SYNC_CONNECTIONS`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync.rs#L139);
-[`zallet-core/src/components/database/connection.rs` § `with_foreground_headroom`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/database/connection.rs#L86);
-[`zallet-core/src/components/database.rs` § `max_connections`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/database.rs#L97)).
+([`zallet-core/src/components/sync.rs` § `LONG_LIVED_SYNC_CONNECTIONS`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync.rs#L139);
+[`zallet-core/src/components/database/connection.rs` § `with_foreground_headroom`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/database/connection.rs#L86);
+[`zallet-core/src/components/database.rs` § `max_connections`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/database.rs#L97)).
 
 `zallet start` enters supervision only after `WalletSync::spawn` returns; an
 error from `initialize` fails the command before any supervision. The
@@ -190,8 +190,8 @@ four sync tasks. The first task to finish, with `Ok` or `Err`, ends the process
 with that task's result; a panic in a task propagates through the `expect` on
 its join result. An external shutdown signal, selected first by the outer
 `biased` select, can cancel the command instead
-([`zallet-core/src/commands/start.rs` § `supervise_zallet_tasks`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/commands/start.rs#L50);
-[`zallet-core/src/commands.rs` § `biased`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/commands.rs#L271)).
+([`zallet-core/src/commands/start.rs` § `supervise_zallet_tasks`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/commands/start.rs#L50);
+[`zallet-core/src/commands.rs` § `biased`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/commands.rs#L271)).
 Every sync task is therefore essential: an error that a task does not handle
 stops Zallet.
 
@@ -201,8 +201,8 @@ stops Zallet.
 connection that steady state later uses. With a configured `rpc.bind`, the
 endpoint is bound and its serving task spawned by then; with an empty bind
 list no server is started
-([`zallet-core/src/components/sync.rs` § `initialize`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync.rs#L328);
-[`zallet-core/src/components/json_rpc.rs` § `JsonRpc::spawn`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc.rs#L74)).
+([`zallet-core/src/components/sync.rs` § `initialize`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync.rs#L328);
+[`zallet-core/src/components/json_rpc.rs` § `JsonRpc::spawn`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc.rs#L74)).
 
 1. `steps::update_subtree_roots` fetches the Sapling subtree roots from the
    `Chain` and inserts them from index 0, then does the same for Orchard, then
@@ -213,7 +213,7 @@ list no server is started
    shard, runs only here. Between starts, `put_blocks` stores the shards that
    scanning fills, with their root hashes, in the wallet's tree; their end
    heights are recorded at the next start
-   ([`zallet-core/src/components/sync/steps.rs` § `update_subtree_roots`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync/steps.rs#L30);
+   ([`zallet-core/src/components/sync/steps.rs` § `update_subtree_roots`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync/steps.rs#L30);
    [`zcash_client_sqlite 0.24.0` `src/lib.rs` § `put_orchard_subtree_roots`](https://docs.rs/crate/zcash_client_sqlite/0.24.0/source/src/lib.rs#L3987);
    [`zcash_client_sqlite 0.24.0` `src/wallet/commitment_tree.rs` § `put_shard_roots`](https://docs.rs/crate/zcash_client_sqlite/0.24.0/source/src/wallet/commitment_tree.rs#L1204)).
 2. Loop:
@@ -225,9 +225,9 @@ list no server is started
       (ranges wholly above the tip are dropped); a `Verify` range is kept
       whole; a range of priority `Historic` or higher is cut to start at the
       boundary; lower priorities are skipped; the first survivor wins
-      ([`zallet-core/src/components/sync.rs` § `select_initial_scan_range`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync.rs#L304)).
+      ([`zallet-core/src/components/sync.rs` § `select_initial_scan_range`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync.rs#L304)).
       Unit tests assert each of these rules
-      ([`zallet-core/src/components/sync.rs` § `initial_scan_range_historic_is_truncated_to_boundary`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync.rs#L1920)).
+      ([`zallet-core/src/components/sync.rs` § `initial_scan_range_historic_is_truncated_to_boundary`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync.rs#L1920)).
    5. With a range, run `steps::scan_blocks` on the same snapshot. `Break`
       (shutdown height reached) leaves the loop; `Unavailable` or
       `ViewExpired` sleeps 200 ms and repeats; any other error fails startup.
@@ -248,7 +248,7 @@ state starts with it as `prev_tip` although no block metadata was committed
 for it. Steady state applies blocks only when the view tip changes, so an
 unchanged node tip does not cause that block to be scanned again, and
 `getwalletstatus` cannot report a wallet tip until it is
-([`zallet-core/src/components/sync.rs` § `initialize`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync.rs#L416)).
+([`zallet-core/src/components/sync.rs` § `initialize`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync.rs#L416)).
 
 The upstream `update_chain_tip` decides which ranges exist. It does nothing
 below Sapling activation or when the new tip is below the highest scanned
@@ -287,7 +287,7 @@ and the wallet has no metadata at the tip
 Steady state starts with `prev_tip` set to the tip that `initialize` returned
 and calls `notify_one` once so that requests left from a previous run are
 served. It then repeats `steady_state_iteration`
-([`zallet-core/src/components/sync.rs` § `steady_state_iteration`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync.rs#L956)).
+([`zallet-core/src/components/sync.rs` § `steady_state_iteration`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync.rs#L956)).
 
 ![Activity diagram of one steady-state iteration: snapshot and tip; if the tip changed, raise the boundary, publish the tip, locate the fork point, rewind if the fork point differs from prev_tip, then scan each block to the tip and notify the data-requests task; stop at the shutdown height; publish the fully scanned height, mark the tip reached and end recovery; then stream the mempool or sleep 500 ms.](../diagrams/a6-steady-state.svg)
 
@@ -313,7 +313,7 @@ Notes on the iteration:
 - The loop ends when the stream returns `None`, and the code does not check
   that `prev_tip` then equals the view tip. The Zebra backend ends the stream
   cleanly when `get_block` returns `None` for a height
-  ([`backends/zebra/src/chain.rs` § `stream_blocks_inner`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/backends/zebra/src/chain.rs#L286)).
+  ([`backends/zebra/src/chain.rs` § `stream_blocks_inner`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/backends/zebra/src/chain.rs#L286)).
   Derived from the source at the baseline: a stream that ends early leads to
   `mark_tip_reached`, `end_recovery` and the mempool phase with `prev_tip`
   still below the view tip; a unit test exercises an empty stream that leaves
@@ -333,8 +333,8 @@ Notes on the iteration:
   the wallet tip rises above the height at which the divergence was first
   seen.
 
-Sources: [`zallet-core/src/components/sync.rs` § `steady_state_iteration`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync.rs#L956);
-[`zallet-core/src/components/sync.rs` § `TreeRecovery::note_progress`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync.rs#L631).
+Sources: [`zallet-core/src/components/sync.rs` § `steady_state_iteration`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync.rs#L956);
+[`zallet-core/src/components/sync.rs` § `TreeRecovery::note_progress`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync.rs#L631).
 
 [End-to-end traces](end-to-end-traces.md) follows one received note through
 this iteration to a balance.
@@ -344,10 +344,10 @@ this iteration to a balance.
 The boundary is `max(boundary, tip − 100)`, where the subtraction saturates at
 0. `initialize` sets it to `max(0, tip − 100)`, and only steady state raises
 it, so it never decreases while the process runs
-([`zallet-core/src/components/sync.rs` § `update_boundary`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync.rs#L282)).
+([`zallet-core/src/components/sync.rs` § `update_boundary`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync.rs#L282)).
 
 History recovery
-([`zallet-core/src/components/sync.rs` § `recover_history`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync.rs#L1126)):
+([`zallet-core/src/components/sync.rs` § `recover_history`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync.rs#L1126)):
 
 1. Load the boundary. Take the first range of `suggest_scan_ranges()`
    (highest priority first, then highest end) that survives being cut to end
@@ -380,7 +380,7 @@ blocks received so far. It writes them with one `put_blocks` call, in one
 database transaction, and returns `Break` if it cut the range at the shutdown
 height. When the view has no tree state at `start − 1` (the predecessor is
 above the view tip), the range is skipped with `Continue`
-([`zallet-core/src/components/sync/steps.rs` § `scan_blocks`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync/steps.rs#L134)).
+([`zallet-core/src/components/sync/steps.rs` § `scan_blocks`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync/steps.rs#L134)).
 A range that returns `Continue` without progress is selected again at once:
 history recovery waits for the 30-second tick only when no range survives.
 
@@ -391,7 +391,7 @@ backend serves a height by height only at or below `tip − 1000`
 (`MAX_REORG_DEPTH`) of the captured view, and above that reads by hash from
 the non-finalized chain, so a history batch between those heights uses
 non-finalized state
-([`backends/zebra/src/chain.rs` § `MAX_REORG_DEPTH`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/backends/zebra/src/chain.rs#L55)).
+([`backends/zebra/src/chain.rs` § `MAX_REORG_DEPTH`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/backends/zebra/src/chain.rs#L55)).
 
 A range that `zallet repair check-witnesses --queue-rescan` queues has
 `Verify` priority, so the next `initialize` scans it without the boundary cut;
@@ -403,21 +403,21 @@ the cut at the view tip and at the shutdown height still applies
 `locate_fork_point(view, db, prev_tip)` returns a wallet block that is on the
 view's best chain and from which scanning can resume. It samples heights, so
 the result can be below the exact fork point
-([`zallet-core/src/components/sync.rs` § `locate_fork_point`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync.rs#L510)).
+([`zallet-core/src/components/sync.rs` § `locate_fork_point`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync.rs#L510)).
 
 1. Build a block locator from the wallet's own block hashes at the heights
    `prev_tip`, `prev_tip − 1`, `prev_tip − 2`, `prev_tip − 4`, and so on while
    above `max(0, prev_tip − 1000)`, then `max(0, prev_tip − 1000)`; heights
    without a wallet hash are skipped. `MAX_LOCATOR_DEPTH` (1000) mirrors
    Zebra's `MAX_BLOCK_REORG_HEIGHT`
-   ([`zallet-core/src/components/sync/locator.rs` § `locator_block_heights`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync/locator.rs#L22)).
+   ([`zallet-core/src/components/sync/locator.rs` § `locator_block_heights`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync/locator.rs#L22)).
 2. Ask the view: `find_fork_point(locator)`. A result is the fork point: the
    highest locator entry on the best chain. The `ChainView` contract specifies
    the view's best chain. The Zebra backend sends `FindForkPoint` to its state
    service without the view's captured hash, and the service answers from its
    best chain at the time of the request, which a concurrent tip change can make
    differ from the captured view
-   ([`backends/zebra/src/chain.rs` § `find_fork_point`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/backends/zebra/src/chain.rs#L313);
+   ([`backends/zebra/src/chain.rs` § `find_fork_point`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/backends/zebra/src/chain.rs#L313);
    [`zebra-state 22.0.0` `src/service/read/find.rs` § `find_fork_point`](https://docs.rs/crate/zebra-state/22.0.0/source/src/service/read/find.rs#L600)).
 3. No result and an empty locator (no wallet hash at any sampled height, for
    example a fresh wallet): the fork point is `prev_tip`, which is not checked
@@ -427,10 +427,10 @@ the result can be below the exact fork point
    hash, compare it with the view's header hash. The first match is the fork
    point. A probe at the birthday without a match returns
    `WalletDivergedBelowBirthday`
-   ([`zallet-core/src/components/sync.rs` § `step_back_to_best_chain`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync.rs#L791)).
+   ([`zallet-core/src/components/sync.rs` § `step_back_to_best_chain`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync.rs#L791)).
 
 The rewind then goes through `truncate_to_wallet_checkpoint(target)`
-([`zallet-core/src/components/sync.rs` § `truncate_to_wallet_checkpoint`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync.rs#L702)):
+([`zallet-core/src/components/sync.rs` § `truncate_to_wallet_checkpoint`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync.rs#L702)):
 
 1. `truncate_to_height(target)`. Upstream selects the highest height at or
    below the target that every pool tree can be truncated to and that has a
@@ -447,7 +447,7 @@ The rewind then goes through `truncate_to_wallet_checkpoint(target)`
    missing hash is an error. `resume_point` warns when the resume is below the
    request, but its only production caller passes the reached height as both
    values, so an ordinary downward snap is silent
-   ([`zallet-core/src/components/sync.rs` § `resume_point`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync.rs#L670)).
+   ([`zallet-core/src/components/sync.rs` § `resume_point`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync.rs#L670)).
 
 Scanning then restarts from the resume height plus one, by steady state, in
 block order. The reorganization handlers resume from the returned height
@@ -464,8 +464,8 @@ Both paths call `status.begin_recovery(resume)` after the truncation has
 committed, so the database rewind and the status change are separate steps. A
 gated JSON-RPC method checks the status once, at entry; one admitted before
 `begin_recovery` continues while the recovery runs. Sources:
-[`zallet-core/src/components/sync.rs` § `steady_state`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync.rs#L824);
-[`zallet-core/src/components/sync/error.rs` § `PutBlocksError`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync/error.rs#L87).
+[`zallet-core/src/components/sync.rs` § `steady_state`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync.rs#L824);
+[`zallet-core/src/components/sync/error.rs` § `PutBlocksError`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync/error.rs#L87).
 What the truncation removes and keeps is listed in
 [The data model](data-model.md); in brief, scan-queue ranges, blocks and tree
 state above the height are removed, transactions above it are marked unmined,
@@ -478,7 +478,7 @@ the chain data, which can happen without a reorganization. The tree-size check
 in `put_blocks` is circular in Zallet's usage, because the block metadata is
 built from the same frontier that the chain view returns, so a wrong frontier
 passes it
-([`zallet-core/src/components/chain.rs` § `ChainView::tree_state_as_of`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/chain.rs#L654)).
+([`zallet-core/src/components/chain.rs` § `ChainView::tree_state_as_of`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/chain.rs#L654)).
 The frontier is then inserted into the shard tree, which merges it with the
 stored shard and checks it against the tree cap, and a checkpoint is added,
 which is checked against a stored checkpoint of the same height. A wrong
@@ -495,7 +495,7 @@ as `CheckpointPruned`, which a unit test accepts),
 `SyncError::Scan(CommitmentTreeConflict)` and
 `SyncError::Other` holding `PutBlocksCommitmentTree`, `CommitmentTree` or
 `TruncateCommitmentTree`
-([`zallet-core/src/components/sync.rs` § `is_tree_divergence`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync.rs#L586)).
+([`zallet-core/src/components/sync.rs` § `is_tree_divergence`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync.rs#L586)).
 `steady_state` classifies only the error returned by an iteration. The fork
 search, the truncation and the tree repair inside its handlers propagate their
 own errors with `?`, so an error raised during recovery ends the task, whatever
@@ -507,16 +507,16 @@ Only steady state repairs a divergence. Each attempt takes the next depth of
 `truncate_to_wallet_checkpoint`. It gives up with `WalletTreeDiverged` when the
 ladder is exhausted, when the floored target is not below `prev_tip`, or when
 the rewind did not move the wallet below `prev_tip`
-([`zallet-core/src/components/sync.rs` § `recover_from_tree_divergence`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync.rs#L741)).
+([`zallet-core/src/components/sync.rs` § `recover_from_tree_divergence`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync.rs#L741)).
 The error message tells the operator to run
 `zallet repair truncate-wallet <height>` with a height between the birthday
 and the last rewind height
-([`zallet-core/src/components/sync/error.rs` § `WalletTreeDiverged`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync/error.rs#L29);
+([`zallet-core/src/components/sync/error.rs` § `WalletTreeDiverged`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync/error.rs#L29);
 [truncate-wallet](../../cli/repair/truncate-wallet.md)). The attempt counter
 resets only when the wallet tip rises above the height of the first
 divergence, which prevents a cycle of one-block rewinds; unit tests assert
 this
-([`zallet-core/src/components/sync.rs` § `tree_recovery_does_not_reset_below_the_high_water_mark`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync.rs#L1601)).
+([`zallet-core/src/components/sync.rs` § `tree_recovery_does_not_reset_below_the_high_water_mark`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync.rs#L1601)).
 
 ![Activity diagram of the error branch of steady_state: a retryable error sleeps 200 ms; a BlockConflict at height h locates the fork point from h minus 1, through the block locator and then a 10-block walk to the birthday, rewinds and begins recovery; a tree divergence asks next_depth for a ladder depth, rewinds and begins recovery, or fails with WalletTreeDiverged; any other error ends the task; a note states that an error from a helper inside either handler ends the task.](../diagrams/a6-recovery.svg)
 
@@ -550,7 +550,7 @@ not null and calls `ScanningKeys::from_account_ufvks`, which derives keys for
 the pool components present in each key. The same Orchard keys serve both the
 Orchard and the Ironwood pool
 ([`zcash_client_sqlite 0.24.0` `src/wallet.rs` § `get_unified_full_viewing_keys`](https://docs.rs/crate/zcash_client_sqlite/0.24.0/source/src/wallet.rs#L2050);
-[`zallet-core/src/components/sync.rs` § `batch_decryptor`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync.rs#L1467);
+[`zallet-core/src/components/sync.rs` § `batch_decryptor`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync.rs#L1467);
 [`zcash_client_backend 0.26.0` `src/scanning.rs` § `ScanningKeys::from_account_ufvks`](https://docs.rs/crate/zcash_client_backend/0.26.0/source/src/scanning.rs#L374)).
 
 The keys are reloaded at engine start and on each `reload_keys` request. A
@@ -563,13 +563,13 @@ produces a warning after the account or key operation has completed:
 
 | Method | Source |
 |---|---|
-| `z_getnewaccount` | [`zallet-core/src/components/json_rpc/methods/get_new_account.rs` § `reload_keys`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/get_new_account.rs#L190) |
-| `z_recoveraccounts` | [`zallet-core/src/components/json_rpc/methods/recover_accounts.rs` § `reload_keys`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/recover_accounts.rs#L139) |
-| `z_importkey` | [`zallet-core/src/components/json_rpc/methods/import_key.rs` § `reload_keys`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/import_key.rs#L227) |
+| `z_getnewaccount` | [`zallet-core/src/components/json_rpc/methods/get_new_account.rs` § `reload_keys`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/get_new_account.rs#L190) |
+| `z_recoveraccounts` | [`zallet-core/src/components/json_rpc/methods/recover_accounts.rs` § `reload_keys`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/recover_accounts.rs#L139) |
+| `z_importkey` | [`zallet-core/src/components/json_rpc/methods/import_key.rs` § `reload_keys`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/import_key.rs#L227) |
 
 `z_importviewingkey` does not receive the decryptor handle and does not
 request a reload
-([`zallet-core/src/components/json_rpc/methods/import_viewing_key.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/import_viewing_key.rs#L80)).
+([`zallet-core/src/components/json_rpc/methods/import_viewing_key.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/import_viewing_key.rs#L80)).
 Derived from the source at the baseline: a viewing key imported at run time is
 not used to scan blocks until the next reload or restart, while mempool and
 enhanced transactions see it at once, because `decrypt_and_store_transaction`
@@ -588,7 +588,7 @@ recipient is outside the wallet
 ([`zcash_client_backend 0.26.0` `src/data_api/ll/wallet.rs` § `detect_wallet_transparent_outputs`](https://docs.rs/crate/zcash_client_backend/0.26.0/source/src/data_api/ll/wallet.rs#L1295));
 spends of tracked outputs and notes are found by [outpoint](../glossary.md#outpoint) and nullifier in
 `full::scan_block`
-([`zallet-core/src/components/sync/steps.rs` § `scan_block`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync/steps.rs#L238)).
+([`zallet-core/src/components/sync/steps.rs` § `scan_block`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync/steps.rs#L238)).
 [Transparent value](../protocol/transparent.md) describes transparent spend
 detection.
 
@@ -597,7 +597,7 @@ detection.
 `data_requests` waits on the signal, takes a snapshot, reads
 `transaction_data_requests()` and, if the list is not empty, reads the view
 tip and services each request
-([`zallet-core/src/components/sync.rs` § `data_requests`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync.rs#L1347)).
+([`zallet-core/src/components/sync.rs` § `data_requests`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync.rs#L1347)).
 An error from the snapshot, from `transaction_data_requests` or from the tip
 read is fatal. `Notify` keeps at most one permit, so signals sent while the
 task is busy coalesce into one wake. The task is spawned without the shutdown
@@ -617,21 +617,21 @@ Upstream returns no request while the wallet has no chain tip
 | `TransactionsInvolvingAddress(r)` | without `spend-index` | `service_address_request`: legacy (P2PKH, P2SH) receivers only; compare `get_address_unspent_outpoints` with the wallet's eligible outputs at the address (the spendable-output query, which still filters by value, [confirmations](../glossary.md#confirmation) and [coinbase maturity](../glossary.md#coinbase-maturity) with `LockFilter::Unfiltered`); only if one of them is missing from the chain's set, fetch `get_address_tx_ids` over the range and store each transaction that `get_transaction` returns, skipping the others; then attempt `notify_address_checked(request, end − 1)`, which upstream rejects when an explicit range end was clamped to the view tip | Every error, chain or database, is logged and the request is retried at the next wake; transactions stored before the error stay committed |
 | `GetSpendingTx(outpoint)` | `spend-index` | `view.outpoint_spend_status`: `Unspent` → `notify_output_verified_unspent(outpoint, view_tip)`; `SpentBy(txid)` → `get_transaction`: found → `decrypt_and_store_transaction`, not found → nothing, and the request stays outstanding; `SpentSpenderUnknown` → nothing, retried later | Every status query error, including `InvalidData`, is logged; every chain error from `get_transaction` after `SpentBy` is fatal; a database error is fatal |
 
-Sources: [`zallet-core/src/components/sync.rs` § `data_requests`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync.rs#L1347);
-[`zallet-core/src/components/sync.rs` § `service_address_request`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync.rs#L1281);
-[`zallet-core/src/components/chain.rs` § `SpendStatus`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/chain.rs#L873);
+Sources: [`zallet-core/src/components/sync.rs` § `data_requests`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync.rs#L1347);
+[`zallet-core/src/components/sync.rs` § `service_address_request`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync.rs#L1281);
+[`zallet-core/src/components/chain.rs` § `SpendStatus`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/chain.rs#L873);
 [`zcash_client_sqlite 0.24.0` `src/wallet.rs` § `set_transaction_status`](https://docs.rs/crate/zcash_client_sqlite/0.24.0/source/src/wallet.rs#L4395);
 [`zcash_client_sqlite 0.24.0` `src/wallet/transparent.rs` § `notify_address_checked`](https://docs.rs/crate/zcash_client_sqlite/0.24.0/source/src/wallet/transparent.rs#L3396).
 
 The `spend-index` feature is off by default in `zallet-core` and forwards to
 `zcash_client_sqlite/spend-index`; the Zebra backend package enables it by
 default
-([`zallet-core/Cargo.toml` § `spend-index`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/Cargo.toml#L186);
-[`backends/zebra/Cargo.toml` § `spend-index`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/backends/zebra/Cargo.toml#L62)).
+([`zallet-core/Cargo.toml` § `spend-index`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/Cargo.toml#L188);
+[`backends/zebra/Cargo.toml` § `spend-index`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/backends/zebra/Cargo.toml#L62)).
 The Zebra backend implements `outpoint_spend_status`, which reads spentness
 from the node's set of unspent transaction outputs and the spender from its
 spend index, and does not implement the two address methods
-([`backends/zebra/src/chain.rs` § `outpoint_spend_status`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/backends/zebra/src/chain.rs#L590)).
+([`backends/zebra/src/chain.rs` § `outpoint_spend_status`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/backends/zebra/src/chain.rs#L590)).
 The shipped Zebra build therefore does not compile the path without
 `spend-index`. Unit tests cover its range calculation
 (`address_request_bounds`); no test was found that executes
@@ -659,7 +659,7 @@ deletes any retrieval request for it
 With no stream (the tip changed since the snapshot, or the backend has none),
 the task sleeps
 500 ms, after a `yield_now` if the tip changed in this iteration
-([`zallet-core/src/components/sync.rs` § `steady_state_iteration`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync.rs#L956)).
+([`zallet-core/src/components/sync.rs` § `steady_state_iteration`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync.rs#L956)).
 No mempool stream is read once the view tip is at or above the shutdown
 height.
 
@@ -674,7 +674,7 @@ A failed fetch or decode skips the transaction and leaves its ID in the set,
 so that stream does not attempt it again. The seen set lasts for one stream;
 a new stream starts with an empty set, possibly at the same tip, and polling
 can miss intermediate tips
-([`backends/zebra/src/chain.rs` § `get_mempool_stream`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/backends/zebra/src/chain.rs#L437)).
+([`backends/zebra/src/chain.rs` § `get_mempool_stream`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/backends/zebra/src/chain.rs#L437)).
 Derived from the source: a relevant transaction that stays in the mempool
 across streams is stored again each time a new stream yields it.
 
@@ -683,7 +683,7 @@ across streams is stored again each time a new stream yields it.
 The status is derived from four signals held in a `watch` channel. Writers
 update the signals; `SyncStatusReader::status` derives the status from the
 latest signals each time a reader samples them
-([`zallet-core/src/components/sync/status.rs` § `SyncSignals::status`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync/status.rs#L59)):
+([`zallet-core/src/components/sync/status.rs` § `SyncSignals::status`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync/status.rs#L59)):
 
 | Signal | Initial value | Written by |
 |---|---|---|
@@ -696,9 +696,9 @@ The derivation: `Recovering { rolled_back_to }` if `recovering` is set;
 otherwise `Synced` if `tip_reached` and `tip − fully_synced ≤ lock_threshold`;
 otherwise `CatchingUp { fully_synced, tip }`. `lock_threshold` is
 `sync.lock_threshold`, default 100; 0 is accepted
-([`zallet-core/src/config.rs` § `lock_threshold`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/config.rs#L921)).
+([`zallet-core/src/config.rs` § `lock_threshold`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/config.rs#L921)).
 Unit tests assert the derivation, including the exact tolerance boundary
-([`zallet-core/src/components/sync/status.rs` § `synced_at_exact_tolerance_boundary_but_not_one_past`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync/status.rs#L245)).
+([`zallet-core/src/components/sync/status.rs` § `synced_at_exact_tolerance_boundary_but_not_one_past`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync/status.rs#L245)).
 The derivation does not test whether history work remains. The fully scanned
 height requires every block from the wallet birthday through it to be scanned,
 so outstanding history below the boundary keeps it below the boundary. With
@@ -719,7 +719,7 @@ with the result of the wallet-build `ensure_available` in each state. Omits:
 the writers of each signal, listed in the table above.*
 
 The sync gate is `SyncStatusReader::ensure_available` [wallet build]
-([`zallet-core/src/components/sync/status.rs` § `SyncStatusReader::ensure_available`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync/status.rs#L131)):
+([`zallet-core/src/components/sync/status.rs` § `SyncStatusReader::ensure_available`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync/status.rs#L131)):
 
 | Status | Result |
 |---|---|
@@ -730,32 +730,32 @@ The sync gate is `SyncStatusReader::ensure_available` [wallet build]
 These wallet methods call `ensure_synced`, which calls `ensure_available`, once,
 before any other work; a method admitted before a rewind begins runs to
 completion
-([`zallet-core/src/components/json_rpc/methods.rs` § `ensure_synced`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods.rs#L1047)):
+([`zallet-core/src/components/json_rpc/methods.rs` § `ensure_synced`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods.rs#L1047)):
 `z_getbalances`, `z_getbalanceforaccount`, `z_gettotalbalance`,
 `z_listunspent`, `z_getnotescount`, `z_sendmany`, `z_shieldcoinbase`,
 `pczt_create` and `pczt_extract`. No other method is gated; in particular
 `z_sendfromaccount` is not. `getwalletstatus`, available in both builds,
 reports `locked = true` whenever the status is not `Synced`
-([`zallet-core/src/components/json_rpc/methods/get_wallet_status.rs` § `locked`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/get_wallet_status.rs#L116)).
+([`zallet-core/src/components/json_rpc/methods/get_wallet_status.rs` § `locked`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/get_wallet_status.rs#L116)).
 [The JSON-RPC interface](json-rpc.md) describes the error codes.
 
 ## Constants
 
 | Name | Value | Meaning | Source |
 |---|---|---|---|
-| boundary offset in `update_boundary` | 100 | The boundary is `max(boundary, tip − 100)`, with saturating subtraction | [`zallet-core/src/components/sync.rs` § `update_boundary`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync.rs#L282) |
-| `REORG_RETRY_BACKOFF` | 200 ms | Wait before taking a new snapshot after `Unavailable` or `ViewExpired` | [`zallet-core/src/components/sync.rs` § `REORG_RETRY_BACKOFF`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync.rs#L477) |
-| `FORK_SEARCH_STEP` | 10 | Step of the fallback fork search | [`zallet-core/src/components/sync.rs` § `FORK_SEARCH_STEP`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync.rs#L494) |
-| `MAX_LOCATOR_DEPTH` | 1000 | Depth of the block locator below `prev_tip` | [`zallet-core/src/components/sync/locator.rs` § `MAX_LOCATOR_DEPTH`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync/locator.rs#L15) |
-| `TREE_RECOVERY_LADDER` | 1, 100, 288, 1152, 4608, 18432 | Rewind depths for successive tree-recovery attempts | [`zallet-core/src/components/sync.rs` § `TREE_RECOVERY_LADDER`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync.rs#L557) |
-| `TREE_DIVERGENCE_RETRIES` | 5 | Waits by history recovery for a repair | [`zallet-core/src/components/sync.rs` § `TREE_DIVERGENCE_RETRIES`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync.rs#L565) |
-| `TREE_DIVERGENCE_BACKOFF` | 1, 2, 5, 15, 30 s | Duration of each of those waits | [`zallet-core/src/components/sync.rs` § `TREE_DIVERGENCE_BACKOFF`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync.rs#L566) |
-| history recovery interval | 30 s, missed ticks delayed | Poll period when no range is below the boundary | [`zallet-core/src/components/sync.rs` § `recover_history`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync.rs#L1126) |
-| steady-state idle sleep | 500 ms | Pause when no mempool stream is available | [`zallet-core/src/components/sync.rs` § `steady_state_iteration`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync.rs#L956) |
-| `LONG_LIVED_SYNC_CONNECTIONS` | 4 | Pooled connections held by the sync tasks | [`zallet-core/src/components/sync.rs` § `LONG_LIVED_SYNC_CONNECTIONS`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync.rs#L139) |
-| `MIN_FOREGROUND_CONNECTIONS` | 4 | Pooled connections kept for other work under automatic pool sizing; not applied to an explicit `database.max_connections` | [`zallet-core/src/components/database/connection.rs` § `MIN_FOREGROUND_CONNECTIONS`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/database/connection.rs#L64) |
-| `sync.recover_batch_size` | 1000 (configurable, greater than 0) | Blocks per history-recovery batch | [`zallet-core/src/config.rs` § `recover_batch_size`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/config.rs#L913) |
-| `sync.lock_threshold` | 100 (configurable, 0 allowed) | Largest lag of the fully scanned height behind the tip that counts as synced | [`zallet-core/src/config.rs` § `lock_threshold`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/config.rs#L921) |
+| boundary offset in `update_boundary` | 100 | The boundary is `max(boundary, tip − 100)`, with saturating subtraction | [`zallet-core/src/components/sync.rs` § `update_boundary`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync.rs#L282) |
+| `REORG_RETRY_BACKOFF` | 200 ms | Wait before taking a new snapshot after `Unavailable` or `ViewExpired` | [`zallet-core/src/components/sync.rs` § `REORG_RETRY_BACKOFF`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync.rs#L477) |
+| `FORK_SEARCH_STEP` | 10 | Step of the fallback fork search | [`zallet-core/src/components/sync.rs` § `FORK_SEARCH_STEP`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync.rs#L494) |
+| `MAX_LOCATOR_DEPTH` | 1000 | Depth of the block locator below `prev_tip` | [`zallet-core/src/components/sync/locator.rs` § `MAX_LOCATOR_DEPTH`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync/locator.rs#L15) |
+| `TREE_RECOVERY_LADDER` | 1, 100, 288, 1152, 4608, 18432 | Rewind depths for successive tree-recovery attempts | [`zallet-core/src/components/sync.rs` § `TREE_RECOVERY_LADDER`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync.rs#L557) |
+| `TREE_DIVERGENCE_RETRIES` | 5 | Waits by history recovery for a repair | [`zallet-core/src/components/sync.rs` § `TREE_DIVERGENCE_RETRIES`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync.rs#L565) |
+| `TREE_DIVERGENCE_BACKOFF` | 1, 2, 5, 15, 30 s | Duration of each of those waits | [`zallet-core/src/components/sync.rs` § `TREE_DIVERGENCE_BACKOFF`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync.rs#L566) |
+| history recovery interval | 30 s, missed ticks delayed | Poll period when no range is below the boundary | [`zallet-core/src/components/sync.rs` § `recover_history`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync.rs#L1126) |
+| steady-state idle sleep | 500 ms | Pause when no mempool stream is available | [`zallet-core/src/components/sync.rs` § `steady_state_iteration`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync.rs#L956) |
+| `LONG_LIVED_SYNC_CONNECTIONS` | 4 | Pooled connections held by the sync tasks | [`zallet-core/src/components/sync.rs` § `LONG_LIVED_SYNC_CONNECTIONS`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync.rs#L139) |
+| `MIN_FOREGROUND_CONNECTIONS` | 4 | Pooled connections kept for other work under automatic pool sizing; not applied to an explicit `database.max_connections` | [`zallet-core/src/components/database/connection.rs` § `MIN_FOREGROUND_CONNECTIONS`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/database/connection.rs#L64) |
+| `sync.recover_batch_size` | 1000 (configurable, greater than 0) | Blocks per history-recovery batch | [`zallet-core/src/config.rs` § `recover_batch_size`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/config.rs#L913) |
+| `sync.lock_threshold` | 100 (configurable, 0 allowed) | Largest lag of the fully scanned height behind the tip that counts as synced | [`zallet-core/src/config.rs` § `lock_threshold`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/config.rs#L921) |
 | `DEFAULT_QUEUE_SIZE` (upstream) | 1000 | Capacity of the decryptor queue | [`zcash_client_backend 0.26.0` `src/sync/decryptor.rs` § `DEFAULT_QUEUE_SIZE`](https://docs.rs/crate/zcash_client_backend/0.26.0/source/src/sync/decryptor.rs#L23) |
 | `DEFAULT_BATCH_START_DELAY` (upstream) | 500 ms | Shared flush deadline armed by the first request after a flush | [`zcash_client_backend 0.26.0` `src/sync/decryptor.rs` § `DEFAULT_BATCH_START_DELAY`](https://docs.rs/crate/zcash_client_backend/0.26.0/source/src/sync/decryptor.rs#L27) |
 | `DEFAULT_BATCH_SIZE_THRESHOLD` (upstream) | 200 | Outputs per pool that trigger a batch run | [`zcash_client_backend 0.26.0` `src/scanning/full.rs` § `DEFAULT_BATCH_SIZE_THRESHOLD`](https://docs.rs/crate/zcash_client_backend/0.26.0/source/src/scanning/full.rs#L55) |
@@ -765,10 +765,10 @@ reports `locked = true` whenever the status is not `Synced`
 ## Errors
 
 `SyncError` has seven variants
-([`zallet-core/src/components/sync/error.rs` § `SyncError`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync/error.rs#L11)).
+([`zallet-core/src/components/sync/error.rs` § `SyncError`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync/error.rs#L11)).
 `ChainError` has four: `Unavailable` and `ViewExpired`, which
 `is_retryable` accepts, and `InvalidData` and `Backend`
-([`zallet-core/src/components/sync.rs` § `is_retryable`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync.rs#L483)).
+([`zallet-core/src/components/sync.rs` § `is_retryable`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync.rs#L483)).
 "Fatal" in the table means that the task returns the error and the supervisor
 stops Zallet.
 
@@ -785,27 +785,27 @@ stops Zallet.
 | `WalletDivergedBelowBirthday` | Fatal | Not produced | Not produced | Not produced |
 | `WalletTreeDiverged` | Fatal | Not produced | Not produced | Not produced |
 
-Sources: [`zallet-core/src/components/sync.rs` § `steady_state`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync.rs#L824);
-[`zallet-core/src/components/sync.rs` § `recover_history`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync.rs#L1126);
-[`zallet-core/src/components/sync.rs` § `initialize`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync.rs#L328);
-[`zallet-core/src/components/sync.rs` § `data_requests`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync.rs#L1347).
+Sources: [`zallet-core/src/components/sync.rs` § `steady_state`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync.rs#L824);
+[`zallet-core/src/components/sync.rs` § `recover_history`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync.rs#L1126);
+[`zallet-core/src/components/sync.rs` § `initialize`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync.rs#L328);
+[`zallet-core/src/components/sync.rs` § `data_requests`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync.rs#L1347).
 
 The Zebra backend's `snapshot` returns `Unavailable` when its state reader has
 no tip yet, so that condition is fatal wherever the table marks a `snapshot`
 error fatal
-([`backends/zebra/src/chain.rs` § `snapshot`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/backends/zebra/src/chain.rs#L204)).
+([`backends/zebra/src/chain.rs` § `snapshot`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/backends/zebra/src/chain.rs#L204)).
 A fatal error ends Zallet with a sync-error prefix and the error's own
 message: `SyncError::Other` displays the `SqliteClientError`, so
 `DivergedCheckpoints` reports the pool and height, and `RequestedRewindInvalid`
 the requested and safe heights; neither receives the repair advice of
 `WalletTreeDiverged`
-([`zallet-core/src/components/sync/error.rs` § `fmt`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync/error.rs#L39)).
+([`zallet-core/src/components/sync/error.rs` § `fmt`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync/error.rs#L39)).
 
 Steady state also returns `Ok(())` when it reaches the shutdown height. The
 block at that height is streamed, and so fetched and decoded, before
 `steps::scan_block` checks the guard, so an error there ends the task with
 `Err` instead
-([`zallet-core/src/components/sync/steps.rs` § `scan_block`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync/steps.rs#L237)). The
+([`zallet-core/src/components/sync/steps.rs` § `scan_block`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync/steps.rs#L237)). The
 supervisor treats that as the end of an essential task and stops Zallet,
 after the warning `warn-init-consensus-divergence-reached`.
 [Operations and diagnosis](operations-and-diagnosis.md) covers the operator's
@@ -859,14 +859,14 @@ effect of a reorganization, a restart and `repair truncate-wallet` in
 | `zallet-core/Cargo.toml` says the wallet emits `SpendsOfTransparentOutput` with `spend-index` | The variant is `GetSpendingTx` |
 | The comment on `sync.lock_threshold` says the default matches the boundary used by the sync engine | Both are 100, but they are separate literals |
 
-Sources: [`zallet-core/src/components/sync.rs` § `steady_state`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync.rs#L17);
-[`zallet-core/src/components/sync.rs` § `TREE_RECOVERY_LADDER`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync.rs#L554);
-[`zallet-core/src/components/sync.rs` § `initialize`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync.rs#L328);
-[`zallet-core/src/components/sync.rs` § `recover_history`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync.rs#L1123);
-[`zallet-core/src/components/sync.rs` § `truncate_to_wallet_checkpoint`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync.rs#L702);
+Sources: [`zallet-core/src/components/sync.rs` § `steady_state`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync.rs#L17);
+[`zallet-core/src/components/sync.rs` § `TREE_RECOVERY_LADDER`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync.rs#L554);
+[`zallet-core/src/components/sync.rs` § `initialize`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync.rs#L328);
+[`zallet-core/src/components/sync.rs` § `recover_history`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync.rs#L1123);
+[`zallet-core/src/components/sync.rs` § `truncate_to_wallet_checkpoint`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync.rs#L702);
 [`zcash_protocol 0.12.1` `src/zip318.rs` § `ZIP_318`](https://docs.rs/crate/zcash_protocol/0.12.1/source/src/zip318.rs#L641);
 [`zcash_client_backend 0.26.0` `src/data_api.rs` § `GetSpendingTx`](https://docs.rs/crate/zcash_client_backend/0.26.0/source/src/data_api.rs#L1504);
-[`zallet-core/src/config.rs` § `lock_threshold`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/config.rs#L905).
+[`zallet-core/src/config.rs` § `lock_threshold`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/config.rs#L905).
 
 ## Open questions
 

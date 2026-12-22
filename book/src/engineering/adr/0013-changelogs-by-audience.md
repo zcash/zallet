@@ -1,6 +1,6 @@
 # ADR 0013. Three changelogs, one per audience
 
-Status: Reconstructed. Baseline: Zallet v0.1.0-beta.5 (affd707).
+Status: Reconstructed. Baseline: Zallet 6017537 (v0.1.0-beta.5 plus 4 commits).
 
 Evidence reviewed against source on 2026-12-17.
 
@@ -36,9 +36,9 @@ An entry is required for every bug fix and every change to the semantics of
 existing behaviour, including privacy, security and cost properties.
 Documentation-only changes and implementation details that no audience can
 observe get none. An entry records the net change since the last release
-([`CONTRIBUTING.md` § `entry is required`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/CONTRIBUTING.md#L435);
-[`CONTRIBUTING.md` § `Entries describe the change since the last release`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/CONTRIBUTING.md#L453);
-[`CONTRIBUTING.md` § `Documentation-only`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/CONTRIBUTING.md#L476)).
+([`CONTRIBUTING.md` § `entry is required`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/CONTRIBUTING.md#L435);
+[`CONTRIBUTING.md` § `Entries describe the change since the last release`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/CONTRIBUTING.md#L453);
+[`CONTRIBUTING.md` § `Documentation-only`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/CONTRIBUTING.md#L476)).
 
 The two narrower changelogs begin at `0.1.0-beta.2`. The same release also
 added a changelog for the then-shipped Zaino backend
@@ -80,11 +80,11 @@ Neutral:
 
 ## Evidence
 
-- [`CONTRIBUTING.md` § `three changelogs`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/CONTRIBUTING.md#L389):
+- [`CONTRIBUTING.md` § `three changelogs`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/CONTRIBUTING.md#L389):
   the rationale and the routing rules.
-- [`AGENTS.md` § `THREE changelogs`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/AGENTS.md#L367).
-- [`zallet-core/CHANGELOG.md` § `zallet-core`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/CHANGELOG.md#L1)
-  and [`backends/zebra/CHANGELOG.md` § `zallet-zebra`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/backends/zebra/CHANGELOG.md#L1):
+- [`AGENTS.md` § `THREE changelogs`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/AGENTS.md#L367).
+- [`zallet-core/CHANGELOG.md` § `zallet-core`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/CHANGELOG.md#L1)
+  and [`backends/zebra/CHANGELOG.md` § `zallet-zebra`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/backends/zebra/CHANGELOG.md#L1):
   the headers that state each audience.
 - [Commit `bd7f020`](https://github.com/zcash/zallet/commit/bd7f020eb9e1de6f79da947e8102281832b05f83):
   the release of `0.1.0-beta.2`, the first commit in which the two narrower

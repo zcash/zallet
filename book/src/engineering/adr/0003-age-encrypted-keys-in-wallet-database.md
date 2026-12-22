@@ -1,6 +1,6 @@
 # ADR 0003. Key material in the wallet database under age encryption
 
-Status: Reconstructed. Baseline: Zallet v0.1.0-beta.5 (affd707).
+Status: Reconstructed. Baseline: Zallet 6017537 (v0.1.0-beta.5 plus 4 commits).
 
 Evidence reviewed against source on 2026-12-17.
 
@@ -31,7 +31,7 @@ capabilities are available, and instead encrypt key material ourselves."
    any write, the emptiness check and the inserts share one transaction, and a
    run against a wallet that already has recipients is refused. The command
    neither appends recipients nor re-encrypts existing items
-   ([`zallet-core/src/components/keystore.rs` § `initialize_recipients`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/keystore.rs#L482)).
+   ([`zallet-core/src/components/keystore.rs` § `initialize_recipients`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/keystore.rs#L482)).
 3. The [age identities](../glossary.md#age-identity) that decrypt it live
    outside the database, in the
    [encryption identity file](../glossary.md#encryption-identity-file)
@@ -50,8 +50,8 @@ corporate key management service. At the baseline the last reason is not
 usable through Zallet's commands: `zallet generate-encryption-identity`
 generates a native `X25519` identity, and `zallet init-wallet-encryption` states
 that it cannot derive plugin recipients
-([`zallet-core/src/commands/generate_encryption_identity.rs` § `X25519`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/commands/generate_encryption_identity.rs#L26);
-[`zallet-core/src/commands/init_wallet_encryption.rs` § `plugin recipients`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/commands/init_wallet_encryption.rs#L23)).
+([`zallet-core/src/commands/generate_encryption_identity.rs` § `X25519`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/commands/generate_encryption_identity.rs#L26);
+[`zallet-core/src/commands/init_wallet_encryption.rs` § `plugin recipients`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/commands/init_wallet_encryption.rs#L23)).
 
 ## Consequences
 
@@ -62,8 +62,8 @@ Positive:
   locked. Deriving new authority from a stored seed still needs the seed in
   clear: `z_getnewaccount` requires an unlocked wallet. Starting the keystore
   also requires the configured identity file to exist and be readable
-  ([`zallet-core/src/components/keystore.rs` § `KeyStore::new`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/keystore.rs#L216);
-  [`zallet-core/src/components/json_rpc/methods/get_new_account.rs` § `ensure_wallet_is_unlocked`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/get_new_account.rs#L114)).
+  ([`zallet-core/src/components/keystore.rs` § `KeyStore::new`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/keystore.rs#L216);
+  [`zallet-core/src/components/json_rpc/methods/get_new_account.rs` § `ensure_wallet_is_unlocked`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/get_new_account.rs#L114)).
 - The database file alone does not yield secret keys, and the identity file
   alone yields nothing ([The keystore](../architecture/keystore.md#design)).
 - One file, written by `zallet backup`, holds both the wallet data and the
@@ -75,10 +75,15 @@ Negative:
 
 - A backup of the database is not sufficient to restore spending. Recovering
   every encrypted key in `wallet.db` needs a matching identity file and, if it
-  is passphrase-encrypted, its passphrase. A mnemonic recreates only the
-  accounts derived from that seed: it recovers neither imported standalone
-  keys nor a separate legacy seed, and each mnemonic needs its own backup
-  ([Backup and recovery](../../guide/backup.md)).
+  is passphrase-encrypted, its passphrase. Through Zallet's restore path, a
+  mnemonic recreates only the accounts at a [ZIP 32 account](../glossary.md#wallet-account) index of its seed.
+  That path recreates neither imported standalone keys, nor migrated
+  [legacy Sapling child accounts](../glossary.md#legacy-sapling-child-account),
+  nor a raw legacy seed and the accounts of its keys, although a
+  [reconstructed mnemonic](../glossary.md#reconstructed-mnemonic) encodes that
+  seed as its entropy. Each mnemonic needs its own backup
+  ([Backup and recovery](../../guide/backup.md);
+  [The keystore](../architecture/keystore.md#accounts-of-migrated-sapling-keys)).
 - Recipients are public, so anyone who can write the database can encrypt a
   substitute secret to them. Until `0.1.0-beta.2` the ciphertexts were not
   bound to their rows. That release added a check of decrypted mnemonics and
@@ -87,13 +92,13 @@ Negative:
   standalone [Sapling](../glossary.md#sapling-pool) [spending key](../glossary.md#spending-key) against its row's
   [diversifiable full viewing key](../glossary.md#diversifiable-full-viewing-key) first shipped in `0.1.0-beta.3`
   ([commit `b31d251`](https://github.com/zcash/zallet/commit/b31d25166f876e2237a3cfe02b284893ff6c4c80);
-  [`zallet-core/src/components/keystore.rs` § `decrypt_standalone_sapling_key`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/keystore.rs#L1047)).
+  [`zallet-core/src/components/keystore.rs` § `decrypt_standalone_sapling_key`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/keystore.rs#L1047)).
 - Multi-row writes need explicit transactions. Before `0.1.0-beta.2` a partial
   write of the recipient set could make every retry of initialization refuse,
   because of the one-shot emptiness guard; that release made the write
   atomic. A separate operation, `z_importkey`, writes the imported
   [wallet account](../glossary.md#wallet-account) and its encrypted spending key in one wallet transaction since the
-  same release ([`CHANGELOG.md` § `age recipient set`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/CHANGELOG.md#L807)).
+  same release ([`CHANGELOG.md` § `age recipient set`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/CHANGELOG.md#L837)).
 - The module documentation notes that, with native asymmetric identities,
   "encrypted key material would be quantum-vulnerable", and that "`ML-KEM`
   support is in progress for the age ecosystem".
@@ -126,19 +131,19 @@ Neutral:
 
 ## Evidence
 
-- [`zallet-core/src/components/keystore.rs` § `zcash_client_sqlite`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/keystore.rs#L5):
+- [`zallet-core/src/components/keystore.rs` § `zcash_client_sqlite`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/keystore.rs#L5):
   the design section of the module documentation, including the reasons
   quoted above and the comparison with zcashd.
-- [`zallet-core/src/components/keystore.rs` § `quantum-vulnerable`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/keystore.rs#L85):
+- [`zallet-core/src/components/keystore.rs` § `quantum-vulnerable`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/keystore.rs#L85):
   the untriaged design notes.
-- [`zallet-core/src/components/keystore.rs` § `initialize_recipients`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/keystore.rs#L482):
+- [`zallet-core/src/components/keystore.rs` § `initialize_recipients`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/keystore.rs#L482):
   the recipients table.
-- [`zallet-core/src/config.rs` § `encryption_identity`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/config.rs#L686):
+- [`zallet-core/src/config.rs` § `encryption_identity`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/config.rs#L686):
   the identity file option.
-- [`CHANGELOG.md` § `bound to their row`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/CHANGELOG.md#L795)
-  and [`CHANGELOG.md` § `age recipient set`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/CHANGELOG.md#L807):
+- [`CHANGELOG.md` § `bound to their row`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/CHANGELOG.md#L825)
+  and [`CHANGELOG.md` § `age recipient set`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/CHANGELOG.md#L837):
   `0.1.0-beta.2`.
-- [`CHANGELOG.md` § `rage-keygen`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/CHANGELOG.md#L945):
+- [`CHANGELOG.md` § `rage-keygen`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/CHANGELOG.md#L975):
   `0.1.0-alpha.4`.
 - [zcash/zallet#252](https://github.com/zcash/zallet/issues/252) and
   [zcash/zallet#253](https://github.com/zcash/zallet/issues/253).

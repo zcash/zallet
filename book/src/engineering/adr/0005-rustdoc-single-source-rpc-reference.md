@@ -1,6 +1,6 @@
 # ADR 0005. Rustdoc is the single source of the JSON-RPC reference
 
-Status: Reconstructed. Baseline: Zallet v0.1.0-beta.5 (affd707).
+Status: Reconstructed. Baseline: Zallet 6017537 (v0.1.0-beta.5 plus 4 commits).
 
 Evidence reviewed against source on 2026-12-17.
 
@@ -31,7 +31,7 @@ method descriptions. The other parts of the reference come from the handler
 modules: parameter descriptions from `PARAM_<NAME>_DESC` constants,
 requiredness from `PARAM_<NAME>_REQUIRED` constants and the signatures, result
 documentation from the result type's `DOCS`, and schemas from the Rust types
-([`zallet-core/src/components/json_rpc/methods/openrpc.rs` § `param`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/openrpc.rs#L83)).
+([`zallet-core/src/components/json_rpc/methods/openrpc.rs` § `param`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/openrpc.rs#L83)).
 The build script of `zallet-core` parses `methods.rs` and generates:
 
 | Artefact | Consumer |
@@ -54,8 +54,8 @@ Positive:
   method inventories can differ by design: `help` hides regtest-only methods
   such as `stop` on other networks, even when asked for by name, while the
   book and `rpc.discover` list every method of the generated map
-  ([`zallet-core/src/components/json_rpc/methods/help.rs` § `text`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/help.rs#L23);
-  [`zallet-core/src/components/json_rpc/methods/openrpc.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/openrpc.rs#L20)).
+  ([`zallet-core/src/components/json_rpc/methods/help.rs` § `text`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/help.rs#L23);
+  [`zallet-core/src/components/json_rpc/methods/openrpc.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/openrpc.rs#L20)).
 - Pull request #129 states that the generator "enforces correct addition of
   future RPC methods via the type system"
   ([zcash/zallet#129 (merged, read 2026-12-17)](https://github.com/zcash/zallet/pull/129)).
@@ -71,7 +71,7 @@ Negative:
   belong to `WalletRpc`, do not exist; a comment in the build script says that
   non-wallet builds need more work. With `rpc-cli` that build still generates
   the client parameter table, from `Rpc` only
-  ([`zallet-core/build.rs` § `generate_rpc_cli_params`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/build.rs#L478)).
+  ([`zallet-core/build.rs` § `generate_rpc_cli_params`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/build.rs#L478)).
 - A checked-in snapshot can go stale through a merge with no textual conflict.
   This happened once and turned the main branch red
   ([zcash/zallet#655 (closed, read 2026-12-17)](https://github.com/zcash/zallet/issues/655)).
@@ -89,7 +89,7 @@ Neutral:
   queries no server and does not establish availability on a particular
   network or build; a feature-disabled handler can remain listed and return an
   error
-  ([`zallet-core/tests/book_rpc_status.rs` § `book_rpc_status_page_matches_registry`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/tests/book_rpc_status.rs#L49)).
+  ([`zallet-core/tests/book_rpc_status.rs` § `book_rpc_status_page_matches_registry`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/tests/book_rpc_status.rs#L49)).
 - The same principle is applied to configuration: the rustdoc on `config`
   generates `zallet example-config` and the book's configuration reference.
 
@@ -109,12 +109,12 @@ Neutral:
 
 ## Evidence
 
-- [`zallet-core/src/lib.rs` § `components::json_rpc`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/lib.rs#L35):
+- [`zallet-core/src/lib.rs` § `components::json_rpc`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/lib.rs#L35):
   the statement of the rule.
-- [`zallet-core/build.rs` § `generate_rpc_book_reference`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/build.rs#L175),
-  [`zallet-core/build.rs` § `generate_rpc_openrpc`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/build.rs#L495),
-  [`zallet-core/build.rs` § `merchant_terminal`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/build.rs#L69).
-- [`zallet-core/tests/book_rpc_reference.rs` § `book_rpc_reference_is_current`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/tests/book_rpc_reference.rs#L16).
+- [`zallet-core/build.rs` § `generate_rpc_book_reference`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/build.rs#L175),
+  [`zallet-core/build.rs` § `generate_rpc_openrpc`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/build.rs#L495),
+  [`zallet-core/build.rs` § `merchant_terminal`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/build.rs#L69).
+- [`zallet-core/tests/book_rpc_reference.rs` § `book_rpc_reference_is_current`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/tests/book_rpc_reference.rs#L16).
 - [Commit `e08410e`](https://github.com/zcash/zallet/commit/e08410ecf624ba510a2c0be8ffc0e573aef133dd):
   adds the book reference generator and its test.
 - [zcash/zallet#125](https://github.com/zcash/zallet/pull/125),

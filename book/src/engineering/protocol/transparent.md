@@ -1,6 +1,6 @@
 # The transparent pool
 
-Status: Reviewed. Baseline: Zallet v0.1.0-beta.5 (affd707).
+Status: Reviewed. Baseline: Zallet 6017537 (v0.1.0-beta.5 plus 4 commits).
 
 ## Abstract
 
@@ -115,12 +115,12 @@ What Zallet does with them at the baseline:
 
 | Operation | Behaviour | Build condition | Source |
 |---|---|---|---|
-| Classify a script | `decodescript` and the transaction decoding methods report `type` as `pubkey`, `pubkeyhash`, `scripthash`, `multisig`, `nulldata` or `nonstandard`. `reqSigs` and `addresses` are omitted for `nulldata` and `nonstandard`, and when no key of the script decodes. For a multisignature script the addresses are those of the member keys that decode. | All | [`zallet-core/src/components/json_rpc/methods/decode_script.rs` § `script_to_json`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/decode_script.rs#L75) |
-| Issue a pay-to-script-hash receiver for an account | Not available. `z_getaddressforaccount` refuses the receiver type `p2sh`. (`decodescript` computes the pay-to-script-hash address of any supplied script; see [Related address methods](#related-address-methods).) | All | [`zallet-core/src/components/json_rpc/methods/get_address_for_account.rs` § `ReceiverRequirement`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/get_address_for_account.rs#L106) |
-| Import a redeem script | `z_importaddress` takes hex data. Data that parses as a public key is imported as a pay-to-public-key-hash address. Other data must parse as a script; the [wallet database](../glossary.md#wallet-database) then accepts it only if it is small enough to be pushed in a pay-to-script-hash spend and the solver classifies it as `MultiSig`. A script that parses but fails either test is refused with a database error. No private key is imported by this method. | Wallet, feature `transparent-key-import`. Without the feature the method returns an error. | [`zallet-core/src/components/json_rpc/methods/z_import_address.rs` § `parse_import`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/z_import_address.rs#L155), [`zcash_client_sqlite 0.24.0` `src/wallet.rs` § `import_standalone_transparent_script`](https://docs.rs/crate/zcash_client_sqlite/0.24.0/source/src/wallet.rs#L1182) |
-| Receive at an imported script address | The import is committed first, and reconciles transparent address observations already stored. With `rescan` (the default) the method then reads the [wallet birthday](../glossary.md#wallet-birthday) of the account, takes a [chain view](../glossary.md#chain-view) snapshot and rewinds the wallet to the block before the birthday, so that the [sync engine](../glossary.md#sync-engine) scans the range again in the background. An error in these later steps is returned after the address is imported. Importing the same script into the same account again succeeds without a change and retries the rewind; importing it into another account fails with a conflict. | Wallet, feature `transparent-key-import` | [`zallet-core/src/components/json_rpc/methods/z_import_address.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/z_import_address.rs#L42) |
-| Spend from an imported script address | `z_sendmany` and `z_shieldcoinbase` read the member keys of the redeem script, decrypt those private keys that the [keystore](../glossary.md#keystore) holds, and pass them to the builder with the [unified spending key](../glossary.md#unified-spending-key). The pinned builder walks the member keys in script order and signs with each matching key until it has `m` signatures. It fails with `MissingSigningKey` if it has fewer than `m`, and with `UnsupportedScript` if it meets a member key that is not 33 bytes long before reaching `m`. A Zallet unit test signs a two-of-three spend with two keys and observes `MissingSigningKey` with one. | Wallet, feature `transparent-key-import` | [`zallet-core/src/components/json_rpc/utils.rs` § `multisig_pubkeys`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/utils.rs#L194), [`zallet-core/src/components/json_rpc/utils.rs` § `decrypt_standalone_transparent_keys`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/utils.rs#L137), [`zcash_transparent 0.13.1` `src/builder.rs` § `try_apply_signatures`](https://docs.rs/crate/zcash_transparent/0.13.1/source/src/builder.rs#L950), [`zallet-core/src/components/json_rpc/utils.rs` § `collected_standalone_keys_sign_a_multisig_spend_at_its_threshold`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/utils.rs#L1014) |
-| Sign a message | Refused for every pay-to-script-hash address. | Wallet | [`zallet-core/src/components/json_rpc/methods/sign_message.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/sign_message.rs#L40) |
+| Classify a script | `decodescript` and the transaction decoding methods report `type` as `pubkey`, `pubkeyhash`, `scripthash`, `multisig`, `nulldata` or `nonstandard`. `reqSigs` and `addresses` are omitted for `nulldata` and `nonstandard`, and when no key of the script decodes. For a multisignature script the addresses are those of the member keys that decode. | All | [`zallet-core/src/components/json_rpc/methods/decode_script.rs` § `script_to_json`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/decode_script.rs#L75) |
+| Issue a pay-to-script-hash receiver for an account | Not available. `z_getaddressforaccount` refuses the receiver type `p2sh`. (`decodescript` computes the pay-to-script-hash address of any supplied script; see [Related address methods](#related-address-methods).) | All | [`zallet-core/src/components/json_rpc/methods/get_address_for_account.rs` § `ReceiverRequirement`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/get_address_for_account.rs#L106) |
+| Import a redeem script | `z_importaddress` takes hex data. Data that parses as a public key is imported as a pay-to-public-key-hash address. Other data must parse as a script; the [wallet database](../glossary.md#wallet-database) then accepts it only if it is small enough to be pushed in a pay-to-script-hash spend and the solver classifies it as `MultiSig`. A script that parses but fails either test is refused with a database error. No private key is imported by this method. | Wallet, feature `transparent-key-import`. Without the feature the method returns an error. | [`zallet-core/src/components/json_rpc/methods/z_import_address.rs` § `parse_import`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/z_import_address.rs#L155), [`zcash_client_sqlite 0.24.0` `src/wallet.rs` § `import_standalone_transparent_script`](https://docs.rs/crate/zcash_client_sqlite/0.24.0/source/src/wallet.rs#L1182) |
+| Receive at an imported script address | The import is committed first, and reconciles transparent address observations already stored. With `rescan` (the default) the method then reads the [wallet birthday](../glossary.md#wallet-birthday) of the account, takes a [chain view](../glossary.md#chain-view) snapshot and rewinds the wallet to the block before the birthday, so that the [sync engine](../glossary.md#sync-engine) scans the range again in the background. An error in these later steps is returned after the address is imported. Importing the same script into the same account again succeeds without a change and retries the rewind; importing it into another account fails with a conflict. | Wallet, feature `transparent-key-import` | [`zallet-core/src/components/json_rpc/methods/z_import_address.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/z_import_address.rs#L42) |
+| Spend from an imported script address | `z_sendmany` and `z_shieldcoinbase` read the member keys of the redeem script, decrypt those private keys that the [keystore](../glossary.md#keystore) holds, and pass them to the builder with the [unified spending key](../glossary.md#unified-spending-key). The pinned builder walks the member keys in script order and signs with each matching key until it has `m` signatures. It fails with `MissingSigningKey` if it has fewer than `m`, and with `UnsupportedScript` if it meets a member key that is not 33 bytes long before reaching `m`. A Zallet unit test signs a two-of-three spend with two keys and observes `MissingSigningKey` with one. | Wallet, feature `transparent-key-import` | [`zallet-core/src/components/json_rpc/utils.rs` § `multisig_pubkeys`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/utils.rs#L196), [`zallet-core/src/components/json_rpc/utils.rs` § `decrypt_standalone_transparent_keys`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/utils.rs#L139), [`zcash_transparent 0.13.1` `src/builder.rs` § `try_apply_signatures`](https://docs.rs/crate/zcash_transparent/0.13.1/source/src/builder.rs#L950), [`zallet-core/src/components/json_rpc/utils.rs` § `collected_standalone_keys_sign_a_multisig_spend_at_its_threshold`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/utils.rs#L1161) |
+| Sign a message | Refused for every pay-to-script-hash address. | Wallet | [`zallet-core/src/components/json_rpc/methods/sign_message.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/sign_message.rs#L43) |
 
 The feature `transparent-key-import` is off by default and is enabled by the
 feature `zcashd-import`. The private keys of a standalone transparent address
@@ -137,8 +137,8 @@ single key for `signmessage`, and it cannot pass the check of a built
 transaction's outputs as change, because it does not derive from the account's
 single transparent key. An output to such an address passes that check only as
 an explicitly requested payment.
-[`zallet-core/src/components/json_rpc/utils.rs` § `standalone_address_pubkeys`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/utils.rs#L176),
-[`zallet-core/src/components/json_rpc/payments.rs` § `check_transparent_outputs`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/payments.rs#L1422)
+[`zallet-core/src/components/json_rpc/utils.rs` § `standalone_address_pubkeys`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/utils.rs#L178),
+[`zallet-core/src/components/json_rpc/payments.rs` § `check_transparent_outputs`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/payments.rs#L1440)
 
 ## Keys and scopes
 
@@ -153,15 +153,21 @@ hardened. `coin_type` is 133 on Mainnet.
 |---|---|---|---|---|
 | External | `TransparentKeyScope::EXTERNAL` | 0 | Addresses given to payers | `addresses` |
 | Internal | `TransparentKeyScope::INTERNAL` | 1 | Transparent [change](../glossary.md#change-output) | `changeAddresses` |
-| Ephemeral | `TransparentKeyScope::EPHEMERAL` | 2 | Intermediate hop of a payment to a TEX address | `ephemeralAddresses`, only for an account with recorded derivation metadata |
+| Ephemeral | `TransparentKeyScope::EPHEMERAL` | 2 | Intermediate hop of a payment to a TEX address | `ephemeralAddresses`, only for an account with an account-level derivation |
 
 [`zcash_keys 0.18.1` `src/keys/transparent.rs` § `TransparentKeyScope`](https://docs.rs/crate/zcash_keys/0.18.1/source/src/keys/transparent.rs#L380),
-[`zallet-core/src/components/json_rpc/methods/list_addresses.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/list_addresses.rs#L136)
+[`zallet-core/src/components/json_rpc/methods/list_addresses.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/list_addresses.rs#L157)
 
 `listaddresses` lists only exposed addresses. A unified address that contains
 a transparent receiver is listed with the unified addresses, not in these
-fields. For an account without derivation metadata, ephemeral addresses are
-logged and omitted, and imported addresses are listed under `addresses`.
+fields. An account with an account-level derivation has its fields in
+`derived_transparent`. For an account without derivation metadata, and for a
+[legacy Sapling child account](../glossary.md#legacy-sapling-child-account), for which the
+method reports no [account index](../glossary.md#wallet-account),
+the external and [change addresses](../glossary.md#change-output) go in `transparent`, and ephemeral addresses
+are omitted with a logged warning. Imported addresses are listed under
+`addresses` in either place.
+[`zallet-core/src/components/json_rpc/methods/list_addresses.rs` § `derived_transparent`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/list_addresses.rs#L259),
 [`zcash_client_sqlite 0.24.0` `src/wallet.rs` § `list_addresses`](https://docs.rs/crate/zcash_client_sqlite/0.24.0/source/src/wallet.rs#L1500)
 
 Because the last two levels are not hardened, the account-level public key is
@@ -171,7 +177,7 @@ carries that public key optionally. A
 [view-only account](../glossary.md#view-only-account) whose viewing key includes it can
 discover transparent receipts in the three scopes. A viewing key imported with
 `z_importviewingkey` is Sapling-only and has none.
-[`zallet-core/src/components/json_rpc/methods/import_viewing_key.rs` § `from_sapling_extended_full_viewing_key`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/import_viewing_key.rs#L117)
+[`zallet-core/src/components/json_rpc/methods/import_viewing_key.rs` § `from_sapling_extended_full_viewing_key`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/import_viewing_key.rs#L117)
 [Keys and addresses](keys-and-addresses.md) gives the derivation tree and the
 capability of each key.
 
@@ -258,7 +264,7 @@ used index, the window moves and the step repeats.
 
 | Call | Behaviour | Source |
 |---|---|---|
-| No index, transparent receiver requested | The database selects the indices of the external issue window that are available (not exposed and not reserved), then takes the first of them that generates every requested receiver. If none does, it fails with "reached the transparent gap limit". It can fail while unused indices remain, for example when the request includes a [Sapling](../glossary.md#sapling-pool) receiver and the remaining indices are invalid for Sapling. | [`zcash_client_sqlite 0.24.0` `src/wallet.rs` § `get_next_available_address`](https://docs.rs/crate/zcash_client_sqlite/0.24.0/source/src/wallet.rs#L1347), [`zallet-core/src/components/json_rpc/methods/get_address_for_account.rs` § `map_sqlite_error`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/get_address_for_account.rs#L262) |
+| No index, transparent receiver requested | The database selects the indices of the external issue window that are available (not exposed and not reserved), then takes the first of them that generates every requested receiver. If none does, it fails with "reached the transparent gap limit". It can fail while unused indices remain, for example when the request includes a [Sapling](../glossary.md#sapling-pool) receiver and the remaining indices are invalid for Sapling. | [`zcash_client_sqlite 0.24.0` `src/wallet.rs` § `get_next_available_address`](https://docs.rs/crate/zcash_client_sqlite/0.24.0/source/src/wallet.rs#L1347), [`zallet-core/src/components/json_rpc/methods/get_address_for_account.rs` § `map_sqlite_error`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/get_address_for_account.rs#L262) |
 | Explicit index | The address is derived at that index and stored, with no check against the issue window. A valid index beyond the window can therefore be exposed. | [`zcash_client_sqlite 0.24.0` `src/lib.rs` § `get_address_for_index`](https://docs.rs/crate/zcash_client_sqlite/0.24.0/source/src/lib.rs#L2766) |
 
 The reason for the gap limit failure is recovery. If the wallet handed out an
@@ -278,8 +284,8 @@ index-zero address of each account if it is not stored.
 Matching and storing are separate steps. Zallet reads the map once per call of
 `scan_blocks` and once per call of `scan_block`, scans every block of the call
 against it, and only then calls `put_blocks`.
-[`zallet-core/src/components/sync/steps.rs` § `scan_blocks`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync/steps.rs#L134),
-[`zallet-core/src/components/sync/steps.rs` § `scan_block`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync/steps.rs#L238)
+[`zallet-core/src/components/sync/steps.rs` § `scan_blocks`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync/steps.rs#L134),
+[`zallet-core/src/components/sync/steps.rs` § `scan_block`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync/steps.rs#L238)
 
 - The steady-state path scans one block per call, so each block is matched
   against the addresses that the previous block added.
@@ -330,20 +336,20 @@ In the pinned code the two transactions are two steps of one
 | Stage | Behaviour | Source |
 |---|---|---|
 | Proposal | A TEX recipient becomes a pay-to-public-key-hash output of the second step. The first step gains one ephemeral output. | [`zcash_client_backend 0.26.0` `src/data_api/wallet/input_selection.rs` § `Address::Tex`](https://docs.rs/crate/zcash_client_backend/0.26.0/source/src/data_api/wallet/input_selection.rs#L1146) |
-| Policy | Zallet requires a [privacy policy](../glossary.md#privacy-policy) that allows revealed recipients for a transparent or TEX recipient. | [`zallet-core/src/components/json_rpc/payments.rs` § `propose_and_check`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/payments.rs#L284) |
+| Policy | Zallet requires a [privacy policy](../glossary.md#privacy-policy) that allows revealed recipients for a transparent or TEX recipient. | [`zallet-core/src/components/json_rpc/payments.rs` § `propose_and_check`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/payments.rs#L284) |
 | Address | The builder reserves an available index of the ephemeral issue window. The reservation is committed in its own database transaction and survives a failed build. | [`zcash_client_backend 0.26.0` `src/data_api/wallet.rs` § `build_proposed_transaction`](https://docs.rs/crate/zcash_client_backend/0.26.0/source/src/data_api/wallet.rs#L2649), [`zcash_client_sqlite 0.24.0` `src/lib.rs` § `reserve_next_n_ephemeral_addresses`](https://docs.rs/crate/zcash_client_sqlite/0.24.0/source/src/lib.rs#L2377) |
 | Storage | All transactions of the proposal are stored in one call. | [`zcash_client_backend 0.26.0` `src/data_api/wallet.rs` § `create_proposed_transactions`](https://docs.rs/crate/zcash_client_backend/0.26.0/source/src/data_api/wallet.rs#L2140) |
-| Check | After storage Zallet verifies that each transparent output either is a requested payment, matched by address and amount, or derives from the account key at the path that the database records. An ephemeral output must pass the second test. Both stored transactions remain if the check fails. | [`zallet-core/src/components/json_rpc/payments.rs` § `check_transparent_outputs`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/payments.rs#L1422) |
-| Broadcast | With `external.broadcast` enabled, the transactions are submitted in order and the call fails at the first submission error, after earlier ones may have reached the node. With it disabled, the call succeeds with both `txids` and `broadcast` `false`. | [`zallet-core/src/components/json_rpc/payments.rs` § `broadcast_transactions`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/payments.rs#L1643) |
+| Check | After storage Zallet verifies that each transparent output either is a requested payment, matched by address and amount, or derives from the account key at the path that the database records. An ephemeral output must pass the second test. Both stored transactions remain if the check fails. | [`zallet-core/src/components/json_rpc/payments.rs` § `check_transparent_outputs`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/payments.rs#L1440) |
+| Broadcast | With `external.broadcast` enabled, the transactions are submitted in order and the call fails at the first submission error, after earlier ones may have reached the node. With it disabled, the call succeeds with both `txids` and `broadcast` `false`. | [`zallet-core/src/components/json_rpc/payments.rs` § `broadcast_transactions`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/payments.rs#L1661) |
 
 Which methods can pay a TEX address:
 
 | Method | TEX recipient | Source |
 |---|---|---|
-| `z_sendmany` | Accepted. Documented as the method that performs both steps. | [`zallet-core/src/components/json_rpc/methods/z_send_many.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/z_send_many.rs#L92) |
-| `pczt_create` | Refused before [input selection](../glossary.md#input-selection) with RPC error code `-8` (`LegacyCode::InvalidParameter`) and a message that names the address (localization key `err-pczt-tex-recipient`): a [partially created Zcash transaction](../glossary.md#partially-created-zcash-transaction) holds one transaction. | [`zallet-core/src/components/json_rpc/methods/pczt_create.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/pczt_create.rs#L85) |
-| `z_sendfromaccount` | Builds through the same function as `pczt_create`, which refuses a proposal of more than one step with code `-8` (localization key `err-pczt-multi-step-proposal`). A shielded source therefore cannot pay a TEX address. | [`zallet-core/src/components/json_rpc/methods/pczt_create.rs` § `build_pczt`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/pczt_create.rs#L178) |
-| `z_converttex` | Converts a pay-to-public-key-hash address to its TEX encoding. Refuses a pay-to-script-hash address. Pays nothing. | [`zallet-core/src/components/json_rpc/methods/convert_tex.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/convert_tex.rs#L26) |
+| `z_sendmany` | Accepted. Documented as the method that performs both steps. | [`zallet-core/src/components/json_rpc/methods/z_send_many.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/z_send_many.rs#L92) |
+| `pczt_create` | Refused before [input selection](../glossary.md#input-selection) with RPC error code `-8` (`LegacyCode::InvalidParameter`) and a message that names the address (localization key `err-pczt-tex-recipient`): a [partially created Zcash transaction](../glossary.md#partially-created-zcash-transaction) holds one transaction. | [`zallet-core/src/components/json_rpc/methods/pczt_create.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/pczt_create.rs#L86) |
+| `z_sendfromaccount` | Builds through the same function as `pczt_create`, which refuses a proposal of more than one step with code `-8` (localization key `err-pczt-multi-step-proposal`). A shielded source therefore cannot pay a TEX address. | [`zallet-core/src/components/json_rpc/methods/pczt_create.rs` § `build_pczt`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/pczt_create.rs#L179) |
+| `z_converttex` | Converts a pay-to-public-key-hash address to its TEX encoding. Refuses a pay-to-script-hash address. Pays nothing. | [`zallet-core/src/components/json_rpc/methods/convert_tex.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/convert_tex.rs#L26) |
 
 Other properties of ephemeral addresses in Zallet:
 
@@ -434,9 +440,9 @@ transaction spends. The transactions come from:
 | Route | Spend learned | Source |
 |---|---|---|
 | Block scan | A mined spend in a scanned block, of an output tracked at scan time | [`zcash_client_backend 0.26.0` `src/scanning.rs` § `find_transparent_spends`](https://docs.rs/crate/zcash_client_backend/0.26.0/source/src/scanning.rs#L1123) |
-| [Mempool](../glossary.md#mempool) stream, once the wallet has caught up | A pending spend, before it is mined, when the transaction involves the wallet | [`zallet-core/src/components/sync.rs` § `decrypt_and_store_transaction`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync.rs#L1089), [`zcash_client_backend 0.26.0` `src/data_api/ll/wallet.rs` § `mark_notes_spent`](https://docs.rs/crate/zcash_client_backend/0.26.0/source/src/data_api/ll/wallet.rs#L1427) |
-| Enhancement of a transaction by ID | Any spend in the fetched transaction | [`zallet-core/src/components/sync.rs` § `Enhancement`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync.rs#L1382) |
-| Spend-search requests to the [chain backend](../glossary.md#chain-backend) | A spend of a queued output that the other routes missed | [`zallet-core/src/components/sync.rs` § `data_requests`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync.rs#L1347) |
+| [Mempool](../glossary.md#mempool) stream, once the wallet has caught up | A pending spend, before it is mined, when the transaction involves the wallet | [`zallet-core/src/components/sync.rs` § `decrypt_and_store_transaction`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync.rs#L1089), [`zcash_client_backend 0.26.0` `src/data_api/ll/wallet.rs` § `mark_notes_spent`](https://docs.rs/crate/zcash_client_backend/0.26.0/source/src/data_api/ll/wallet.rs#L1427) |
+| Enhancement of a transaction by ID | Any spend in the fetched transaction | [`zallet-core/src/components/sync.rs` § `Enhancement`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync.rs#L1382) |
+| Spend-search requests to the [chain backend](../glossary.md#chain-backend) | A spend of a queued output that the other routes missed | [`zallet-core/src/components/sync.rs` § `data_requests`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync.rs#L1347) |
 
 Detection of a spend does not depend on whether the wallet would itself select
 the output.
@@ -485,7 +491,7 @@ sync tasks and the mempool stream raise, and regenerates the requests at each
 wake.
 [`zcash_client_sqlite 0.24.0` `src/lib.rs` § `transaction_data_requests`](https://docs.rs/crate/zcash_client_sqlite/0.24.0/source/src/lib.rs#L1859),
 [`zcash_client_sqlite 0.24.0` `src/wallet/transparent.rs` § `transaction_data_requests`](https://docs.rs/crate/zcash_client_sqlite/0.24.0/source/src/wallet/transparent.rs#L3711),
-[`zallet-core/src/components/sync.rs` § `data_requests`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync.rs#L1347)
+[`zallet-core/src/components/sync.rs` § `data_requests`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync.rs#L1347)
 
 The kind of request depends on the cargo feature `spend-index`, which selects
 both the code in `zcash_client_sqlite` that generates requests and the methods
@@ -499,9 +505,9 @@ that the `ChainView` trait requires of a [chain backend](../glossary.md#chain-ba
 | What the backend must index | Unspent outputs by outpoint, and the spending transaction by outpoint | Unspent outputs by address, and transactions by address |
 | What the backend learns | An outpoint, and possibly a spending transaction ID | An address, and possibly a height range and transaction IDs |
 
-[`zallet-core/src/components/chain.rs` § `ChainView::outpoint_spend_status`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/chain.rs#L709),
-[`zallet-core/src/components/chain.rs` § `ChainView::get_address_unspent_outpoints`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/chain.rs#L718),
-[`zallet-core/src/components/chain.rs` § `ChainView::get_address_tx_ids`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/chain.rs#L727),
+[`zallet-core/src/components/chain.rs` § `ChainView::outpoint_spend_status`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/chain.rs#L709),
+[`zallet-core/src/components/chain.rs` § `ChainView::get_address_unspent_outpoints`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/chain.rs#L718),
+[`zallet-core/src/components/chain.rs` § `ChainView::get_address_tx_ids`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/chain.rs#L727),
 [`zcash_client_sqlite 0.24.0` `src/wallet/transparent.rs` § `mined_address_history_request`](https://docs.rs/crate/zcash_client_sqlite/0.24.0/source/src/wallet/transparent.rs#L3889)
 
 Both builds also generate the ephemeral address requests described
@@ -514,8 +520,8 @@ Which builds use which:
 | `zallet-core` | None | Built alone, it compiles the address path. |
 | `zallet-zebra` | `spend-index`, forwarded to `zallet-core` and from there to `zcash_client_sqlite` | The [backend binary](../glossary.md#backend-binary) for [Zebra](../glossary.md#zebra) uses the outpoint path. |
 
-[`zallet-core/Cargo.toml` § `spend-index`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/Cargo.toml#L186),
-[`backends/zebra/Cargo.toml` § `spend-index`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/backends/zebra/Cargo.toml#L66)
+[`zallet-core/Cargo.toml` § `spend-index`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/Cargo.toml#L188),
+[`backends/zebra/Cargo.toml` § `spend-index`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/backends/zebra/Cargo.toml#L66)
 
 The block scan and the `data_requests` task run in both the wallet build and
 the merchant terminal build. The feature, not the build, selects the request
@@ -526,8 +532,8 @@ implementation of the two address methods, so the shipped Zebra build does not
 compile the address path. Test mocks implement the address methods, and a unit
 test covers the range calculation (`address_request_bounds`); no test was
 found that executes `service_address_request`.
-[`backends/zebra/src/chain.rs` § `outpoint_spend_status`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/backends/zebra/src/chain.rs#L590),
-[`zallet-core/src/components/chain.rs` § `get_address_unspent_outpoints`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/chain.rs#L1020)
+[`backends/zebra/src/chain.rs` § `outpoint_spend_status`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/backends/zebra/src/chain.rs#L590),
+[`zallet-core/src/components/chain.rs` § `get_address_unspent_outpoints`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/chain.rs#L1020)
 The comment on the feature in `zallet-core/Cargo.toml` names the request
 `SpendsOfTransparentOutput`. The variant in the pinned crate is
 `GetSpendingTx`.
@@ -535,7 +541,7 @@ The comment on the feature in `zallet-core/Cargo.toml` names the request
 ### Spend status and the retry action
 
 `SpendStatus` has three cases.
-[`zallet-core/src/components/chain.rs` § `SpendStatus`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/chain.rs#L873)
+[`zallet-core/src/components/chain.rs` § `SpendStatus`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/chain.rs#L873)
 The Zebra backend answers from two sources. It first asks whether the outpoint
 is in the set of unspent outputs of the [best chain](../glossary.md#best-chain). Presence
 establishes that the output is currently unspent on the best chain. Absence
@@ -544,9 +550,9 @@ transaction is not, or is no longer, in the best chain. Only on absence does
 the backend ask the spend index for the spending transaction. The spend index
 is built lazily, so it can lack an entry for an output that is already spent;
 two misses yield `SpentSpenderUnknown`.
-[`backends/zebra/src/chain.rs` § `outpoint_spend_status`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/backends/zebra/src/chain.rs#L590),
-[`backends/zebra/src/chain/reader.rs` § `is_unspent`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/backends/zebra/src/chain/reader.rs#L369),
-[`backends/zebra/src/chain/reader.rs` § `spending_transaction`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/backends/zebra/src/chain/reader.rs#L383)
+[`backends/zebra/src/chain.rs` § `outpoint_spend_status`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/backends/zebra/src/chain.rs#L590),
+[`backends/zebra/src/chain/reader.rs` § `is_unspent`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/backends/zebra/src/chain/reader.rs#L369),
+[`backends/zebra/src/chain/reader.rs` § `spending_transaction`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/backends/zebra/src/chain/reader.rs#L383)
 
 The decision table for one request, in the order of the code. "Next wake"
 means that the request is generated again at the next wake if the output is
@@ -563,8 +569,8 @@ still queued and still qualifies.
 | No `spend-index` | `TransactionsInvolvingAddress` | A selected wallet output is missing from the chain's unspent set | `get_address_tx_ids(address, range)`; for each ID, `get_transaction` and, if returned, `decrypt_and_store_transaction`; a missing transaction is skipped; then `notify_address_checked` | See below |
 | No `spend-index` | `TransactionsInvolvingAddress` | Error from any step | A warning is logged. Transactions stored before the error remain. The watermark is not advanced. | Next wake |
 
-[`zallet-core/src/components/sync.rs` § `GetSpendingTx`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync.rs#L1428),
-[`zallet-core/src/components/sync.rs` § `service_address_request`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync.rs#L1281),
+[`zallet-core/src/components/sync.rs` § `GetSpendingTx`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync.rs#L1428),
+[`zallet-core/src/components/sync.rs` § `service_address_request`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync.rs#L1281),
 [`zcash_client_sqlite 0.24.0` `src/lib.rs` § `notify_output_verified_unspent`](https://docs.rs/crate/zcash_client_sqlite/0.24.0/source/src/lib.rs#L2464),
 [`zcash_client_sqlite 0.24.0` `src/wallet/transparent.rs` § `update_observed_unspent_height_for_outpoint`](https://docs.rs/crate/zcash_client_sqlite/0.24.0/source/src/wallet/transparent.rs#L3470),
 [`zcash_client_sqlite 0.24.0` `src/wallet/transparent.rs` § `notify_address_checked`](https://docs.rs/crate/zcash_client_sqlite/0.24.0/source/src/wallet/transparent.rs#L3396)
@@ -611,7 +617,7 @@ Points that the table does not carry:
   requested end minus one and otherwise returns `NotificationMismatch`. A range
   clipped by a chain view behind the wallet's tip therefore ends in a logged
   error and a retry.
-  [`zallet-core/src/components/sync.rs` § `address_request_bounds`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync.rs#L1257)
+  [`zallet-core/src/components/sync.rs` § `address_request_bounds`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync.rs#L1257)
 
 [The chain interface](../architecture/chain-interface.md) defines `ChainView`
 and the Zebra backend.
@@ -637,9 +643,9 @@ a coinbase transaction is not subject to it.
 | Consensus | The node rejects a block that breaks either rule. | Protocol specification |
 | Wallet database, address-based selection | The query used for selection by address and for `z_listunspent` excludes an output whose transaction has `tx_index` 0 and for which the [target height](../glossary.md#target-height) minus the mined height is below 100. | [`zcash_client_sqlite 0.24.0` `src/wallet/transparent.rs` § `excluding_immature_coinbase_outputs`](https://docs.rs/crate/zcash_client_sqlite/0.24.0/source/src/wallet/transparent.rs#L2369), [`zcash_client_sqlite 0.24.0` `src/wallet/transparent.rs` § `get_spendable_transparent_outputs_for_addresses`](https://docs.rs/crate/zcash_client_sqlite/0.24.0/source/src/wallet/transparent.rs#L2637) |
 | Wallet database, lookup by outpoint | `get_unspent_transparent_output` applies the maturity condition only to post-quantum outputs. A legacy coinbase output found by outpoint is not filtered by maturity there. | [`zcash_client_sqlite 0.24.0` `src/wallet/transparent.rs` § `get_wallet_transparent_output`](https://docs.rs/crate/zcash_client_sqlite/0.24.0/source/src/wallet/transparent.rs#L2450) |
-| Ordinary payments | The [spend policy](../glossary.md#spend-policy) that Zallet builds for a source excludes every transparent coinbase output that the wallet identifies as one. An output whose block position is unknown is treated as non-coinbase. | [`zallet-core/src/components/json_rpc/payments.rs` § `spend_policy_for`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/payments.rs#L230) |
-| `z_shieldcoinbase` | Selects only coinbase outputs and requires a shielded destination. The proposal has no [change output](../glossary.md#change-output). Maturity comes from the address-based query. | [`zallet-core/src/components/json_rpc/methods/z_shieldcoinbase.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/z_shieldcoinbase.rs#L159), [`zcash_client_backend 0.26.0` `src/data_api/wallet.rs` § `propose_shielding_coinbase`](https://docs.rs/crate/zcash_client_backend/0.26.0/source/src/data_api/wallet.rs#L1920) |
-| `z_listunspent` | Reports `generated` for every transparent output, and `blockstomaturity` as `COINBASE_MATURITY_BLOCKS` minus the confirmations, not below 0, for a coinbase output. | [`zallet-core/src/components/json_rpc/methods/list_unspent.rs` § `transparent_unspent_output`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/list_unspent.rs#L583) |
+| Ordinary payments | The [spend policy](../glossary.md#spend-policy) that Zallet builds for a source excludes every transparent coinbase output that the wallet identifies as one. An output whose block position is unknown is treated as non-coinbase. | [`zallet-core/src/components/json_rpc/payments.rs` § `spend_policy_for`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/payments.rs#L230) |
+| `z_shieldcoinbase` | Selects only coinbase outputs and requires a shielded destination. The proposal has no [change output](../glossary.md#change-output). Maturity comes from the address-based query. | [`zallet-core/src/components/json_rpc/methods/z_shieldcoinbase.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/z_shieldcoinbase.rs#L159), [`zcash_client_backend 0.26.0` `src/data_api/wallet.rs` § `propose_shielding_coinbase`](https://docs.rs/crate/zcash_client_backend/0.26.0/source/src/data_api/wallet.rs#L1920) |
+| `z_listunspent` | Reports `generated` for every transparent output, and `blockstomaturity` as `COINBASE_MATURITY_BLOCKS` minus the confirmations, not below 0, for a coinbase output. | [`zallet-core/src/components/json_rpc/methods/list_unspent.rs` § `transparent_unspent_output`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/list_unspent.rs#L583) |
 
 Consensus rejects a premature spend whichever wallet path selected it.
 
@@ -666,7 +672,7 @@ Two further statements are derived from the source:
   coinbase output has `blockstomaturity` 0. A unit test covers the rendering
   of `generated` and `blockstomaturity`; no test of the end-to-end listing was
   found.
-  [`zallet-core/src/components/json_rpc/methods/list_unspent.rs` § `transparent_unspent_output`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/list_unspent.rs#L583)
+  [`zallet-core/src/components/json_rpc/methods/list_unspent.rs` § `transparent_unspent_output`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/list_unspent.rs#L583)
 - `z_shieldcoinbase` does not apply the confirmations set in the Zallet
   configuration. The pinned function sets the target height to the wallet's
   chain tip plus one, uses the trusted depth of the crate's default
@@ -694,9 +700,9 @@ it: [ZIP 322](https://zips.z.cash/zip-0322) is Reserved.
 | Header byte | 31 plus the recovery identifier, range 31 to 34, meaning a compressed public key |
 | Verification | Recover the public key from the signature, derive its pay-to-public-key-hash address, compare with the given address |
 
-[`zallet-core/src/components/json_rpc/methods/verify_message.rs` § `MESSAGE_MAGIC`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/verify_message.rs#L18),
-[`zallet-core/src/components/json_rpc/methods/verify_message.rs` § `message_hash`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/verify_message.rs#L38),
-[`zallet-core/src/components/json_rpc/methods/sign_message.rs` § `sign_message_with_key`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/sign_message.rs#L178)
+[`zallet-core/src/components/json_rpc/methods/verify_message.rs` § `MESSAGE_MAGIC`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/verify_message.rs#L18),
+[`zallet-core/src/components/json_rpc/methods/verify_message.rs` § `message_hash`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/verify_message.rs#L38),
+[`zallet-core/src/components/json_rpc/methods/sign_message.rs` § `sign_message_with_key`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/sign_message.rs#L183)
 The prefix equals that of `zcashd`.
 [`zcashd` `src/main.cpp` § `strMessageMagic`](https://github.com/zcash/zcash/blob/558f686599586f55def3db86955d74d3be44605e/src/main.cpp#L145)
 
@@ -709,13 +715,14 @@ Which keys `signmessage` uses, in the order of the checks:
 | Pay-to-public-key-hash, not known to any account | Error "Unknown address" | Wallet |
 | Derived, ephemeral scope | Error "Private key not available" | Wallet |
 | Derived, external or internal scope, account without seed derivation metadata | Error "Private key not available" | Wallet |
+| Derived, external or internal scope, account whose derivation has a [legacy address index](../glossary.md#legacy-sapling-child-account) | Error -4 "Account-level key derivation is not supported for legacy Sapling child accounts." | Wallet |
 | Derived, external or internal scope, seed-derived account | The key is derived from the decrypted seed at the recorded scope and index. | Wallet |
 | Imported public key with a stored private key | The standalone key is decrypted from the keystore. | Wallet, feature `transparent-key-import` |
 | Imported public key without a stored private key, or address imported without key material | Error "Private key not available" | Wallet, feature `transparent-key-import` |
 
 When a key is obtained, Zallet checks that it yields the address, returns
 "Sign failed" otherwise, and signs.
-[`zallet-core/src/components/json_rpc/methods/sign_message.rs` § `get_transparent_secret_key`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/sign_message.rs#L67)
+[`zallet-core/src/components/json_rpc/methods/sign_message.rs` § `get_transparent_secret_key`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/sign_message.rs#L70)
 
 `signmessage` has no check of the [keystore lock](../glossary.md#keystore-lock) of its
 own. A locked keystore surfaces as an error from decryption. The handler is
@@ -724,7 +731,7 @@ the error's full display text, which carries further lines, with "Wallet is
 locked", so at the baseline the error is returned with
 `LegacyCode::Database` (-20). See
 [Operations and diagnosis](../architecture/operations-and-diagnosis.md).
-[`zallet-core/src/components/json_rpc/methods/sign_message.rs` § `map_wallet_locked_error`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/sign_message.rs#L164)
+[`zallet-core/src/components/json_rpc/methods/sign_message.rs` § `map_wallet_locked_error`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/sign_message.rs#L169)
 [The keystore](../architecture/keystore.md) describes the lock.
 
 `verifymessage` is available in every build and reads no wallet state.
@@ -740,15 +747,15 @@ locked", so at the baseline the error is returned with
 | Recovery fails | `false` |
 | Recovered address differs | `false` |
 
-[`zallet-core/src/components/json_rpc/methods/verify_message.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/verify_message.rs#L61)
+[`zallet-core/src/components/json_rpc/methods/verify_message.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/verify_message.rs#L61)
 
 ## Related address methods
 
 | Method | Behaviour | Build | Source |
 |---|---|---|---|
-| `validateaddress` | Decodes a transparent address only. Returns `isvalid`, and for a valid address `address`, `scriptPubKey` and `isscript`. Reads no wallet state. | All | [`zallet-core/src/components/json_rpc/methods/validate_address.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/validate_address.rs#L40) |
-| `decodescript` | Classifies a script as in [Script kinds](#script-kinds) and returns the pay-to-script-hash address of the script itself as `p2sh`. | All | [`zallet-core/src/components/json_rpc/methods/decode_script.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/decode_script.rs#L60) |
-| `z_listunspent` | Lists transparent outputs with the notes. The transparent rows come from the address-based selection query over the external and internal receivers of each account, and its imported receivers with feature `transparent-key-import`, so they exclude ephemeral receivers, known immature coinbase outputs and the other outputs that query filters. The `addresses` parameter restricts only the notes, not the transparent rows, and `include_watchonly` is ignored. There is no `listunspent`. | Wallet | [`zallet-core/src/components/json_rpc/methods/list_unspent.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/list_unspent.rs#L159) |
+| `validateaddress` | Decodes a transparent address only. Returns `isvalid`, and for a valid address `address`, `scriptPubKey` and `isscript`. Reads no wallet state. | All | [`zallet-core/src/components/json_rpc/methods/validate_address.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/validate_address.rs#L40) |
+| `decodescript` | Classifies a script as in [Script kinds](#script-kinds) and returns the pay-to-script-hash address of the script itself as `p2sh`. | All | [`zallet-core/src/components/json_rpc/methods/decode_script.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/decode_script.rs#L60) |
+| `z_listunspent` | Lists transparent outputs with the notes. The transparent rows come from the address-based selection query over the external and internal receivers of each account, and its imported receivers with feature `transparent-key-import`, so they exclude ephemeral receivers, known immature coinbase outputs and the other outputs that query filters. The `addresses` parameter restricts only the notes, not the transparent rows, and `include_watchonly` is ignored. There is no `listunspent`. | Wallet | [`zallet-core/src/components/json_rpc/methods/list_unspent.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/list_unspent.rs#L159) |
 
 [The JSON-RPC interface](../architecture/json-rpc.md) covers registration by
 build, and [JSON-RPC methods](../zcashd-gap/rpc.md) compares each method with
@@ -758,30 +765,30 @@ build, and [JSON-RPC methods](../zcashd-gap/rpc.md) compares each method with
 
 | Concept | Location | Build |
 |---|---|---|
-| Map from transparent address to account, used by the scan | [`zallet-core/src/components/sync/steps.rs` § `scan_blocks`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync/steps.rs#L134), [`zallet-core/src/components/sync/steps.rs` § `scan_block`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync/steps.rs#L238) | All |
-| Servicing of spend requests | [`zallet-core/src/components/sync.rs` § `data_requests`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync.rs#L1347) | All |
-| Address path of spend detection | [`zallet-core/src/components/sync.rs` § `service_address_request`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync.rs#L1281) | All, without `spend-index` |
-| Spend status type | [`zallet-core/src/components/chain.rs` § `SpendStatus`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/chain.rs#L873) | `spend-index` |
-| Spend status from Zebra | [`backends/zebra/src/chain.rs` § `outpoint_spend_status`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/backends/zebra/src/chain.rs#L590) | Zebra backend |
-| Feature definition | [`zallet-core/Cargo.toml` § `spend-index`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/Cargo.toml#L186) | Not applicable |
-| Spend policy for a transparent source, coinbase excluded | [`zallet-core/src/components/json_rpc/payments.rs` § `spend_policy_for`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/payments.rs#L230) | Wallet |
-| [Dust](../glossary.md#dust) floor for a transparent recipient | [`zallet-core/src/components/json_rpc/payments.rs` § `TRANSPARENT_DUST_THRESHOLD`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/payments.rs#L94) | Wallet |
-| Verification of transparent outputs of a built transaction | [`zallet-core/src/components/json_rpc/payments.rs` § `check_transparent_outputs`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/payments.rs#L1422) | Wallet |
-| Shielding of coinbase outputs | [`zallet-core/src/components/json_rpc/methods/z_shieldcoinbase.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/z_shieldcoinbase.rs#L159) | Wallet |
-| Listing of unspent outputs | [`zallet-core/src/components/json_rpc/methods/list_unspent.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/list_unspent.rs#L159) | Wallet |
-| Address generation and the gap limit error | [`zallet-core/src/components/json_rpc/methods/get_address_for_account.rs` § `map_sqlite_error`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/get_address_for_account.rs#L262) | All; the check of the seed's backup applies in the wallet build |
-| Listing of addresses by scope | [`zallet-core/src/components/json_rpc/methods/list_addresses.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/list_addresses.rs#L136) | All |
-| Import of a public key or redeem script | [`zallet-core/src/components/json_rpc/methods/z_import_address.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/z_import_address.rs#L42) | Wallet, `transparent-key-import` |
-| Keys for imported addresses when sending | [`zallet-core/src/components/json_rpc/utils.rs` § `standalone_transparent_receivers`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/utils.rs#L113) | Wallet, `transparent-key-import` |
-| Message signing | [`zallet-core/src/components/json_rpc/methods/sign_message.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/sign_message.rs#L40) | Wallet |
-| Message verification | [`zallet-core/src/components/json_rpc/methods/verify_message.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/verify_message.rs#L61) | All |
-| Script decoding | [`zallet-core/src/components/json_rpc/methods/decode_script.rs` § `script_to_json`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/decode_script.rs#L75) | All |
-| TEX conversion | [`zallet-core/src/components/json_rpc/methods/convert_tex.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/convert_tex.rs#L26) | All |
-| Address validation | [`zallet-core/src/components/json_rpc/methods/validate_address.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/validate_address.rs#L40) | All |
+| Map from transparent address to account, used by the scan | [`zallet-core/src/components/sync/steps.rs` § `scan_blocks`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync/steps.rs#L134), [`zallet-core/src/components/sync/steps.rs` § `scan_block`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync/steps.rs#L238) | All |
+| Servicing of spend requests | [`zallet-core/src/components/sync.rs` § `data_requests`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync.rs#L1347) | All |
+| Address path of spend detection | [`zallet-core/src/components/sync.rs` § `service_address_request`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync.rs#L1281) | All, without `spend-index` |
+| Spend status type | [`zallet-core/src/components/chain.rs` § `SpendStatus`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/chain.rs#L873) | `spend-index` |
+| Spend status from Zebra | [`backends/zebra/src/chain.rs` § `outpoint_spend_status`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/backends/zebra/src/chain.rs#L590) | Zebra backend |
+| Feature definition | [`zallet-core/Cargo.toml` § `spend-index`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/Cargo.toml#L188) | Not applicable |
+| Spend policy for a transparent source, coinbase excluded | [`zallet-core/src/components/json_rpc/payments.rs` § `spend_policy_for`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/payments.rs#L230) | Wallet |
+| [Dust](../glossary.md#dust) floor for a transparent recipient | [`zallet-core/src/components/json_rpc/payments.rs` § `TRANSPARENT_DUST_THRESHOLD`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/payments.rs#L94) | Wallet |
+| Verification of transparent outputs of a built transaction | [`zallet-core/src/components/json_rpc/payments.rs` § `check_transparent_outputs`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/payments.rs#L1440) | Wallet |
+| Shielding of coinbase outputs | [`zallet-core/src/components/json_rpc/methods/z_shieldcoinbase.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/z_shieldcoinbase.rs#L159) | Wallet |
+| Listing of unspent outputs | [`zallet-core/src/components/json_rpc/methods/list_unspent.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/list_unspent.rs#L159) | Wallet |
+| Address generation and the gap limit error | [`zallet-core/src/components/json_rpc/methods/get_address_for_account.rs` § `map_sqlite_error`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/get_address_for_account.rs#L262) | All; the check of the seed's backup applies in the wallet build |
+| Listing of addresses by scope | [`zallet-core/src/components/json_rpc/methods/list_addresses.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/list_addresses.rs#L157) | All |
+| Import of a public key or redeem script | [`zallet-core/src/components/json_rpc/methods/z_import_address.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/z_import_address.rs#L42) | Wallet, `transparent-key-import` |
+| Keys for imported addresses when sending | [`zallet-core/src/components/json_rpc/utils.rs` § `standalone_transparent_receivers`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/utils.rs#L115) | Wallet, `transparent-key-import` |
+| Message signing | [`zallet-core/src/components/json_rpc/methods/sign_message.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/sign_message.rs#L43) | Wallet |
+| Message verification | [`zallet-core/src/components/json_rpc/methods/verify_message.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/verify_message.rs#L61) | All |
+| Script decoding | [`zallet-core/src/components/json_rpc/methods/decode_script.rs` § `script_to_json`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/decode_script.rs#L75) | All |
+| TEX conversion | [`zallet-core/src/components/json_rpc/methods/convert_tex.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/convert_tex.rs#L26) | All |
+| Address validation | [`zallet-core/src/components/json_rpc/methods/validate_address.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/validate_address.rs#L40) | All |
 | Tables for outputs and spends | [`zcash_client_sqlite 0.24.0` `src/wallet/db.rs` § `TABLE_TRANSPARENT_RECEIVED_OUTPUTS`](https://docs.rs/crate/zcash_client_sqlite/0.24.0/source/src/wallet/db.rs#L920); see [Data model](../architecture/data-model.md) | Dependency |
 
 The registration of the address methods is in the trait shared by both builds.
-[`zallet-core/src/components/json_rpc/methods.rs` § `Rpc`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods.rs#L123)
+[`zallet-core/src/components/json_rpc/methods.rs` § `Rpc`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods.rs#L123)
 The dust floor in the table is treated in
 [Fees and wallet policy](fees-and-policy.md).
 

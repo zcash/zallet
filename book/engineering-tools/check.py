@@ -31,7 +31,7 @@ import subprocess
 import sys
 from collections import defaultdict
 
-ZALLET_COMMIT = "affd7070e504a43aea273197450c25617f6f6ed6"
+ZALLET_COMMIT = "60175376b95cbab0cb833b6d3258b236aba390c8"
 ZCASHD_COMMIT = "558f686599586f55def3db86955d74d3be44605e"
 
 TOOLS = os.path.dirname(os.path.abspath(__file__))
@@ -486,7 +486,7 @@ def check_template(all_pages: list[str]) -> None:
                     err(page, f"missing section: {section}")
             if not re.search(r"^Status:\s+(Stub|Draft|Reviewed|Verified)\b", raw, flags=re.M):
                 err(page, "missing or invalid Status line")
-            if "affd707" not in raw:
+            if ZALLET_COMMIT[:7] not in raw:
                 err(page, "missing Baseline")
         if rel != "conventions.md" and re.search(r"(?<![\w-])(MUST|SHOULD|SHALL)(?![\w-])", text):
             if "references.md#bcp-14" not in raw:

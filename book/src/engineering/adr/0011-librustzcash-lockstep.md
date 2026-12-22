@@ -1,6 +1,6 @@
 # ADR 0011. The wallet crates resolve identically in every lockfile
 
-Status: Reconstructed. Baseline: Zallet v0.1.0-beta.5 (affd707).
+Status: Reconstructed. Baseline: Zallet 6017537 (v0.1.0-beta.5 plus 4 commits).
 
 Evidence reviewed against source on 2026-12-17.
 
@@ -16,7 +16,7 @@ so that its [Zebra](../glossary.md#zebra) crates can diverge. Every [backend bin
 [schema migrations](../glossary.md#schema-migration) belong to
 `zcash_client_sqlite`; Zallet owns the schema and migrations of its own
 `ext_zallet_*` tables
-([`zallet-core/src/components/database/ext/migrations/initial_setup.rs` § `ext_zallet_db_wallet_metadata`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/database/ext/migrations/initial_setup.rs#L34)).
+([`zallet-core/src/components/database/ext/migrations/initial_setup.rs` § `ext_zallet_db_wallet_metadata`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/database/ext/migrations/initial_setup.rs#L34)).
 The header of the check script states the risk: "a
 drifted zcash_client_sqlite (or rusqlite, or any other wallet-critical crate)
 could apply different schema migrations depending on which binary ran first."
@@ -46,8 +46,8 @@ by `zebra-chain` through `zcash_history`; the filter removes every
 `zcash_encoding` entry with that version prefix from both lockfiles before
 comparison, whichever dependency introduced it. At the baseline only the
 backend lockfile contains that version
-([`utils/check-lockstep.sh` § `CHAIN_SOURCE_ONLY`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/utils/check-lockstep.sh#L68);
-[`utils/check-lockstep.sh` § `lockstep_crates`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/utils/check-lockstep.sh#L131)).
+([`utils/check-lockstep.sh` § `CHAIN_SOURCE_ONLY`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/utils/check-lockstep.sh#L68);
+[`utils/check-lockstep.sh` § `lockstep_crates`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/utils/check-lockstep.sh#L131)).
 
 ## Consequences
 
@@ -98,12 +98,12 @@ Neutral:
 
 ## Evidence
 
-- [`utils/check-lockstep.sh` § `zcash_client_sqlite`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/utils/check-lockstep.sh#L10):
+- [`utils/check-lockstep.sh` § `zcash_client_sqlite`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/utils/check-lockstep.sh#L10):
   the header quoted above.
-- [`utils/check-lockstep.sh` § `WALLET_CRATES`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/utils/check-lockstep.sh#L35).
-- [`AGENTS.md` § `check-lockstep.sh`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/AGENTS.md#L127):
+- [`utils/check-lockstep.sh` § `WALLET_CRATES`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/utils/check-lockstep.sh#L35).
+- [`AGENTS.md` § `check-lockstep.sh`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/AGENTS.md#L127):
   the contributor rule.
-- [`zallet-core/CHANGELOG.md` § `backend seam`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/CHANGELOG.md#L128):
+- [`zallet-core/CHANGELOG.md` § `backend seam`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/CHANGELOG.md#L128):
   `0.1.0-beta.2`.
 - [Commit `1f23229`](https://github.com/zcash/zallet/commit/1f232290a200a73ea43cc5087dcdc62c44b6c8a4):
   adds the check; its message states that "all three binaries open the same

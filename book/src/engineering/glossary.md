@@ -1,6 +1,6 @@
 # Glossary
 
-Status: Reviewed. Baseline: Zallet v0.1.0-beta.5 (affd707).
+Status: Reviewed. Baseline: Zallet 6017537 (v0.1.0-beta.5 plus 4 commits).
 
 This page defines every term and acronym that the engineering guide uses. It
 is the only place where a term is defined. Every other page links a term to
@@ -45,7 +45,7 @@ to the previous rules.
 Source: [ZIP 200](https://zips.z.cash/zip-0200#specification), "Specification",
 `ACTIVATION_HEIGHT` (Final).
 
-In Zallet: [`zallet-core/src/network.rs` § `Network::activation_height`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/network.rs#L82).
+In Zallet: [`zallet-core/src/network.rs` § `Network::activation_height`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/network.rs#L82).
 
 ### Best chain
 
@@ -128,7 +128,7 @@ earlier leaves.
 Source: [`incrementalmerkletree 0.9.2` `src/frontier.rs` § `NonEmptyFrontier`](https://docs.rs/crate/incrementalmerkletree/0.9.2/source/src/frontier.rs#L38);
 [`incrementalmerkletree 0.9.2` `src/frontier.rs` § `Frontier`](https://docs.rs/crate/incrementalmerkletree/0.9.2/source/src/frontier.rs#L654).
 
-In Zallet: [`zallet-core/src/components/chain.rs` § `ChainView::tree_state_as_of`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/chain.rs#L654).
+In Zallet: [`zallet-core/src/components/chain.rs` § `ChainView::tree_state_as_of`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/chain.rs#L654).
 
 ### Funding stream
 
@@ -172,7 +172,7 @@ that [NU6.3](#network-upgrade) introduces, with its own
 Source: [ZIP 229](https://zips.z.cash/zip-0229#terminology), "Terminology" (Final);
 [ZIP 2005](https://zips.z.cash/zip-2005#abstract), "Abstract" (Final).
 
-In Zallet: [`zallet-core/src/components/chain.rs` § `TreePool::Ironwood`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/chain.rs#L563).
+In Zallet: [`zallet-core/src/components/chain.rs` § `TreePool::Ironwood`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/chain.rs#L563).
 
 ### Memo
 
@@ -192,7 +192,7 @@ Source: [Protocol specification](references.md#protocol-specification),
 [ZIP 302](https://zips.z.cash/zip-0302#specification), "Specification" (Draft);
 [ZIP 213](https://zips.z.cash/zip-0213#specification), "Specification" (Final).
 
-In Zallet: [`zallet-core/src/components/json_rpc/payments.rs` § `parse_memo`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/payments.rs#L1108).
+In Zallet: [`zallet-core/src/components/json_rpc/payments.rs` § `parse_memo`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/payments.rs#L1108).
 
 ### Network Sustainability Mechanism
 
@@ -230,7 +230,7 @@ Source: [ZIP 200](https://zips.z.cash/zip-0200#terminology), "Terminology" (Fina
 [Protocol specification](references.md#protocol-specification),
 [Network Upgrades](https://zips.z.cash/protocol/protocol.pdf#networkupgrades).
 
-In Zallet: [`zallet-core/src/network.rs` § `NETWORK_UPGRADES`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/network.rs#L22).
+In Zallet: [`zallet-core/src/network.rs` § `NETWORK_UPGRADES`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/network.rs#L22).
 
 ### Note commitment
 
@@ -256,7 +256,7 @@ no other tree is in view.
 Source: [Protocol specification](references.md#protocol-specification),
 [Note Commitment Trees](https://zips.z.cash/protocol/protocol.pdf#notecommitmenttrees).
 
-In Zallet: [`zallet-core/src/components/chain.rs` § `TreePool`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/chain.rs#L563).
+In Zallet: [`zallet-core/src/components/chain.rs` § `TreePool`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/chain.rs#L563).
 
 ### Note plaintext
 
@@ -335,7 +335,7 @@ Source: [ZIP 229](https://zips.z.cash/zip-0229#terminology), "Terminology" (Fina
 [ZIP 2006](https://zips.z.cash/zip-2006#requirements), "Requirements" (Final);
 [ZIP 2006](https://zips.z.cash/zip-2006#consensusrules), "Consensus rules" (Final).
 
-In Zallet: [`zallet-core/src/components/chain.rs` § `TreePool::Orchard`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/chain.rs#L563).
+In Zallet: [`zallet-core/src/components/chain.rs` § `TreePool::Orchard`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/chain.rs#L563).
 
 ### Orchard protocol
 
@@ -377,7 +377,7 @@ Source: [Protocol specification](references.md#protocol-specification),
 [Shielded Pools and Notes](https://zips.z.cash/protocol/protocol.pdf#notes) and
 [Spend Transfers, Output Transfers, and their Descriptions](https://zips.z.cash/protocol/protocol.pdf#spendsandoutputs).
 
-In Zallet: [`zallet-core/src/components/chain.rs` § `TreePool::Sapling`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/chain.rs#L563).
+In Zallet: [`zallet-core/src/components/chain.rs` § `TreePool::Sapling`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/chain.rs#L563).
 
 ### Shielded note
 
@@ -414,7 +414,7 @@ Source: [Protocol specification](references.md#protocol-specification),
 [Note Plaintexts and Memo Fields](https://zips.z.cash/protocol/protocol.pdf#noteptconcept);
 [ZIP 213](https://zips.z.cash/zip-0213#specification), "Specification" (Final).
 
-In Zallet: [`zallet-core/src/components/chain.rs` § `TreePool`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/chain.rs#L563).
+In Zallet: [`zallet-core/src/components/chain.rs` § `TreePool`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/chain.rs#L563).
 
 ### Shielded protocol
 
@@ -512,7 +512,7 @@ Source: [Protocol specification](references.md#protocol-specification),
 [Block Chain Scanning (Sapling and Orchard)](https://zips.z.cash/protocol/protocol.pdf#scan) and
 [Decryption using an Incoming Viewing Key (Sapling and Orchard)](https://zips.z.cash/protocol/protocol.pdf#decryptivk).
 
-In Zallet: [`zallet-core/src/components/sync/steps.rs` § `scan_block`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync/steps.rs#L238).
+In Zallet: [`zallet-core/src/components/sync/steps.rs` § `scan_block`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync/steps.rs#L238).
 
 ### Turnstile
 
@@ -530,7 +530,7 @@ Source: [ZIP 209](https://zips.z.cash/zip-0209#specification), "Specification" (
 [ZIP 2006](https://zips.z.cash/zip-2006#consensusrules), "Consensus rules" (Final);
 [ZIP 219](https://zips.z.cash/zip-0219#consensusrules), "Consensus rules" (Draft).
 
-In Zallet: [`zallet-core/src/components/json_rpc/payments.rs` § `check_sapling_pool_deposit`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/payments.rs#L861).
+In Zallet: [`zallet-core/src/components/json_rpc/payments.rs` § `check_sapling_pool_deposit`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/payments.rs#L861).
 
 ### Value balance
 
@@ -578,7 +578,7 @@ Source: [Protocol specification](references.md#protocol-specification),
 [Merkle Path Validity](https://zips.z.cash/protocol/protocol.pdf#merklepath);
 [`incrementalmerkletree 0.9.2` `src/lib.rs` § `MerklePath`](https://docs.rs/crate/incrementalmerkletree/0.9.2/source/src/lib.rs#L619).
 
-In Zallet: [`zallet-core/src/components/database/connection.rs` § `DbConnection::check_witnesses`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/database/connection.rs#L249).
+In Zallet: [`zallet-core/src/components/database/connection.rs` § `DbConnection::check_witnesses`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/database/connection.rs#L249).
 
 ### Zatoshi
 
@@ -616,7 +616,7 @@ the guide writes "network" after the first mention.
 Source: [Protocol specification](references.md#protocol-specification),
 [Mainnet and Testnet](https://zips.z.cash/protocol/protocol.pdf#networks).
 
-In Zallet: [`zallet-core/src/network.rs` § `Network`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/network.rs#L11).
+In Zallet: [`zallet-core/src/network.rs` § `Network`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/network.rs#L11).
 
 ### Zcash protocol specification
 
@@ -655,7 +655,7 @@ Source: [Protocol specification](references.md#protocol-specification),
 [Zk-SNARK Statements](https://zips.z.cash/protocol/protocol.pdf#snarkstatements);
 [ZIP 374](https://zips.z.cash/zip-0374#prover), "Prover" (Revision 0 Draft).
 
-In Zallet: [`zallet-core/src/components/json_rpc/methods/pczt_common.rs` § `PROVING_SLOTS`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/pczt_common.rs#L165).
+In Zallet: [`zallet-core/src/components/json_rpc/methods/pczt_common.rs` § `PROVING_SLOTS`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/pczt_common.rs#L165).
 
 ## Keys and addresses
 
@@ -687,7 +687,7 @@ Source: [ZIP 316](https://zips.z.cash/zip-0316#encoding-of-unified-full-incoming
 "Encoding of Unified Full/Incoming Viewing Keys" (Revision 0 Active);
 [`sapling-crypto 0.10.0` `src/zip32.rs` § `DiversifiableFullViewingKey`](https://docs.rs/crate/sapling-crypto/0.10.0/source/src/zip32.rs#L798).
 
-In Zallet: [`zallet-core/src/components/keystore.rs` § `KeyStore::encrypt_standalone_sapling_key`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/keystore.rs#L820).
+In Zallet: [`zallet-core/src/components/keystore.rs` § `KeyStore::encrypt_standalone_sapling_key`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/keystore.rs#L820).
 
 ### Diversifier
 
@@ -715,7 +715,7 @@ Source: [ZIP 32](https://zips.z.cash/zip-0032#sapling-diversifier-derivation),
 [ZIP 316](https://zips.z.cash/zip-0316#deriving-a-unified-address-from-a-uivk),
 "Deriving a Unified Address from a UIVK" (Revision 0 Active).
 
-In Zallet: [`zallet-core/src/components/json_rpc/utils.rs` § `parse_diversifier_index`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/utils.rs#L372).
+In Zallet: [`zallet-core/src/components/json_rpc/utils.rs` § `parse_diversifier_index`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/utils.rs#L393).
 
 ### Ephemeral address
 
@@ -735,7 +735,7 @@ Source: [ZIP 320](https://zips.z.cash/zip-0320#design-considerations-for-senders
 "Design considerations for Senders" (Active);
 [`zcash_keys 0.18.1` `src/keys/transparent.rs` § `TransparentKeyScope::EPHEMERAL`](https://docs.rs/crate/zcash_keys/0.18.1/source/src/keys/transparent.rs#L405).
 
-In Zallet: [`zallet-core/src/components/json_rpc/payments.rs` § `check_transparent_outputs`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/payments.rs#L1422).
+In Zallet: [`zallet-core/src/components/json_rpc/payments.rs` § `check_transparent_outputs`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/payments.rs#L1440).
 
 ### F4Jumble
 
@@ -792,7 +792,7 @@ Source: [BIP 44](references.md#bip-44);
 [`zcash_client_sqlite 0.24.0` `src/wallet/transparent.rs` § `watch_window`](https://docs.rs/crate/zcash_client_sqlite/0.24.0/source/src/wallet/transparent.rs#L832);
 [`zcash_client_sqlite 0.24.0` `src/wallet/transparent.rs` § `issue_window`](https://docs.rs/crate/zcash_client_sqlite/0.24.0/source/src/wallet/transparent.rs#L886).
 
-In Zallet: [`zallet-core/src/components/json_rpc/methods/get_address_for_account.rs` § `ReachedGapLimit`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/get_address_for_account.rs#L274).
+In Zallet: [`zallet-core/src/components/json_rpc/methods/get_address_for_account.rs` § `ReachedGapLimit`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/get_address_for_account.rs#L274).
 
 ### Hierarchical derivation
 
@@ -839,7 +839,7 @@ Source: [ZIP 32](https://zips.z.cash/zip-0032#sapling-internal-key-derivation),
 [`zip32 0.3.0` `src/lib.rs` § `Scope`](https://docs.rs/crate/zip32/0.3.0/source/src/lib.rs#L346);
 [`zcash_keys 0.18.1` `src/keys/transparent.rs` § `TransparentKeyScope`](https://docs.rs/crate/zcash_keys/0.18.1/source/src/keys/transparent.rs#L380).
 
-In Zallet: [`zallet-core/src/components/json_rpc/methods/pczt_common.rs` § `encode_key_scope`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/pczt_common.rs#L80).
+In Zallet: [`zallet-core/src/components/json_rpc/methods/pczt_common.rs` § `encode_key_scope`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/pczt_common.rs#L80).
 
 ### Legacy account
 
@@ -850,16 +850,46 @@ The [wallet account](#wallet-account) at account index `0x7FFFFFFF` of a
 the new transparent addresses of its pre-account methods at this account
 index under BIP 44, and their new Sapling addresses at the nonstandard path
 `m/32'/coin_type'/0x7FFFFFFF'/address_index'`; Sprout keys, imported keys and
-keys created before 4.7.0 are not derived there. The account stands for the
-funds that zcashd managed outside its numbered accounts. An account index
-supplied by a caller of Zallet is below this value.
+keys created before 4.7.0 are not derived there. In zcashd the account stands
+for the funds managed outside its numbered accounts. In a migrated Zallet
+wallet it holds the transparent part of them, and a Sapling key that no other
+imported account already covers has an account of its own, such as a
+[legacy Sapling child account](#legacy-sapling-child-account). The legacy
+account cannot be selected by number: Zallet accepts only a lower index there.
+`z_recoveraccounts`, which takes the index to derive, accepts `0x7FFFFFFF`.
 
 Source: [ZIP 32](https://zips.z.cash/zip-0032#sapling-key-path), "Sapling key path" (Final);
 [`zcashd` `src/zcash/address/zip32.h` § `ZCASH_LEGACY_ACCOUNT`](https://github.com/zcash/zcash/blob/558f686599586f55def3db86955d74d3be44605e/src/zcash/address/zip32.h#L76);
 [`zcashd` `src/wallet/wallet.cpp` § `GenerateNewKey`](https://github.com/zcash/zcash/blob/558f686599586f55def3db86955d74d3be44605e/src/wallet/wallet.cpp#L330);
 [`zcash_keys 0.18.1` `src/keys/zcashd.rs` § `Post470LegacySapling`](https://docs.rs/crate/zcash_keys/0.18.1/source/src/keys/zcashd.rs#L81).
 
-In Zallet: [`zallet-core/src/components/json_rpc/utils.rs` § `ZCASH_LEGACY_ACCOUNT`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/utils.rs#L47).
+In Zallet: [`zallet-core/src/components/json_rpc/utils.rs` § `ZCASH_LEGACY_ACCOUNT`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/utils.rs#L49);
+[`zallet-core/src/components/json_rpc/methods/recover_accounts.rs` § `zip32_account_index`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/recover_accounts.rs#L86).
+
+### Legacy Sapling child account
+
+Aliases: legacy Sapling child, legacy address index.
+
+A [wallet account](#wallet-account) that represents one Sapling key derived
+at the path `m/32'/coin_type'/0x7FFFFFFF'/address_index'`, a hardened child
+of the Sapling key of the [legacy account](#legacy-account), and not that
+account itself. [zcashd](#zcashd) derived such a key for each new Sapling
+address of `z_getnewaddress` from version 4.7.0. The account's recorded
+derivation has the [seed fingerprint](#seed-fingerprint) and account index of
+the legacy account, and in addition the child index, which Zallet reports as
+`legacy_address_index` in place of an account number. A caller names the
+account by UUID or, where a method takes an address, by one of its addresses,
+and never by number. It is not the
+[legacy pool account](#legacy-pool-account). At this baseline Zallet detects
+its funds but refuses with −4 to spend them, to create a
+[partially created Zcash transaction](#partially-created-zcash-transaction)
+from them, or to export the Sapling extended full viewing key.
+
+Source: [`zcash_keys 0.18.1` `src/keys/zcashd.rs` § `Post470LegacySapling`](https://docs.rs/crate/zcash_keys/0.18.1/source/src/keys/zcashd.rs#L81);
+[`zewif-zcashd 0.1.0-rc.9` `src/migrate/accounts.rs` § `sapling_key_source`](https://docs.rs/crate/zewif-zcashd/0.1.0-rc.9/source/src/migrate/accounts.rs#L488).
+
+In Zallet: [`zallet-core/src/components/json_rpc/utils.rs` § `ensure_account_level_derivation`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/utils.rs#L292);
+[`zallet-core/src/components/json_rpc/methods/list_accounts.rs` § `legacy_address_index`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/list_accounts.rs#L136).
 
 ### Mnemonic phrase
 
@@ -871,7 +901,7 @@ generates phrases of 24 words and derives the seed with an empty passphrase.
 
 Source: [BIP 39](references.md#bip-39).
 
-In Zallet: [`zallet-core/src/components/keystore.rs` § `KeyStore::encrypt_and_store_mnemonic`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/keystore.rs#L638).
+In Zallet: [`zallet-core/src/components/keystore.rs` § `KeyStore::encrypt_and_store_mnemonic`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/keystore.rs#L638).
 
 ### Outgoing viewing key
 
@@ -925,7 +955,7 @@ receiver.
 Source: [ZIP 273](https://zips.z.cash/zip-0273#unifiedaddressreceiver), "Unified Address receiver"
 (Draft).
 
-In Zallet: [`zallet-core/src/components/json_rpc/payments.rs` § `propose_and_check`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/payments.rs#L284).
+In Zallet: [`zallet-core/src/components/json_rpc/payments.rs` § `propose_and_check`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/payments.rs#L284).
 
 ### Proof generation key
 
@@ -947,7 +977,7 @@ Source: [Protocol specification](references.md#protocol-specification),
 [Sapling Key Components](https://zips.z.cash/protocol/protocol.pdf#saplingkeycomponents);
 [`sapling-crypto 0.10.0` `src/keys.rs` § `ProofGenerationKey`](https://docs.rs/crate/sapling-crypto/0.10.0/source/src/keys.rs#L439).
 
-In Zallet: [`zallet-core/src/components/json_rpc/methods/pczt_create.rs` § `build_pczt`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/pczt_create.rs#L178).
+In Zallet: [`zallet-core/src/components/json_rpc/methods/pczt_create.rs` § `build_pczt`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/pczt_create.rs#L179).
 
 ### Receiver
 
@@ -972,19 +1002,23 @@ of them.
 Source: [Protocol specification](references.md#protocol-specification),
 [Bitcoin Improvement Proposals](https://zips.z.cash/protocol/protocol.pdf#bips) (BIP 16 applies from genesis).
 
-In Zallet: [`zallet-core/src/components/json_rpc/utils.rs` § `multisig_pubkeys`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/utils.rs#L194).
+In Zallet: [`zallet-core/src/components/json_rpc/utils.rs` § `multisig_pubkeys`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/utils.rs#L196).
 
 ### Seed fingerprint
 
 A 32-byte identifier of a [wallet seed](#wallet-seed): the BLAKE2b-256 hash,
 with personalization `Zcash_HD_Seed_FP`, of the seed prefixed with its length.
 It identifies a seed without revealing it, and Zallet uses it as the key of
-stored seeds and, with the account index, as the identity of a derived
-[wallet account](#wallet-account).
+stored seeds. With the account index, and the child index of a
+[legacy Sapling child account](#legacy-sapling-child-account), it identifies
+a [wallet account](#wallet-account) with a recorded derivation in the wallet
+database; without the child index it does not distinguish such an account from
+its parent or its siblings.
 
-Source: [ZIP 32](https://zips.z.cash/zip-0032#seed-fingerprints), "Seed Fingerprints" (Final).
+Source: [ZIP 32](https://zips.z.cash/zip-0032#seed-fingerprints), "Seed Fingerprints" (Final);
+[`zcash_client_sqlite 0.24.0` `src/wallet/db.rs` § `INDEX_HD_ACCOUNT`](https://docs.rs/crate/zcash_client_sqlite/0.24.0/source/src/wallet/db.rs#L125).
 
-In Zallet: [`zallet-core/src/components/keystore.rs` § `seed_matches_fingerprint`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/keystore.rs#L1366).
+In Zallet: [`zallet-core/src/components/keystore.rs` § `seed_matches_fingerprint`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/keystore.rs#L1366).
 
 ### Shielded payment address
 
@@ -1015,8 +1049,8 @@ compressed public keys, as `signmessage` and `verifymessage`.
 Source: [`zcashd` `src/rpc/misc.cpp` § `verifymessage`](https://github.com/zcash/zcash/blob/558f686599586f55def3db86955d74d3be44605e/src/rpc/misc.cpp#L447);
 [`zcashd` `src/main.cpp` § `strMessageMagic`](https://github.com/zcash/zcash/blob/558f686599586f55def3db86955d74d3be44605e/src/main.cpp#L145).
 
-In Zallet: [`zallet-core/src/components/json_rpc/methods/verify_message.rs` § `MESSAGE_MAGIC`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/verify_message.rs#L18);
-[`zallet-core/src/components/json_rpc/methods/sign_message.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/sign_message.rs#L40).
+In Zallet: [`zallet-core/src/components/json_rpc/methods/verify_message.rs` § `MESSAGE_MAGIC`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/verify_message.rs#L18);
+[`zallet-core/src/components/json_rpc/methods/sign_message.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/sign_message.rs#L43).
 
 ### Spending key
 
@@ -1048,7 +1082,7 @@ reaches it from shielded funds through an
 
 Source: [ZIP 320](https://zips.z.cash/zip-0320#specification), "Specification" (Active).
 
-In Zallet: [`zallet-core/src/components/json_rpc/methods/convert_tex.rs` § `ZcashAddress::from_tex`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/convert_tex.rs#L40).
+In Zallet: [`zallet-core/src/components/json_rpc/methods/convert_tex.rs` § `ZcashAddress::from_tex`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/convert_tex.rs#L40).
 
 ### Transparent address
 
@@ -1090,7 +1124,7 @@ metadata and must-understand metadata belong to Revision 2 of the encoding
 Source: [ZIP 316](https://zips.z.cash/zip-0316#terminology), "Terminology" (Revision 0 Active);
 [ZIP 316](https://zips.z.cash/zip-0316#revisions), "Revisions" (Revision 2 Draft).
 
-In Zallet: [`zallet-core/src/components/json_rpc/unified_encoding.rs` § `encode_unified_address`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/unified_encoding.rs#L26).
+In Zallet: [`zallet-core/src/components/json_rpc/unified_encoding.rs` § `encode_unified_address`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/unified_encoding.rs#L26).
 
 ### Unified encoding revision
 
@@ -1105,7 +1139,7 @@ in it and Revision 2 otherwise.
 Source: [ZIP 316](https://zips.z.cash/zip-0316#revisions), "Revisions" (Revision 0 Active,
 Revision 1 Withdrawn, Revision 2 Draft).
 
-In Zallet: [`zallet-core/src/components/json_rpc/unified_encoding.rs` § `encode_ufvk`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/unified_encoding.rs#L34).
+In Zallet: [`zallet-core/src/components/json_rpc/unified_encoding.rs` § `encode_ufvk`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/unified_encoding.rs#L34).
 
 ### Unified full viewing key
 
@@ -1121,8 +1155,8 @@ the source of the [scanning keys](#scanning-keys).
 Source: [ZIP 316](https://zips.z.cash/zip-0316#terminology), "Terminology" (Revision 0 Active);
 [`zcash_client_backend 0.26.0` `src/data_api.rs` § `ufvk`](https://docs.rs/crate/zcash_client_backend/0.26.0/source/src/data_api.rs#L774).
 
-In Zallet: [`zallet-core/src/components/json_rpc/unified_encoding.rs` § `encode_ufvk`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/unified_encoding.rs#L34);
-[`zallet-core/src/components/json_rpc/methods/import_viewing_key.rs` § `from_sapling_extended_full_viewing_key`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/import_viewing_key.rs#L118).
+In Zallet: [`zallet-core/src/components/json_rpc/unified_encoding.rs` § `encode_ufvk`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/unified_encoding.rs#L34);
+[`zallet-core/src/components/json_rpc/methods/import_viewing_key.rs` § `from_sapling_extended_full_viewing_key`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/import_viewing_key.rs#L118).
 
 ### Unified incoming viewing key
 
@@ -1138,7 +1172,7 @@ the wallet database has one, whether or not it has a UFVK.
 Source: [ZIP 316](https://zips.z.cash/zip-0316#deriving-a-uivk-from-a-ufvk),
 "Deriving a UIVK from a UFVK" (Revision 0 Active).
 
-In Zallet: [`zallet-core/src/components/json_rpc/unified_encoding.rs` § `encode_uivk`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/unified_encoding.rs#L45).
+In Zallet: [`zallet-core/src/components/json_rpc/unified_encoding.rs` § `encode_uivk`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/unified_encoding.rs#L45).
 
 ### Unified spending key
 
@@ -1154,7 +1188,7 @@ when it signs and does not store it.
 
 Source: [`zcash_keys 0.18.1` `src/keys.rs` § `UnifiedSpendingKey`](https://docs.rs/crate/zcash_keys/0.18.1/source/src/keys.rs#L259).
 
-In Zallet: [`zallet-core/src/components/keystore.rs` § `KeyStore::decrypt_seed`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/keystore.rs#L960).
+In Zallet: [`zallet-core/src/components/keystore.rs` § `KeyStore::decrypt_seed`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/keystore.rs#L960).
 
 ### View-only account
 
@@ -1167,7 +1201,7 @@ watch-only.
 
 Source: [`zcash_client_backend 0.26.0` `src/data_api.rs` § `AccountPurpose::ViewOnly`](https://docs.rs/crate/zcash_client_backend/0.26.0/source/src/data_api.rs#L682).
 
-In Zallet: [`zallet-core/src/components/json_rpc/methods/import_viewing_key.rs` § `AccountPurpose::ViewOnly`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/import_viewing_key.rs#L159).
+In Zallet: [`zallet-core/src/components/json_rpc/methods/import_viewing_key.rs` § `AccountPurpose::ViewOnly`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/import_viewing_key.rs#L159).
 
 ### Wallet account
 
@@ -1179,16 +1213,22 @@ A set of funds under one spending authority, or under none for a
 account and a [unified full viewing key](#unified-full-viewing-key) for an
 account that has one. A derived account is the subtree at one account index,
 from 0 to 2^31 − 1, under one [wallet seed](#wallet-seed); an imported account
-has only the keys that were imported. Zallet's general identifier of an
-account in its interface is a UUID that the wallet database assigns; some
+has only the keys that were imported, and can record the derivation of its
+key. Zallet's general identifier of an
+account in its interface is a UUID that the wallet database assigns. Some
 wallet methods also accept, as zcashd did, a ZIP 32 account index below
-`0x7FFFFFFF` in a wallet with a single seed. In prose the guide writes
+`0x7FFFFFFF`, if the accounts that are counted for this purpose all have the
+same seed. An account without a recorded derivation, an account of a
+[legacy seed](#legacy-seed) and a
+[legacy Sapling child account](#legacy-sapling-child-account) are not counted
+and cannot be selected by number. A [legacy account](#legacy-account) cannot
+be selected by number either, but it is counted. In prose the guide writes
 "account" after the first mention.
 
 Source: [ZIP 32](https://zips.z.cash/zip-0032#key-path-levels), "Key path levels" (Final);
 [`zcash_client_backend 0.26.0` `src/data_api.rs` § `Account`](https://docs.rs/crate/zcash_client_backend/0.26.0/source/src/data_api.rs#L744).
 
-In Zallet: [`zallet-core/src/components/json_rpc/utils.rs` § `parse_account_parameter`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/utils.rs#L292).
+In Zallet: [`zallet-core/src/components/json_rpc/utils.rs` § `parse_account_parameter`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/utils.rs#L307).
 
 ### Wallet seed
 
@@ -1203,7 +1243,7 @@ mention.
 Source: [ZIP 32](https://zips.z.cash/zip-0032#specification-wallet-seeds),
 "Specification: Wallet seeds" (Final).
 
-In Zallet: [`zallet-core/src/components/keystore.rs` § `KeyStore::decrypt_seed`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/keystore.rs#L960).
+In Zallet: [`zallet-core/src/components/keystore.rs` § `KeyStore::decrypt_seed`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/keystore.rs#L960).
 
 ## Transactions and fees
 
@@ -1224,7 +1264,7 @@ Source: [ZIP 244](https://zips.z.cash/zip-0244#authorizing-data-commitment),
 [ZIP 229](https://zips.z.cash/zip-0229#anchor-commitment-version-6),
 "Anchor commitment (version 6)" (Final).
 
-In Zallet: [`zallet-core/src/components/json_rpc/methods/get_raw_transaction.rs` § `auth_commitment`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/get_raw_transaction.rs#L729).
+In Zallet: [`zallet-core/src/components/json_rpc/methods/get_raw_transaction.rs` § `auth_commitment`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/get_raw_transaction.rs#L729).
 
 ### Change output
 
@@ -1245,7 +1285,7 @@ Source: [ZIP 32](https://zips.z.cash/zip-0032#sapling-internal-key-derivation),
 [`zcash_client_backend 0.26.0` `src/data_api/wallet.rs` § `orchard_external_ivk`](https://docs.rs/crate/zcash_client_backend/0.26.0/source/src/data_api/wallet.rs#L3705);
 [ZIP 2006](https://zips.z.cash/zip-2006#requirements), "Requirements" (Final).
 
-In Zallet: [`zallet-core/src/components/json_rpc/payments.rs` § `MultiOutputChangeStrategy`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/payments.rs#L395).
+In Zallet: [`zallet-core/src/components/json_rpc/payments.rs` § `MultiOutputChangeStrategy`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/payments.rs#L395).
 
 ### Coinbase maturity
 
@@ -1259,7 +1299,7 @@ Source: [Protocol specification](references.md#protocol-specification),
 [Transaction Consensus Rules](https://zips.z.cash/protocol/protocol.pdf#txnconsensus);
 [ZIP 213](https://zips.z.cash/zip-0213#specification), "Specification" (Final).
 
-In Zallet: [`zallet-core/src/components/json_rpc/methods/list_unspent.rs` § `COINBASE_MATURITY_BLOCKS`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/list_unspent.rs#L605).
+In Zallet: [`zallet-core/src/components/json_rpc/methods/list_unspent.rs` § `COINBASE_MATURITY_BLOCKS`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/list_unspent.rs#L605).
 
 ### Coinbase transaction
 
@@ -1282,7 +1322,7 @@ Source: [Protocol specification](references.md#protocol-specification),
 [ZIP 2001](https://zips.z.cash/zip-2001#specification), "Specification" (Final);
 [ZIP 248](https://zips.z.cash/zip-0248#protocol-bundles), "Protocol Bundles" (Draft).
 
-In Zallet: [`zallet-core/src/components/json_rpc/methods/z_shieldcoinbase.rs` § `propose_shielding_coinbase`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/z_shieldcoinbase.rs#L237).
+In Zallet: [`zallet-core/src/components/json_rpc/methods/z_shieldcoinbase.rs` § `propose_shielding_coinbase`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/z_shieldcoinbase.rs#L241).
 
 ### Confirmation
 
@@ -1318,8 +1358,8 @@ Source: [ZIP 315](https://zips.z.cash/zip-0315#trusted-and-untrusted-txos),
 [`zcash_client_backend 0.26.0` `src/data_api/wallet.rs` § `ConfirmationsPolicy`](https://docs.rs/crate/zcash_client_backend/0.26.0/source/src/data_api/wallet.rs#L481);
 [`zcash_client_backend 0.26.0` `src/data_api/wallet.rs` § `confirmations_until_spendable`](https://docs.rs/crate/zcash_client_backend/0.26.0/source/src/data_api/wallet.rs#L769).
 
-In Zallet: [`zallet-core/src/config.rs` § `BuilderSection::confirmations_policy`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/config.rs#L309);
-[`zallet-core/src/components/json_rpc/methods/get_balances.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/get_balances.rs#L156).
+In Zallet: [`zallet-core/src/config.rs` § `BuilderSection::confirmations_policy`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/config.rs#L309);
+[`zallet-core/src/components/json_rpc/methods/get_balances.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/get_balances.rs#L156).
 
 ### Consensus branch ID
 
@@ -1335,7 +1375,7 @@ transactions, from before Overwinter, does not commit to it.
 Source: [ZIP 200](https://zips.z.cash/zip-0200#specification), "Specification",
 `CONSENSUS_BRANCH_ID` (Final).
 
-In Zallet: [`zallet-core/src/network.rs` § `NETWORK_UPGRADES`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/network.rs#L22).
+In Zallet: [`zallet-core/src/network.rs` § `NETWORK_UPGRADES`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/network.rs#L22).
 
 ### Conventional fee
 
@@ -1354,7 +1394,7 @@ Source: [ZIP 317](https://zips.z.cash/zip-0317#fee-calculation), "Fee calculatio
 [ZIP 317](https://zips.z.cash/zip-0317#transaction-relaying), "Transaction relaying"
 (Revision 0 Active).
 
-In Zallet: [`zallet-core/src/components/json_rpc/payments.rs` § `StandardFeeRule::Zip317`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/payments.rs#L396).
+In Zallet: [`zallet-core/src/components/json_rpc/payments.rs` § `StandardFeeRule::Zip317`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/payments.rs#L396).
 
 ### Dust
 
@@ -1369,7 +1409,7 @@ transparent or shielded, worth at most the [marginal fee](#marginal-fee).
 
 Source: [`zcashd` `src/primitives/transaction.cpp` § `CTxOut::GetDustThreshold`](https://github.com/zcash/zcash/blob/558f686599586f55def3db86955d74d3be44605e/src/primitives/transaction.cpp#L67).
 
-In Zallet: [`zallet-core/src/components/json_rpc/payments.rs` § `TRANSPARENT_DUST_THRESHOLD`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/payments.rs#L94).
+In Zallet: [`zallet-core/src/components/json_rpc/payments.rs` § `TRANSPARENT_DUST_THRESHOLD`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/payments.rs#L94).
 
 ### Effecting data
 
@@ -1401,8 +1441,8 @@ setting.
 Source: [ZIP 203](https://zips.z.cash/zip-0203#specification), "Specification" (Final);
 [`zcash_protocol 0.12.1` `src/consensus.rs` § `default_tx_expiry_delta`](https://docs.rs/crate/zcash_protocol/0.12.1/source/src/consensus.rs#L83).
 
-In Zallet: [`zallet-core/src/components/json_rpc/methods/view_transaction.rs` § `is_expired_tx`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/view_transaction.rs#L1182);
-[`zallet-core/src/commands/start.rs` § `warn_unused`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/commands/start.rs#L149).
+In Zallet: [`zallet-core/src/components/json_rpc/methods/view_transaction.rs` § `is_expired_tx`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/view_transaction.rs#L1182);
+[`zallet-core/src/commands/start.rs` § `warn_unused`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/commands/start.rs#L149).
 
 ### Input selection
 
@@ -1417,7 +1457,7 @@ and a [confirmations policy](#confirmations-policy). Its result is a
 
 Source: [`zcash_client_backend 0.26.0` `src/data_api/wallet/input_selection.rs` § `GreedyInputSelector`](https://docs.rs/crate/zcash_client_backend/0.26.0/source/src/data_api/wallet/input_selection.rs#L878).
 
-In Zallet: [`zallet-core/src/components/json_rpc/payments.rs` § `propose_and_check`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/payments.rs#L284).
+In Zallet: [`zallet-core/src/components/json_rpc/payments.rs` § `propose_and_check`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/payments.rs#L284).
 
 ### Logical action
 
@@ -1481,7 +1521,7 @@ Source: [Protocol specification](references.md#protocol-specification),
 [Transaction Encoding and Consensus](https://zips.z.cash/protocol/protocol.pdf#txnencoding);
 [`zcash_transparent 0.13.1` `src/bundle.rs` § `OutPoint`](https://docs.rs/crate/zcash_transparent/0.13.1/source/src/bundle.rs#L289).
 
-In Zallet: [`zallet-core/src/components/chain.rs` § `ChainView::outpoint_spend_status`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/chain.rs#L709).
+In Zallet: [`zallet-core/src/components/chain.rs` § `ChainView::outpoint_spend_status`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/chain.rs#L709).
 
 ### Partially created Zcash transaction
 
@@ -1496,7 +1536,7 @@ in [PCZT roles](#pczt-role).
 Source: [ZIP 374](https://zips.z.cash/zip-0374#abstract), "Abstract" (Revision 0 Draft);
 [`pczt 0.11.0` `src/lib.rs` § `Pczt`](https://docs.rs/crate/pczt/0.11.0/source/src/lib.rs#L344).
 
-In Zallet: [`zallet-core/src/components/json_rpc/methods/pczt_create.rs` § `build_pczt`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/pczt_create.rs#L178).
+In Zallet: [`zallet-core/src/components/json_rpc/methods/pczt_create.rs` § `build_pczt`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/pczt_create.rs#L179).
 
 ### Payment request
 
@@ -1512,7 +1552,7 @@ recipients, and does not parse or emit the URI form.
 Source: [ZIP 321](https://zips.z.cash/zip-0321#specification), "Specification" (Active);
 [`zip321 0.11.0` `src/lib.rs` § `TransactionRequest`](https://docs.rs/crate/zip321/0.11.0/source/src/lib.rs#L324).
 
-In Zallet: [`zallet-core/src/components/json_rpc/payments.rs` § `build_request`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/payments.rs#L123).
+In Zallet: [`zallet-core/src/components/json_rpc/payments.rs` § `build_request`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/payments.rs#L123).
 
 ### PCZT role
 
@@ -1530,7 +1570,7 @@ available.
 
 Source: [ZIP 374](https://zips.z.cash/zip-0374#roles), "Roles" (Revision 0 Draft).
 
-In Zallet: [`zallet-core/src/components/json_rpc/methods/pczt_extract.rs` § `TransactionExtractor`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/pczt_extract.rs#L22).
+In Zallet: [`zallet-core/src/components/json_rpc/methods/pczt_extract.rs` § `TransactionExtractor`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/pczt_extract.rs#L22).
 
 ### Pool crossing
 
@@ -1557,7 +1597,7 @@ stated value permits.
 
 Source: [`zcashd` `src/wallet/wallet.h` § `PrivacyPolicy`](https://github.com/zcash/zcash/blob/558f686599586f55def3db86955d74d3be44605e/src/wallet/wallet.h#L783).
 
-In Zallet: [`zallet-core/src/components/json_rpc/payments.rs` § `PrivacyPolicy`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/payments.rs#L479).
+In Zallet: [`zallet-core/src/components/json_rpc/payments.rs` § `PrivacyPolicy`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/payments.rs#L479).
 
 ### Relay policy
 
@@ -1581,7 +1621,7 @@ on request.
 
 Source: [ZIP 315](https://zips.z.cash/zip-0315#auto-shielding), "Auto-shielding" (Draft).
 
-In Zallet: [`zallet-core/src/components/json_rpc/methods/z_shieldcoinbase.rs` § `propose_shielding_coinbase`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/z_shieldcoinbase.rs#L237).
+In Zallet: [`zallet-core/src/components/json_rpc/methods/z_shieldcoinbase.rs` § `propose_shielding_coinbase`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/z_shieldcoinbase.rs#L241).
 
 ### Signature hash
 
@@ -1653,7 +1693,7 @@ prose the guide writes "proposal" after the first mention.
 Source: [`zcash_client_backend 0.26.0` `src/proposal.rs` § `Proposal`](https://docs.rs/crate/zcash_client_backend/0.26.0/source/src/proposal.rs#L533);
 [`zcash_client_backend 0.26.0` `src/proposal.rs` § `multi_step`](https://docs.rs/crate/zcash_client_backend/0.26.0/source/src/proposal.rs#L558).
 
-In Zallet: [`zallet-core/src/components/json_rpc/payments.rs` § `propose_and_check`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/payments.rs#L284).
+In Zallet: [`zallet-core/src/components/json_rpc/payments.rs` § `propose_and_check`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/payments.rs#L284).
 
 ### Transaction version
 
@@ -1705,8 +1745,8 @@ output that has left the unspent set of its address; with the feature, the
 [spend index](#spend-index) takes its place. The Zebra backend always enables
 `spend-index` and does not provide it.
 
-In Zallet: [`zallet-core/src/components/chain.rs` § `ChainView::get_address_tx_ids`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/chain.rs#L727);
-[`backends/zebra/Cargo.toml` § `spend-index`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/backends/zebra/Cargo.toml#L66).
+In Zallet: [`zallet-core/src/components/chain.rs` § `ChainView::get_address_tx_ids`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/chain.rs#L727);
+[`backends/zebra/Cargo.toml` § `spend-index`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/backends/zebra/Cargo.toml#L66).
 
 ### Address reservation
 
@@ -1757,9 +1797,9 @@ adds its account without sending one.
 
 Source: [`zcash_client_backend 0.26.0` `src/sync/decryptor.rs` § `Engine`](https://docs.rs/crate/zcash_client_backend/0.26.0/source/src/sync/decryptor.rs#L327).
 
-In Zallet: [`zallet-core/src/components/sync.rs` § `batch_decryptor`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync.rs#L1467);
-[`zallet-core/src/components/json_rpc/methods/get_new_account.rs` § `reload_keys`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/get_new_account.rs#L190);
-[`zallet-core/src/components/json_rpc/methods/import_viewing_key.rs` § `import_account_ufvk`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/import_viewing_key.rs#L155).
+In Zallet: [`zallet-core/src/components/sync.rs` § `batch_decryptor`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync.rs#L1467);
+[`zallet-core/src/components/json_rpc/methods/get_new_account.rs` § `reload_keys`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/get_new_account.rs#L190);
+[`zallet-core/src/components/json_rpc/methods/import_viewing_key.rs` § `import_account_ufvk`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/import_viewing_key.rs#L155).
 
 ### Block locator
 
@@ -1769,8 +1809,8 @@ then the floor 1000 blocks below the tip, saturating at genesis; heights for
 which the wallet has no hash are skipped. The wallet gives it to the node to
 find the [fork point](#fork-point).
 
-In Zallet: [`zallet-core/src/components/sync/locator.rs` § `build_block_locator`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync/locator.rs#L42);
-[`zallet-core/src/components/chain.rs` § `BlockLocator`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/chain.rs#L772).
+In Zallet: [`zallet-core/src/components/sync/locator.rs` § `build_block_locator`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync/locator.rs#L42);
+[`zallet-core/src/components/chain.rs` § `BlockLocator`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/chain.rs#L772).
 
 ### Chain tip
 
@@ -1788,7 +1828,7 @@ Source: [Protocol specification](references.md#protocol-specification),
 [The Block Chain](https://zips.z.cash/protocol/protocol.pdf#blockchain);
 [`zcash_client_sqlite 0.24.0` `src/wallet.rs` § `chain_tip_height`](https://docs.rs/crate/zcash_client_sqlite/0.24.0/source/src/wallet.rs#L3712).
 
-In Zallet: [`zallet-core/src/components/chain.rs` § `ChainView::tip`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/chain.rs#L624).
+In Zallet: [`zallet-core/src/components/chain.rs` § `ChainView::tip`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/chain.rs#L624).
 
 ### Chain view
 
@@ -1803,10 +1843,10 @@ transaction-status, spend-status and mempool queries consult the node's live
 state, and its mempool stream reports a changed tip as an absent result. In
 prose the guide writes "view" after the first mention.
 
-In Zallet: [`zallet-core/src/components/chain.rs` § `ChainView`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/chain.rs#L622);
-[`zallet-core/src/components/chain.rs` § `Chain::snapshot`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/chain.rs#L189);
-[`backends/zebra/src/chain.rs` § `resolve`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/backends/zebra/src/chain.rs#L250);
-[`backends/zebra/src/chain.rs` § `get_mempool_stream`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/backends/zebra/src/chain.rs#L437).
+In Zallet: [`zallet-core/src/components/chain.rs` § `ChainView`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/chain.rs#L622);
+[`zallet-core/src/components/chain.rs` § `Chain::snapshot`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/chain.rs#L189);
+[`backends/zebra/src/chain.rs` § `resolve`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/backends/zebra/src/chain.rs#L250);
+[`backends/zebra/src/chain.rs` § `get_mempool_stream`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/backends/zebra/src/chain.rs#L437).
 
 ### Finalized floor
 
@@ -1819,8 +1859,8 @@ height, as data that no longer changes; above it, it walks the view's own
 chain from the captured tip to find the hash. Either way it then reads the
 block by that hash.
 
-In Zallet: [`backends/zebra/src/chain.rs` § `ZebraChainView`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/backends/zebra/src/chain.rs#L239);
-[`backends/zebra/src/chain.rs` § `resolve`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/backends/zebra/src/chain.rs#L250).
+In Zallet: [`backends/zebra/src/chain.rs` § `ZebraChainView`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/backends/zebra/src/chain.rs#L239);
+[`backends/zebra/src/chain.rs` § `resolve`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/backends/zebra/src/chain.rs#L250).
 
 ### Finalized state
 
@@ -1835,7 +1875,7 @@ rule.
 Source: [`zebra-state 22.0.0` `src/service/finalized_state.rs` § `FinalizedState`](https://docs.rs/crate/zebra-state/22.0.0/source/src/service/finalized_state.rs#L149);
 [`zebra-state 22.0.0` `src/service/non_finalized_state.rs` § `should_finalize_root`](https://docs.rs/crate/zebra-state/22.0.0/source/src/service/non_finalized_state.rs#L447).
 
-In Zallet: [`backends/zebra/src/chain.rs` § `MAX_REORG_DEPTH`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/backends/zebra/src/chain.rs#L55).
+In Zallet: [`backends/zebra/src/chain.rs` § `MAX_REORG_DEPTH`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/backends/zebra/src/chain.rs#L55).
 
 ### Fork point
 
@@ -1849,9 +1889,9 @@ point. After a [reorganization](#reorganization) the wallet performs a
 [tree checkpoint](#tree-checkpoint) that can be lower, and scans the new
 chain from where it landed.
 
-In Zallet: [`zallet-core/src/components/chain.rs` § `ChainView::find_fork_point`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/chain.rs#L629);
-[`zallet-core/src/components/sync.rs` § `locate_fork_point`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync.rs#L510);
-[`zallet-core/src/components/sync.rs` § `FORK_SEARCH_STEP`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync.rs#L494).
+In Zallet: [`zallet-core/src/components/chain.rs` § `ChainView::find_fork_point`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/chain.rs#L629);
+[`zallet-core/src/components/sync.rs` § `locate_fork_point`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync.rs#L510);
+[`zallet-core/src/components/sync.rs` § `FORK_SEARCH_STEP`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync.rs#L494).
 
 ### Full node
 
@@ -1879,7 +1919,7 @@ in height order, it can be far below the highest scanned block.
 
 Source: [`zcash_client_backend 0.26.0` `src/data_api.rs` § `WalletRead::block_fully_scanned`](https://docs.rs/crate/zcash_client_backend/0.26.0/source/src/data_api.rs#L2694).
 
-In Zallet: [`zallet-core/src/components/sync/status.rs` § `SyncStatusWriter::set_fully_synced`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync/status.rs#L93).
+In Zallet: [`zallet-core/src/components/sync/status.rs` § `SyncStatusWriter::set_fully_synced`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync/status.rs#L93).
 
 ### History recovery
 
@@ -1889,7 +1929,7 @@ batches and in priority order, until the wallet's history is complete back to
 the [wallet birthday](#wallet-birthday). It does not handle
 [reorganizations](#reorganization).
 
-In Zallet: [`zallet-core/src/components/sync.rs` § `recover_history`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync.rs#L1126).
+In Zallet: [`zallet-core/src/components/sync.rs` § `recover_history`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync.rs#L1126).
 
 ### Lock threshold
 
@@ -1899,7 +1939,7 @@ The largest number of blocks by which the
 synced. It is the configuration option `sync.lock_threshold`, with default
 100.
 
-In Zallet: [`zallet-core/src/config.rs` § `SyncSection::lock_threshold`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/config.rs#L921).
+In Zallet: [`zallet-core/src/config.rs` § `SyncSection::lock_threshold`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/config.rs#L921).
 
 ### Locked output
 
@@ -1918,7 +1958,7 @@ to the
 Source: [`zcash_client_backend 0.26.0` `src/data_api.rs` § `Balance::locked_value`](https://docs.rs/crate/zcash_client_backend/0.26.0/source/src/data_api.rs#L283);
 [`zcash_client_backend 0.26.0` `src/data_api/locking.rs` § `LockedInputPolicy`](https://docs.rs/crate/zcash_client_backend/0.26.0/source/src/data_api/locking.rs#L442).
 
-In Zallet: [`zallet-core/src/components/database/connection.rs` § `lock_outputs`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/database/connection.rs#L1034).
+In Zallet: [`zallet-core/src/components/database/connection.rs` § `lock_outputs`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/database/connection.rs#L1034).
 
 ### Mempool
 
@@ -1931,7 +1971,7 @@ unmined transactions that concern the wallet.
 Source: [ZIP 200](https://zips.z.cash/zip-0200#memory-pool), "Memory pool" (Final);
 [ZIP 401](references.md#zip-401) (Active).
 
-In Zallet: [`zallet-core/src/components/chain.rs` § `ChainView::get_mempool_stream`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/chain.rs#L684).
+In Zallet: [`zallet-core/src/components/chain.rs` § `ChainView::get_mempool_stream`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/chain.rs#L684).
 
 ### Non-finalized state
 
@@ -1941,7 +1981,7 @@ chains above the [finalized state](#finalized-state).
 
 Source: [`zebra-state 22.0.0` `src/service/non_finalized_state.rs` § `NonFinalizedState`](https://docs.rs/crate/zebra-state/22.0.0/source/src/service/non_finalized_state.rs#L55).
 
-In Zallet: [`backends/zebra/src/read_state.rs` § `init_read_state_service`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/backends/zebra/src/read_state.rs#L163).
+In Zallet: [`backends/zebra/src/read_state.rs` § `init_read_state_service`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/backends/zebra/src/read_state.rs#L163).
 
 ### Pending balance
 
@@ -1958,7 +1998,7 @@ pending change, then pending spendability.
 
 Source: [`zcash_client_backend 0.26.0` `src/data_api.rs` § `Balance::value_pending_spendability`](https://docs.rs/crate/zcash_client_backend/0.26.0/source/src/data_api.rs#L319).
 
-In Zallet: [`zallet-core/src/components/json_rpc/methods/get_balances.rs` § `Balance`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/get_balances.rs#L114).
+In Zallet: [`zallet-core/src/components/json_rpc/methods/get_balances.rs` § `Balance`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/get_balances.rs#L114).
 
 ### Pruning depth
 
@@ -1975,7 +2015,7 @@ tip; transparent outputs are not subject to this condition.
 Source: [`zcash_client_backend 0.26.0` `src/data_api/ll/wallet.rs` § `PRUNING_DEPTH`](https://docs.rs/crate/zcash_client_backend/0.26.0/source/src/data_api/ll/wallet.rs#L75);
 [`zcash_client_sqlite 0.24.0` `src/wallet/common.rs` § `note_spendable_at_anchor_condition`](https://docs.rs/crate/zcash_client_sqlite/0.24.0/source/src/wallet/common.rs#L494).
 
-In Zallet: [`zallet-core/src/components/sync.rs` § `TREE_RECOVERY_LADDER`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync.rs#L557).
+In Zallet: [`zallet-core/src/components/sync.rs` § `TREE_RECOVERY_LADDER`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync.rs#L557).
 
 ### Read-state service
 
@@ -1987,7 +2027,7 @@ for the [finalized state](#finalized-state) and follows zebrad's
 
 Source: [`zebra-state 22.0.0` `src/service.rs` § `ReadStateService`](https://docs.rs/crate/zebra-state/22.0.0/source/src/service.rs#L231).
 
-In Zallet: [`backends/zebra/src/read_state.rs` § `init_read_state_service`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/backends/zebra/src/read_state.rs#L163).
+In Zallet: [`backends/zebra/src/read_state.rs` § `init_read_state_service`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/backends/zebra/src/read_state.rs#L163).
 
 ### Reorganization
 
@@ -2003,7 +2043,7 @@ Source: [ZIP 200](https://zips.z.cash/zip-0200#chain-reorganization), "Chain reo
 (Final); [Protocol specification](references.md#protocol-specification),
 [The Block Chain](https://zips.z.cash/protocol/protocol.pdf#blockchain).
 
-In Zallet: [`zallet-core/src/components/sync.rs` § `locate_fork_point`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync.rs#L510).
+In Zallet: [`zallet-core/src/components/sync.rs` § `locate_fork_point`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync.rs#L510).
 
 ### Scan queue
 
@@ -2015,7 +2055,7 @@ been scanned.
 
 Source: [`zcash_client_backend 0.26.0` `src/data_api.rs` § `WalletRead::suggest_scan_ranges`](https://docs.rs/crate/zcash_client_backend/0.26.0/source/src/data_api.rs#L2723).
 
-In Zallet: [`zallet-core/src/components/sync.rs` § `select_initial_scan_range`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync.rs#L304).
+In Zallet: [`zallet-core/src/components/sync.rs` § `select_initial_scan_range`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync.rs#L304).
 
 ### Scan range
 
@@ -2041,7 +2081,7 @@ full viewing keys and rebuilt only when the
 
 Source: [`zcash_client_backend 0.26.0` `src/scanning.rs` § `ScanningKeys`](https://docs.rs/crate/zcash_client_backend/0.26.0/source/src/scanning.rs#L275).
 
-In Zallet: [`zallet-core/src/components/sync.rs` § `WalletSync::build_decryptor`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync.rs#L144).
+In Zallet: [`zallet-core/src/components/sync.rs` § `WalletSync::build_decryptor`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync.rs#L144).
 
 ### Shard
 
@@ -2065,8 +2105,8 @@ address.
 
 Source: [`zebra-state 22.0.0` `src/request.rs` § `Spend`](https://docs.rs/crate/zebra-state/22.0.0/source/src/request.rs#L50).
 
-In Zallet: [`zallet-core/src/components/chain.rs` § `SpendStatus`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/chain.rs#L873);
-[`zallet-core/src/components/chain.rs` § `SpentSpenderUnknown`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/chain.rs#L880).
+In Zallet: [`zallet-core/src/components/chain.rs` § `SpendStatus`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/chain.rs#L873);
+[`zallet-core/src/components/chain.rs` § `SpentSpenderUnknown`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/chain.rs#L880).
 
 ### Spendable balance
 
@@ -2083,7 +2123,7 @@ its send methods build with, and do not report the locked value.
 
 Source: [`zcash_client_backend 0.26.0` `src/data_api.rs` § `Balance::spendable_value`](https://docs.rs/crate/zcash_client_backend/0.26.0/source/src/data_api.rs#L275).
 
-In Zallet: [`zallet-core/src/components/json_rpc/methods/get_balances.rs` § `Balance`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/get_balances.rs#L114).
+In Zallet: [`zallet-core/src/components/json_rpc/methods/get_balances.rs` § `Balance`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/get_balances.rs#L114).
 
 ### Steady-state sync
 
@@ -2092,7 +2132,7 @@ the wallet's [chain tip](#chain-tip) in order, detects and resolves
 [reorganizations](#reorganization) and
 [tree divergence](#tree-divergence), and follows the [mempool](#mempool).
 
-In Zallet: [`zallet-core/src/components/sync.rs` § `steady_state`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync.rs#L824).
+In Zallet: [`zallet-core/src/components/sync.rs` § `steady_state`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync.rs#L824).
 
 ### Subtree root
 
@@ -2103,7 +2143,7 @@ the blocks that filled the other shards.
 
 Source: [`zcash_client_backend 0.26.0` `src/data_api/chain.rs` § `CommitmentTreeRoot`](https://docs.rs/crate/zcash_client_backend/0.26.0/source/src/data_api/chain.rs#L185).
 
-In Zallet: [`zallet-core/src/components/sync/steps.rs` § `update_subtree_roots`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync/steps.rs#L30).
+In Zallet: [`zallet-core/src/components/sync/steps.rs` § `update_subtree_roots`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync/steps.rs#L30).
 
 ### Sync boundary
 
@@ -2116,8 +2156,8 @@ verifies continuity as it is and truncates any other initial range to start
 at the boundary, inclusive; history recovery scans the remainder below it. In prose the guide writes "boundary" after the first
 mention.
 
-In Zallet: [`zallet-core/src/components/sync.rs` § `update_boundary`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync.rs#L282);
-[`zallet-core/src/components/sync.rs` § `select_initial_scan_range`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync.rs#L304).
+In Zallet: [`zallet-core/src/components/sync.rs` § `update_boundary`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync.rs#L282);
+[`zallet-core/src/components/sync.rs` § `select_initial_scan_range`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync.rs#L304).
 
 ### Sync engine
 
@@ -2127,7 +2167,7 @@ chain. It runs four long-lived tasks: [steady-state sync](#steady-state-sync),
 [batch decryptor](#batch-decryptor) and the service of
 [transaction data requests](#transaction-data-request).
 
-In Zallet: [`zallet-core/src/components/sync.rs` § `WalletSync::spawn`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync.rs#L160).
+In Zallet: [`zallet-core/src/components/sync.rs` § `WalletSync::spawn`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync.rs#L160).
 
 ### Sync gate
 
@@ -2138,8 +2178,8 @@ of `getbalances`, `z_getbalanceforaccount`, `z_gettotalbalance`,
 Otherwise the method fails with a [legacy error code](#legacy-error-code):
 −10 while catching up and −2 while recovering.
 
-In Zallet: [`zallet-core/src/components/sync/status.rs` § `SyncStatusReader::ensure_available`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync/status.rs#L131);
-[`zallet-core/src/components/json_rpc/methods.rs` § `ensure_synced`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods.rs#L1047).
+In Zallet: [`zallet-core/src/components/sync/status.rs` § `SyncStatusReader::ensure_available`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync/status.rs#L131);
+[`zallet-core/src/components/json_rpc/methods.rs` § `ensure_synced`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods.rs#L1047).
 
 ### Sync status
 
@@ -2151,8 +2191,8 @@ precedence. Synced means that the wallet has reached the node's tip and its
 [lock threshold](#lock-threshold) of that tip; it does not mean that all
 history is scanned. Otherwise the status is catching up.
 
-In Zallet: [`zallet-core/src/components/sync/status.rs` § `SyncStatus`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync/status.rs#L28);
-[`zallet-core/src/components/sync/status.rs` § `status`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync/status.rs#L59).
+In Zallet: [`zallet-core/src/components/sync/status.rs` § `SyncStatus`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync/status.rs#L28);
+[`zallet-core/src/components/sync/status.rs` § `status`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync/status.rs#L59).
 
 ### Transaction data request
 
@@ -2166,7 +2206,7 @@ range of heights, or the spend of a transparent output. One task of the
 
 Source: [`zcash_client_backend 0.26.0` `src/data_api.rs` § `TransactionDataRequest`](https://docs.rs/crate/zcash_client_backend/0.26.0/source/src/data_api.rs#L1427).
 
-In Zallet: [`zallet-core/src/components/sync.rs` § `data_requests`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync.rs#L1347).
+In Zallet: [`zallet-core/src/components/sync.rs` § `data_requests`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync.rs#L1347).
 
 ### Tree checkpoint
 
@@ -2182,7 +2222,7 @@ those on a fixed grid of heights for longer. In prose the guide writes
 
 Source: [`shardtree 0.8.2` `src/store.rs` § `Checkpoint`](https://docs.rs/crate/shardtree/0.8.2/source/src/store.rs#L314).
 
-In Zallet: [`zallet-core/src/components/sync.rs` § `truncate_to_wallet_checkpoint`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync.rs#L702).
+In Zallet: [`zallet-core/src/components/sync.rs` § `truncate_to_wallet_checkpoint`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync.rs#L702).
 
 ### Tree divergence
 
@@ -2192,7 +2232,7 @@ the chain reports, so that a scan or a tree update fails. It can occur with
 the wallet on the [best chain](#best-chain), so the search for a
 [fork point](#fork-point) does not resolve it.
 
-In Zallet: [`zallet-core/src/components/sync.rs` § `is_tree_divergence`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync.rs#L586).
+In Zallet: [`zallet-core/src/components/sync.rs` § `is_tree_divergence`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync.rs#L586).
 
 ### Tree recovery ladder
 
@@ -2205,9 +2245,9 @@ exhausted or a rewind makes no downward progress, and the attempt count is
 reset only after sync passes the highest height that the failed attempts
 reached.
 
-In Zallet: [`zallet-core/src/components/sync.rs` § `TREE_RECOVERY_LADDER`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync.rs#L557);
-[`zallet-core/src/components/sync.rs` § `tree_recovery_target`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync.rs#L652);
-[`zallet-core/src/components/sync.rs` § `recover_from_tree_divergence`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync.rs#L741).
+In Zallet: [`zallet-core/src/components/sync.rs` § `TREE_RECOVERY_LADDER`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync.rs#L557);
+[`zallet-core/src/components/sync.rs` § `tree_recovery_target`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync.rs#L652);
+[`zallet-core/src/components/sync.rs` § `recover_from_tree_divergence`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync.rs#L741).
 
 ### Uneconomic value
 
@@ -2232,7 +2272,7 @@ birthday, and the wallet birthday is the lowest of them.
 
 Source: [`zcash_client_backend 0.26.0` `src/data_api.rs` § `AccountBirthday`](https://docs.rs/crate/zcash_client_backend/0.26.0/source/src/data_api.rs#L3949).
 
-In Zallet: [`zallet-core/src/components/json_rpc/utils.rs` § `fetch_account_birthday`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/utils.rs#L213).
+In Zallet: [`zallet-core/src/components/json_rpc/utils.rs` § `fetch_account_birthday`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/utils.rs#L215).
 
 ### Wallet rewind
 
@@ -2251,7 +2291,7 @@ requested one.
 Source: [`zcash_client_backend 0.26.0` `src/data_api.rs` § `WalletWrite::truncate_to_height`](https://docs.rs/crate/zcash_client_backend/0.26.0/source/src/data_api.rs#L4814);
 [`zcash_client_sqlite 0.24.0` `src/wallet.rs` § `truncate_to_height_internal`](https://docs.rs/crate/zcash_client_sqlite/0.24.0/source/src/wallet.rs#L4804).
 
-In Zallet: [`zallet-core/src/components/sync.rs` § `truncate_to_wallet_checkpoint`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync.rs#L702).
+In Zallet: [`zallet-core/src/components/sync.rs` § `truncate_to_wallet_checkpoint`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync.rs#L702).
 
 ### Zebra
 
@@ -2268,7 +2308,7 @@ the same host, reads its state database and uses its JSON-RPC interface.
 
 Source: [Zebra](references.md#zebra).
 
-In Zallet: [`backends/zebra/src/chain.rs` § `ZebraChain`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/backends/zebra/src/chain.rs#L59).
+In Zallet: [`backends/zebra/src/chain.rs` § `ZebraChain`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/backends/zebra/src/chain.rs#L59).
 
 ## Zallet architecture
 
@@ -2281,8 +2321,8 @@ compiled together with the code for one [chain backend](#chain-backend). The
 only backend binary that Zallet ships is `zallet-zebra`. The
 [launcher](#launcher) selects one and executes it.
 
-In Zallet: [`zallet/src/main.rs` § `backend_binary_name`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet/src/main.rs#L61);
-[`zallet-core/src/config.rs` § `BackendName`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/config.rs#L36).
+In Zallet: [`zallet/src/main.rs` § `backend_binary_name`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet/src/main.rs#L61);
+[`zallet-core/src/config.rs` § `BackendName`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/config.rs#L36).
 
 ### Beta acknowledgement flag
 
@@ -2292,7 +2332,7 @@ Zallet is in beta. The operator passes it to acknowledge that the result of
 the command, such as an example configuration or a migrated wallet, will have
 to be created again with a later release.
 
-In Zallet: [`zallet-core/src/cli.rs` § `this_is_beta_code_and_you_will_need_to_recreate_the_example_later`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/cli.rs#L141).
+In Zallet: [`zallet-core/src/cli.rs` § `this_is_beta_code_and_you_will_need_to_recreate_the_example_later`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/cli.rs#L141).
 
 ### Chain backend
 
@@ -2304,8 +2344,8 @@ the [mempool](#mempool) and transaction submission. The chain interface is a
 set of traits in the core crate, and the Zebra backend, in its own crate,
 implements them.
 
-In Zallet: [`zallet-core/src/components/chain.rs` § `Chain`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/chain.rs#L141);
-[`backends/zebra/src/chain.rs` § `ZebraChain`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/backends/zebra/src/chain.rs#L59).
+In Zallet: [`zallet-core/src/components/chain.rs` § `Chain`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/chain.rs#L141);
+[`backends/zebra/src/chain.rs` § `ZebraChain`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/backends/zebra/src/chain.rs#L59).
 
 ### Consensus compatibility check
 
@@ -2316,7 +2356,7 @@ refuses to start if a disagreement has already taken effect on the node's
 chain, and sets a [shutdown height](#shutdown-height) if the first
 disagreement is still ahead.
 
-In Zallet: [`zallet-core/src/components/chain.rs` § `check_consensus_compatibility`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/chain.rs#L517).
+In Zallet: [`zallet-core/src/components/chain.rs` § `check_consensus_compatibility`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/chain.rs#L517).
 
 ### Launcher
 
@@ -2327,9 +2367,9 @@ the [backend binary](#backend-binary) from its `backend` key or the default
 with the same arguments: on Unix it replaces itself with the backend, on
 Windows it runs the backend as a child process.
 
-In Zallet: [`zallet/src/main.rs` § `dispatch`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet/src/main.rs#L220);
-[`zallet/src/main.rs` § `select_backend`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet/src/main.rs#L181);
-[`zallet/src/main.rs` § `locate_backend_binary`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet/src/main.rs#L198).
+In Zallet: [`zallet/src/main.rs` § `dispatch`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet/src/main.rs#L220);
+[`zallet/src/main.rs` § `select_backend`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet/src/main.rs#L181);
+[`zallet/src/main.rs` § `locate_backend_binary`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet/src/main.rs#L198).
 
 ### Lockstep
 
@@ -2342,9 +2382,9 @@ one graph, and it exempts a listed chain-source-only crate version. Every
 [backend binary](#backend-binary) opens the same wallet database, so
 different versions could read and write it with different rules.
 
-In Zallet: [`utils/check-lockstep.sh` § `WALLET_CRATES`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/utils/check-lockstep.sh#L35);
-[`utils/check-lockstep.sh` § `CHAIN_SOURCE_ONLY`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/utils/check-lockstep.sh#L68);
-[`utils/check-lockstep.sh` § `resolved`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/utils/check-lockstep.sh#L91).
+In Zallet: [`utils/check-lockstep.sh` § `WALLET_CRATES`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/utils/check-lockstep.sh#L35);
+[`utils/check-lockstep.sh` § `CHAIN_SOURCE_ONLY`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/utils/check-lockstep.sh#L68);
+[`utils/check-lockstep.sh` § `resolved`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/utils/check-lockstep.sh#L91).
 
 ### Merchant terminal build
 
@@ -2353,7 +2393,7 @@ The build of Zallet, selected by the compile-time setting
 spending keys: it can watch for payments and cannot spend. The alternative is
 the [wallet build](#wallet-build).
 
-In Zallet: [`zallet-core/build.rs` § `zallet_build`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/build.rs#L45).
+In Zallet: [`zallet-core/build.rs` § `zallet_build`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/build.rs#L45).
 
 ### Shutdown height
 
@@ -2362,7 +2402,7 @@ The [block height](#block-height) at which the
 [consensus compatibility check](#consensus-compatibility-check) found that
 the node and this build disagree about the rules from that height.
 
-In Zallet: [`zallet-core/src/components/sync.rs` § `shutdown_height`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync.rs#L164).
+In Zallet: [`zallet-core/src/components/sync.rs` § `shutdown_height`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync.rs#L164).
 
 ### Wallet build
 
@@ -2371,7 +2411,7 @@ The default build of Zallet, selected by the compile-time setting
 method that creates or signs transactions. The alternative is the
 [merchant terminal build](#merchant-terminal-build).
 
-In Zallet: [`zallet-core/build.rs` § `zallet_build`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/build.rs#L45).
+In Zallet: [`zallet-core/build.rs` § `zallet_build`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/build.rs#L45).
 
 ## Storage and key custody
 
@@ -2387,7 +2427,7 @@ A file encryption format in which a file is encrypted to one or more
 Source: [age](references.md#age);
 [`age 0.12.1` `src/lib.rs` § `Recipient`](https://docs.rs/crate/age/0.12.1/source/src/lib.rs#L331).
 
-In Zallet: [`zallet-core/src/components/keystore.rs` § `KeyStore`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/keystore.rs#L191).
+In Zallet: [`zallet-core/src/components/keystore.rs` § `KeyStore`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/keystore.rs#L191).
 
 ### age identity
 
@@ -2400,7 +2440,7 @@ keystore is unlocked.
 
 Source: [`age 0.12.1` `src/lib.rs` § `Identity`](https://docs.rs/crate/age/0.12.1/source/src/lib.rs#L293).
 
-In Zallet: [`zallet-core/src/components/keystore.rs` § `KeyStore::unlock`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/keystore.rs#L354).
+In Zallet: [`zallet-core/src/components/keystore.rs` § `KeyStore::unlock`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/keystore.rs#L354).
 
 ### age recipient
 
@@ -2410,25 +2450,32 @@ so it can encrypt and store new secrets while it is locked.
 
 Source: [`age 0.12.1` `src/lib.rs` § `Recipient`](https://docs.rs/crate/age/0.12.1/source/src/lib.rs#L331).
 
-In Zallet: [`zallet-core/src/components/keystore.rs` § `KeyStore::initialize_recipients`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/keystore.rs#L482).
+In Zallet: [`zallet-core/src/components/keystore.rs` § `KeyStore::initialize_recipients`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/keystore.rs#L482).
 
 ### Backup confirmation
 
 Aliases: confirmed backup, unconfirmed backup.
 
-The operator's statement that a [mnemonic phrase](#mnemonic-phrase) generated
-inside the wallet has been recorded outside it. Until it is given, and unless
-the option `keystore.require_backup` is disabled (its default on regtest),
-Zallet refuses with −18 to create an account or address from the
-[wallet seed](#wallet-seed) of that phrase: the check is made only by
-`z_getnewaccount`, `z_getaddressforaccount` and `z_recoveraccounts`, and
-`pczt_sign` derives spending keys without it. A phrase that the operator
-supplied counts as confirmed from the start.
+The operator's statement that a [mnemonic phrase](#mnemonic-phrase) in the
+[keystore](#keystore) has been recorded outside the wallet, given with
+`zallet confirm-backup`. A phrase that Zallet generated or that the
+[zcashd wallet migration](#zcashd-wallet-migration) stored starts unconfirmed;
+one supplied with `zallet import-mnemonic` counts as confirmed. Unless the
+option `keystore.require_backup` is disabled (its default on regtest),
+`z_getnewaccount`, `z_recoveraccounts` and, for an account with a recorded
+derivation, `z_getaddressforaccount` refuse with −18 while the phrase of the
+[wallet seed](#wallet-seed) is unconfirmed. Of the commands, only
+`zallet regtest generate-account-and-miner-address` makes the check, and
+`pczt_sign` derives spending keys without it. A [legacy seed](#legacy-seed)
+has no phrase to confirm, so the check always fails for an account derived
+from one.
 
-In Zallet: [`zallet-core/src/components/keystore.rs` § `BackupStatus`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/keystore.rs#L159);
-[`zallet-core/src/components/keystore.rs` § `KeyStore::confirm_backup`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/keystore.rs#L755);
-[`zallet-core/src/components/json_rpc/utils.rs` § `ensure_seed_is_backed_up`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/utils.rs#L80);
-[`zallet-core/src/config.rs` § `require_backup`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/config.rs#L192).
+In Zallet: [`zallet-core/src/components/keystore.rs` § `BackupStatus`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/keystore.rs#L159);
+[`zallet-core/src/components/keystore.rs` § `KeyStore::confirm_backup`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/keystore.rs#L755);
+[`zallet-core/src/components/json_rpc/utils.rs` § `ensure_seed_is_backed_up`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/utils.rs#L82);
+[`zallet-core/src/components/keystore/zewif.rs` § `BackupStatus::Unconfirmed`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/keystore/zewif.rs#L155);
+[`zallet-core/src/commands/regtest/generate_account_and_miner_address.rs` § `backup_required`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/commands/regtest/generate_account_and_miner_address.rs#L61);
+[`zallet-core/src/config.rs` § `require_backup`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/config.rs#L192).
 
 ### Connection pool
 
@@ -2440,9 +2487,9 @@ process and 4 are reserved for other work. A size set with
 `database.max_connections` is used as given, without that floor, so a small
 value can leave no connection for foreground requests.
 
-In Zallet: [`zallet-core/src/components/database/connection.rs` § `pool_max_size`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/database/connection.rs#L76);
-[`zallet-core/src/components/database/connection.rs` § `with_foreground_headroom`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/database/connection.rs#L86);
-[`zallet-core/src/components/database/connection.rs` § `pool_with_size`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/database/connection.rs#L103).
+In Zallet: [`zallet-core/src/components/database/connection.rs` § `pool_max_size`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/database/connection.rs#L76);
+[`zallet-core/src/components/database/connection.rs` § `with_foreground_headroom`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/database/connection.rs#L86);
+[`zallet-core/src/components/database/connection.rs` § `pool_with_size`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/database/connection.rs#L103).
 
 ### Data directory
 
@@ -2456,8 +2503,8 @@ one wallet: by default the configuration file, the
 to it, while an absolute path configured for a file places that file outside
 it. Its default is `$HOME/.zallet`.
 
-In Zallet: [`zallet-core/src/commands.rs` § `resolve_datadir_path`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/commands.rs#L101);
-[`zallet-core/src/commands.rs` § `resolve_config_path`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/commands.rs#L115).
+In Zallet: [`zallet-core/src/commands.rs` § `resolve_datadir_path`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/commands.rs#L101);
+[`zallet-core/src/commands.rs` § `resolve_config_path`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/commands.rs#L115).
 
 ### Datadir lock
 
@@ -2465,7 +2512,7 @@ An exclusive lock on a file in the [data directory](#data-directory), held for
 the life of the process, which prevents two Zallet processes from using the
 same data directory at once.
 
-In Zallet: [`zallet-core/src/commands.rs` § `lock_datadir`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/commands.rs#L58).
+In Zallet: [`zallet-core/src/commands.rs` § `lock_datadir`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/commands.rs#L58).
 
 ### Encryption identity file
 
@@ -2476,8 +2523,8 @@ request does nothing, or an identity file that is itself encrypted with a
 passphrase, in which case the keystore starts locked.
 The wallet database is useless for spending without it.
 
-In Zallet: [`zallet-core/src/config.rs` § `KeyStoreSection::encryption_identity`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/config.rs#L180);
-[`zallet-core/src/components/keystore.rs` § `lock`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/keystore.rs#L446).
+In Zallet: [`zallet-core/src/config.rs` § `KeyStoreSection::encryption_identity`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/config.rs#L180);
+[`zallet-core/src/components/keystore.rs` § `lock`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/keystore.rs#L446).
 
 ### Extension tables
 
@@ -2487,8 +2534,8 @@ They hold the keystore's ciphertexts and recipients and Zallet's own metadata.
 
 Source: [`zcash_client_sqlite 0.24.0` `src/lib.rs` § `ExtensionTransaction`](https://docs.rs/crate/zcash_client_sqlite/0.24.0/source/src/lib.rs#L509).
 
-In Zallet: [`zallet-core/src/components/database/ext.rs` § `TABLE_WALLET_METADATA`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/database/ext.rs#L25);
-[`zallet-core/src/components/keystore/db.rs` § `TABLE_MNEMONICS`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/keystore/db.rs#L60).
+In Zallet: [`zallet-core/src/components/database/ext.rs` § `TABLE_WALLET_METADATA`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/database/ext.rs#L25);
+[`zallet-core/src/components/keystore/db.rs` § `TABLE_MNEMONICS`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/keystore/db.rs#L60).
 
 ### Extension transaction
 
@@ -2502,7 +2549,7 @@ control the transaction.
 Source: [`zcash_client_sqlite 0.24.0` `src/lib.rs` § `transactionally_with_extension`](https://docs.rs/crate/zcash_client_sqlite/0.24.0/source/src/lib.rs#L825);
 [`zcash_client_sqlite 0.24.0` `src/lib.rs` § `ExtensionTransaction`](https://docs.rs/crate/zcash_client_sqlite/0.24.0/source/src/lib.rs#L509).
 
-In Zallet: [`zallet-core/src/components/json_rpc/methods/import_key.rs` § `transactionally_with_extension`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/import_key.rs#L193).
+In Zallet: [`zallet-core/src/components/json_rpc/methods/import_key.rs` § `transactionally_with_extension`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/import_key.rs#L193).
 
 ### Keystore
 
@@ -2513,7 +2560,7 @@ transaction is to be signed. It stores
 [mnemonic phrases](#mnemonic-phrase), [legacy seeds](#legacy-seed) and
 [standalone keys](#standalone-key).
 
-In Zallet: [`zallet-core/src/components/keystore.rs` § `KeyStore`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/keystore.rs#L191).
+In Zallet: [`zallet-core/src/components/keystore.rs` § `KeyStore`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/keystore.rs#L191).
 
 ### Keystore lock
 
@@ -2531,9 +2578,9 @@ front fail with −13; `z_sendmany`, `z_shieldcoinbase`, `z_sendfromaccount`
 and `signmessage` fail with −20 instead. In prose the guide writes "locked"
 and "unlocked" after the first mention.
 
-In Zallet: [`zallet-core/src/components/keystore.rs` § `KeyStore::is_locked`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/keystore.rs#L309);
-[`zallet-core/src/components/json_rpc/utils.rs` § `ensure_wallet_is_unlocked`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/utils.rs#L62);
-[`zallet-core/src/components/json_rpc/methods/sign_message.rs` § `map_wallet_locked_error`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/sign_message.rs#L164).
+In Zallet: [`zallet-core/src/components/keystore.rs` § `KeyStore::is_locked`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/keystore.rs#L309);
+[`zallet-core/src/components/json_rpc/utils.rs` § `ensure_wallet_is_unlocked`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/utils.rs#L64);
+[`zallet-core/src/components/json_rpc/methods/sign_message.rs` § `map_wallet_locked_error`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/sign_message.rs#L169).
 
 ### Legacy seed
 
@@ -2542,12 +2589,17 @@ Aliases: legacy HD seed.
 The 32-byte [wallet seed](#wallet-seed) of a [zcashd](#zcashd) wallet created
 with HD support before version 4.7.0, which was generated directly as random
 bytes and has no [mnemonic phrase](#mnemonic-phrase); a wallet older still,
-from before HD support, has no seed at all. The keystore stores it encrypted,
-apart from the mnemonic phrases.
+from before HD support, has no seed at all. The
+[zcashd wallet migration](#zcashd-wallet-migration) reads it from the
+`hdseed` or `chdseed` record and computes from it the
+[reconstructed mnemonic](#reconstructed-mnemonic) of a wallet that has no
+recorded phrase. The keystore stores the seed itself encrypted, apart from the
+mnemonic phrases.
 
-Source: [`zcashd` `src/wallet/wallet.cpp` § `GenerateNewSeed`](https://github.com/zcash/zcash/blob/558f686599586f55def3db86955d74d3be44605e/src/wallet/wallet.cpp#L4204).
+Source: [`zcashd` `src/wallet/wallet.cpp` § `GenerateNewSeed`](https://github.com/zcash/zcash/blob/558f686599586f55def3db86955d74d3be44605e/src/wallet/wallet.cpp#L4204);
+[`zewif-zcashd 0.1.0-rc.9` `src/zcashd_parser.rs` § `parse_hdseed`](https://docs.rs/crate/zewif-zcashd/0.1.0-rc.9/source/src/zcashd_parser.rs#L839).
 
-In Zallet: [`zallet-core/src/components/keystore.rs` § `KeyStore::encrypt_and_store_legacy_seed`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/keystore.rs#L783).
+In Zallet: [`zallet-core/src/components/keystore.rs` § `KeyStore::encrypt_and_store_legacy_seed`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/keystore.rs#L783).
 
 ### Relock
 
@@ -2558,8 +2610,8 @@ the timeout given to the unlock method expires. A task started at unlocking
 performs it by discarding the [age identities](#age-identity) from memory. An
 unlock at the terminal at startup has no timeout and lasts for the process.
 
-In Zallet: [`zallet-core/src/components/keystore.rs` § `RelockTask`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/keystore.rs#L150);
-[`zallet-core/src/components/keystore.rs` § `unlock_on_terminal`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/keystore.rs#L429).
+In Zallet: [`zallet-core/src/components/keystore.rs` § `RelockTask`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/keystore.rs#L150);
+[`zallet-core/src/components/keystore.rs` § `unlock_on_terminal`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/keystore.rs#L429).
 
 ### Schema migration
 
@@ -2574,18 +2626,27 @@ names the migrations it depends on.
 
 Source: [schemerz](references.md#schemerz).
 
-In Zallet: [`zallet-core/src/components/database.rs` § `Database::open`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/database.rs#L66).
+In Zallet: [`zallet-core/src/components/database.rs` § `Database::open`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/database.rs#L66).
 
 ### Standalone key
 
 Aliases: imported key, standalone transparent key, standalone Sapling key.
 
-A spending key that is not derived from any [wallet seed](#wallet-seed) of
-the wallet: a transparent private key or a Sapling extended
-[spending key](#spending-key) that was imported. A backup of the mnemonic
-phrases does not cover it, so the keystore stores each one encrypted.
+A transparent private key or a Sapling extended [spending key](#spending-key)
+that the [keystore](#keystore) stores by itself, encrypted, and not only as
+part of a [wallet seed](#wallet-seed). A key that is not derived from a seed
+of the wallet can be stored only in this form, and a backup of the mnemonic
+phrases does not cover it. The form does not show the origin of a key: the
+[zcashd wallet migration](#zcashd-wallet-migration) stores in it the
+transparent and Sapling spending keys that it reads from the zcashd wallet,
+including those derived from its seed, and skips with a warning a transparent
+key that it cannot convert. At this baseline Zallet reads a stored Sapling key
+only to export it, and does not spend with it.
 
-In Zallet: [`zallet-core/src/components/keystore.rs` § `KeyStore::encrypt_and_store_standalone_transparent_key`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/keystore.rs#L866).
+Source: [`zewif-zcashd 0.1.0-rc.9` `src/migrate/secrets.rs` § `build_secret_store`](https://docs.rs/crate/zewif-zcashd/0.1.0-rc.9/source/src/migrate/secrets.rs#L82).
+
+In Zallet: [`zallet-core/src/components/keystore.rs` § `KeyStore::encrypt_and_store_standalone_transparent_key`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/keystore.rs#L866);
+[`zallet-core/src/components/keystore.rs` § `KeyStore::decrypt_standalone_sapling_key`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/keystore.rs#L1047).
 
 ### Wallet database
 
@@ -2601,7 +2662,7 @@ that of the pinned upstream wallet crate, to which Zallet adds
 
 Source: [`zcash_client_sqlite 0.24.0` `src/lib.rs` § `WalletDb`](https://docs.rs/crate/zcash_client_sqlite/0.24.0/source/src/lib.rs#L337).
 
-In Zallet: [`zallet-core/src/components/database.rs` § `Database`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/database.rs#L55).
+In Zallet: [`zallet-core/src/components/database.rs` § `Database`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/database.rs#L55).
 
 ## JSON-RPC and operations
 
@@ -2621,9 +2682,9 @@ mention.
 
 Source: [`zcashd` `src/asyncrpcoperation.h` § `AsyncRPCOperation`](https://github.com/zcash/zcash/blob/558f686599586f55def3db86955d74d3be44605e/src/asyncrpcoperation.h#L40).
 
-In Zallet: [`zallet-core/src/components/json_rpc/asyncop.rs` § `AsyncOperation`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/asyncop.rs#L106);
-[`zallet-core/src/components/json_rpc/asyncop.rs` § `OperationId`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/asyncop.rs#L24);
-[`zallet-core/src/components/json_rpc/asyncop.rs` § `OperationQueue`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/asyncop.rs#L259).
+In Zallet: [`zallet-core/src/components/json_rpc/asyncop.rs` § `AsyncOperation`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/asyncop.rs#L106);
+[`zallet-core/src/components/json_rpc/asyncop.rs` § `OperationId`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/asyncop.rs#L24);
+[`zallet-core/src/components/json_rpc/asyncop.rs` § `OperationQueue`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/asyncop.rs#L259).
 
 ### Bind policy
 
@@ -2632,7 +2693,7 @@ a configured address. A loopback address is accepted. Any other address is
 refused at startup unless the operator has explicitly accepted that the
 interface is served without transport encryption.
 
-In Zallet: [`zallet-core/src/components/json_rpc.rs` § `BindPolicy`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc.rs#L45).
+In Zallet: [`zallet-core/src/components/json_rpc.rs` § `BindPolicy`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc.rs#L45).
 
 ### Cookie authentication
 
@@ -2647,8 +2708,8 @@ credentials.
 
 Source: [`zcashd` `src/rpc/protocol.cpp` § `GenerateAuthCookie`](https://github.com/zcash/zcash/blob/558f686599586f55def3db86955d74d3be44605e/src/rpc/protocol.cpp#L82).
 
-In Zallet: [`zallet-core/src/components/json_rpc/server/cookie.rs` § `generate_cookie`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/server/cookie.rs#L44);
-[`zallet-core/src/components/json_rpc/server/cookie.rs` § `CookieGuard`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/server/cookie.rs#L26).
+In Zallet: [`zallet-core/src/components/json_rpc/server/cookie.rs` § `generate_cookie`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/server/cookie.rs#L44);
+[`zallet-core/src/components/json_rpc/server/cookie.rs` § `CookieGuard`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/server/cookie.rs#L26).
 
 ### Fund source
 
@@ -2659,7 +2720,7 @@ pools; `"sapling"`; `"any_transparent"`; or a nonempty array of transparent
 addresses of the account, sorted and deduplicated when parsed. It determines
 the [spend policy](#spend-policy), which never spends coinbase outputs.
 
-In Zallet: [`zallet-core/src/components/json_rpc/fund_source.rs` § `FundSource`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/fund_source.rs#L24).
+In Zallet: [`zallet-core/src/components/json_rpc/fund_source.rs` § `FundSource`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/fund_source.rs#L24).
 
 ### JSON-RPC
 
@@ -2672,7 +2733,7 @@ the guide writes "method" for one named procedure.
 
 Source: [JSON-RPC](references.md#json-rpc).
 
-In Zallet: [`zallet-core/src/components/json_rpc/methods.rs` § `Rpc`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods.rs#L123).
+In Zallet: [`zallet-core/src/components/json_rpc/methods.rs` § `Rpc`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods.rs#L123).
 
 ### Legacy error code
 
@@ -2686,25 +2747,29 @@ methods and `signmessage` report a locked [keystore](#keystore) with −20.
 
 Source: [`zcashd` `src/rpc/protocol.h` § `RPCErrorCode`](https://github.com/zcash/zcash/blob/558f686599586f55def3db86955d74d3be44605e/src/rpc/protocol.h#L33).
 
-In Zallet: [`zallet-core/src/components/json_rpc/server/error.rs` § `LegacyCode`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/server/error.rs#L13).
+In Zallet: [`zallet-core/src/components/json_rpc/server/error.rs` § `LegacyCode`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/server/error.rs#L13).
 
 ### Legacy pool account
 
 Aliases: legacy pool, legacy pool of funds.
 
-The one [wallet account](#wallet-account) that stands for the funds that a
-[zcashd](#zcashd) wallet held outside its numbered accounts: the
+The one [wallet account](#wallet-account) that Zallet treats as the pool of
+funds that a [zcashd](#zcashd) wallet held outside its numbered accounts: the
 [legacy account](#legacy-account) of the seed whose
 [seed fingerprint](#seed-fingerprint) the option
-`features.legacy_pool_seed_fingerprint` names. `z_sendmany` with the
-source `ANY_TADDR` spends from it, and the `import-address` command imports
-into it when no account is given; with the option unset, the wallet has none
-and such requests are rejected. Not every method that zcashd defined over the
-whole wallet uses it: `z_gettotalbalance`, for example, sums all accounts.
+`features.legacy_pool_seed_fingerprint` names. A
+[legacy Sapling child account](#legacy-sapling-child-account) of the same seed
+is not part of it. The seed is that of a mnemonic phrase, and not a
+[legacy seed](#legacy-seed). `z_sendmany` with the source `ANY_TADDR` spends
+from it, and the `import-address` command imports into it when no account is
+given; with the option unset, the wallet has none and such requests are
+rejected. Not every method that zcashd defined over the whole wallet uses it:
+`z_gettotalbalance`, for example, sums all accounts.
 
-In Zallet: [`zallet-core/src/components/json_rpc/payments.rs` § `legacy_pool_account`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/payments.rs#L1352);
-[`zallet-core/src/components/json_rpc/methods/z_send_many.rs` § `get_legacy_pool_account`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/z_send_many.rs#L129);
-[`zallet-core/src/commands/import_address.rs` § `legacy_pool_account`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/commands/import_address.rs#L49).
+In Zallet: [`zallet-core/src/components/json_rpc/payments.rs` § `legacy_pool_account`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/payments.rs#L1372);
+[`zallet-core/src/components/json_rpc/payments.rs` § `is_legacy_pool_account`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/payments.rs#L1332);
+[`zallet-core/src/components/json_rpc/methods/z_send_many.rs` § `get_legacy_pool_account`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/z_send_many.rs#L129);
+[`zallet-core/src/commands/import_address.rs` § `legacy_pool_account`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/commands/import_address.rs#L49).
 
 ### OpenRPC
 
@@ -2713,9 +2778,9 @@ A format for a machine-readable description of a
 generates the method descriptions at build time and assembles the document
 from them on each call of `rpc.discover`, a method of the wallet interface.
 
-In Zallet: [`zallet-core/src/components/json_rpc/methods/openrpc.rs` § `RpcMethod`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/openrpc.rs#L41);
-[`zallet-core/build.rs` § `generate_rpc_openrpc`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/build.rs#L70);
-[`zallet-core/src/components/json_rpc/methods/openrpc.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/openrpc.rs#L20).
+In Zallet: [`zallet-core/src/components/json_rpc/methods/openrpc.rs` § `RpcMethod`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/openrpc.rs#L41);
+[`zallet-core/build.rs` § `generate_rpc_openrpc`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/build.rs#L70);
+[`zallet-core/src/components/json_rpc/methods/openrpc.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/openrpc.rs#L20).
 
 ### Proving slots
 
@@ -2727,22 +2792,29 @@ takes its permit before its database connection, so the limit bounds the
 connections that proving work holds; earlier steps of a method, such as the
 preflight of `z_sendmany`, can use a connection before any permit.
 
-In Zallet: [`zallet-core/src/components/json_rpc/methods/pczt_common.rs` § `PROVING_SLOTS`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/pczt_common.rs#L165);
-[`zallet-core/src/components/json_rpc/methods/pczt_common.rs` § `PROVING_SLOTS`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/pczt_common.rs#L262).
+In Zallet: [`zallet-core/src/components/json_rpc/methods/pczt_common.rs` § `PROVING_SLOTS`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/pczt_common.rs#L165);
+[`zallet-core/src/components/json_rpc/methods/pczt_common.rs` § `PROVING_SLOTS`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/pczt_common.rs#L262).
 
 ### Signing hints
 
 The two proprietary fields, the [seed fingerprint](#seed-fingerprint) and the
 account index, that Zallet writes into a
 [partially created Zcash transaction](#partially-created-zcash-transaction)
-when it creates one for an account derived from a seed, so that the signing
-method can find the keys of the spending account. A transaction for an
-imported or view-only account, or one created elsewhere, carries none; the
-presence of the fields does not prove where the transaction came from.
+when it creates one for an account with a recorded derivation, so that the
+signing method can find the keys of the spending account. Zallet writes none
+for an account without one, such as a view-only account, and creates no such
+transaction for a
+[legacy Sapling child account](#legacy-sapling-child-account). Another
+producer can write the same fields, so their presence does not prove where the
+transaction came from. If the fields are absent, or name a seed for which the
+keystore has no mnemonic phrase, such as a [legacy seed](#legacy-seed),
+`pczt_sign` adds no signature, and with `strict` set it fails with −25 if an
+input remains unsigned.
 
-In Zallet: [`zallet-core/src/components/json_rpc/methods/pczt_common.rs` § `SigningHints`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/pczt_common.rs#L91);
-[`zallet-core/src/components/json_rpc/methods/pczt_create.rs` § `key_derivation`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/pczt_create.rs#L218);
-[`zallet-core/src/components/json_rpc/methods/pczt_common.rs` § `read_signing_hints`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/pczt_common.rs#L110).
+In Zallet: [`zallet-core/src/components/json_rpc/methods/pczt_common.rs` § `SigningHints`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/pczt_common.rs#L91);
+[`zallet-core/src/components/json_rpc/methods/pczt_create.rs` § `key_derivation`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/pczt_create.rs#L225);
+[`zallet-core/src/components/json_rpc/methods/pczt_common.rs` § `read_signing_hints`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/pczt_common.rs#L110);
+[`zallet-core/src/components/json_rpc/methods/pczt_sign.rs` § `read_signing_hints`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/pczt_sign.rs#L152).
 
 ### Spend policy
 
@@ -2757,7 +2829,7 @@ given.
 Source: [`zcash_client_backend 0.26.0` `src/data_api/wallet/input_selection.rs` § `SpendPolicy`](https://docs.rs/crate/zcash_client_backend/0.26.0/source/src/data_api/wallet/input_selection.rs#L641);
 [`zcash_client_backend 0.26.0` `src/data_api/locking.rs` § `LockedInputPolicy`](https://docs.rs/crate/zcash_client_backend/0.26.0/source/src/data_api/locking.rs#L442).
 
-In Zallet: [`zallet-core/src/components/json_rpc/fund_source.rs` § `FundSource::spend_policy`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/fund_source.rs#L107).
+In Zallet: [`zallet-core/src/components/json_rpc/fund_source.rs` § `FundSource::spend_policy`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/fund_source.rs#L107).
 
 ## zcashd
 
@@ -2774,8 +2846,8 @@ build, else from `PATH`.
 Source: [ZIP 400](https://zips.z.cash/zip-0400#specification), "Specification" (Draft);
 [`zcashd` `src/wallet/db.h` § `CDB`](https://github.com/zcash/zcash/blob/558f686599586f55def3db86955d74d3be44605e/src/wallet/db.h#L94).
 
-In Zallet: [`zallet-core/src/commands/migrate_zcashd_wallet.rs` § `collect_records`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/commands/migrate_zcashd_wallet.rs#L114);
-[`zallet-core/src/commands/migrate_zcashd_wallet.rs` § `db_dump`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/commands/migrate_zcashd_wallet.rs#L142).
+In Zallet: [`zallet-core/src/commands/migrate_zcashd_wallet.rs` § `collect_records`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/commands/migrate_zcashd_wallet.rs#L114);
+[`zallet-core/src/commands/migrate_zcashd_wallet.rs` § `db_dump`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/commands/migrate_zcashd_wallet.rs#L142).
 
 ### Emergency recovery phrase
 
@@ -2804,7 +2876,7 @@ Source: [`zcashd` `src/main.cpp` § `IsInitialBlockDownload`](https://github.com
 [`zcashd` `src/wallet/rpcwallet.cpp` § `ThrowIfInitialBlockDownload`](https://github.com/zcash/zcash/blob/558f686599586f55def3db86955d74d3be44605e/src/wallet/rpcwallet.cpp#L121);
 [`zcashd` `src/wallet/rpcwallet.cpp` § `OnWalletRPCPreCommand`](https://github.com/zcash/zcash/blob/558f686599586f55def3db86955d74d3be44605e/src/wallet/rpcwallet.cpp#L6058).
 
-In Zallet: [`zallet-core/src/components/sync/status.rs` § `SyncStatusReader::ensure_available`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync/status.rs#L131).
+In Zallet: [`zallet-core/src/components/sync/status.rs` § `SyncStatusReader::ensure_available`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync/status.rs#L131).
 
 ### Keypool
 
@@ -2834,12 +2906,15 @@ Source: [`zcashd` `src/wallet/crypter.h` § `CMasterKey`](https://github.com/zca
 
 A fresh 24-word [mnemonic phrase](#mnemonic-phrase) that the
 [zcashd wallet migration](#zcashd-wallet-migration) generates when the
-wallet has no mnemonic phrase and contains a legacy account without a seed,
-so that its [legacy account](#legacy-account) has a derivation root. The phrase never existed in [zcashd](#zcashd). It differs
-from a [reconstructed mnemonic](#reconstructed-mnemonic).
+[interchange document](#zcash-wallet-interchange-format) has neither a
+recorded nor a [reconstructed mnemonic](#reconstructed-mnemonic), so that the
+[legacy account](#legacy-account) has a derivation root. This is the case for
+a wallet from before HD support, and for one whose reconstructed mnemonic is
+withheld. The phrase never existed in [zcashd](#zcashd), is unrelated to any
+seed of the wallet, and differs in each run of the migration.
 
-In Zallet: [`zallet-core/src/commands/migrate_zcashd_wallet.rs` § `mint_legacy_mnemonic`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/commands/migrate_zcashd_wallet.rs#L1205);
-[`zallet-core/src/commands/migrate_zcashd_wallet.rs` § `has_seedless_legacy_account`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/commands/migrate_zcashd_wallet.rs#L371).
+In Zallet: [`zallet-core/src/commands/migrate_zcashd_wallet.rs` § `mint_legacy_mnemonic`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/commands/migrate_zcashd_wallet.rs#L1174);
+[`zallet-core/src/commands/migrate_zcashd_wallet.rs` § `has_seedless_legacy_account`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/commands/migrate_zcashd_wallet.rs#L1149).
 
 ### Opportunistic shielding
 
@@ -2881,23 +2956,30 @@ Source: [`zcashd` `src/wallet/wallet.cpp` § `CWallet::ResendWalletTransactions`
 [`zcashd` `src/wallet/wallet.cpp` § `CWalletTx::RelayWalletTransaction`](https://github.com/zcash/zcash/blob/558f686599586f55def3db86955d74d3be44605e/src/wallet/wallet.cpp#L4874);
 [`zcashd` `src/wallet/wallet.cpp` § `ResendWalletTransactionsBefore`](https://github.com/zcash/zcash/blob/558f686599586f55def3db86955d74d3be44605e/src/wallet/wallet.cpp#L5100).
 
-In Zallet: [`zallet-core/src/components/json_rpc/payments.rs` § `broadcast_transactions`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/payments.rs#L1643).
+In Zallet: [`zallet-core/src/components/json_rpc/payments.rs` § `broadcast_transactions`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/payments.rs#L1661).
 
 ### Reconstructed mnemonic
 
 The [mnemonic phrase](#mnemonic-phrase) that the
-[zcashd wallet migration](#zcashd-wallet-migration) computes from a
-[legacy seed](#legacy-seed): the English BIP 39 phrase whose entropy is the
-32-byte seed. [zcashd](#zcashd) 4.7.0, on upgrading such a wallet, used its
-selected language and incremented the first byte until the account 0 and
-legacy keys derived; the two agree when that language was English and the
-first attempt succeeded, which is the usual case. It differs from a
+[zcashd wallet migration](#zcashd-wallet-migration) computes from the
+[legacy seed](#legacy-seed) of a wallet with no recorded phrase: the English
+BIP 39 phrase whose entropy is the 32-byte seed. The crate that reads
+[`wallet.dat`](#walletdat) computes it, and withholds it if the
+[seed fingerprint](#seed-fingerprint) in the mnemonic HD chain record names
+another seed; it does not compare the fingerprints of the legacy seed or of
+the Sapling key metadata. [zcashd](#zcashd) 4.7.0, on upgrading such a wallet,
+used its selected language and incremented the first byte until the account 0
+and legacy keys derived; the two agree if that language was English and zcashd
+accepted the first candidate. The keystore stores the phrase and the legacy
+seed, or the legacy seed alone if the phrase is withheld. It differs from a
 [minted mnemonic](#minted-mnemonic), which is new.
 
 Source: [`zcash_keys 0.18.1` `src/keys/zcashd.rs` § `derive_mnemonic`](https://docs.rs/crate/zcash_keys/0.18.1/source/src/keys/zcashd.rs#L15);
-[`zcashd` `src/zcash/address/mnemonic.cpp` § `MnemonicSeed::FromLegacySeed`](https://github.com/zcash/zcash/blob/558f686599586f55def3db86955d74d3be44605e/src/zcash/address/mnemonic.cpp#L50).
+[`zcashd` `src/zcash/address/mnemonic.cpp` § `MnemonicSeed::FromLegacySeed`](https://github.com/zcash/zcash/blob/558f686599586f55def3db86955d74d3be44605e/src/zcash/address/mnemonic.cpp#L50);
+[`zewif-zcashd 0.1.0-rc.9` `src/migrate/secrets.rs` § `derive_legacy_mnemonic_seed`](https://docs.rs/crate/zewif-zcashd/0.1.0-rc.9/source/src/migrate/secrets.rs#L26);
+[`zewif-zcashd 0.1.0-rc.9` `src/migrate/secrets.rs` § `fallback_mnemonic_seed`](https://docs.rs/crate/zewif-zcashd/0.1.0-rc.9/source/src/migrate/secrets.rs#L39).
 
-In Zallet: [`zallet-core/src/commands/migrate_zcashd_wallet.rs` § `derive_mnemonic`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/commands/migrate_zcashd_wallet.rs#L343).
+In Zallet: [`zallet-core/src/commands/migrate_zcashd_wallet.rs` § `mnemonic_fingerprint`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/commands/migrate_zcashd_wallet.rs#L1140).
 
 ### Record type
 
@@ -2924,8 +3006,8 @@ message "Wallet sync required", from methods that need wallet state that the
 Source: [`zcashd` `src/rpc/server.cpp` § `fRPCInWarmup`](https://github.com/zcash/zcash/blob/558f686599586f55def3db86955d74d3be44605e/src/rpc/server.cpp#L474);
 [`zcashd` `src/rpc/protocol.h` § `RPC_IN_WARMUP`](https://github.com/zcash/zcash/blob/558f686599586f55def3db86955d74d3be44605e/src/rpc/protocol.h#L54).
 
-In Zallet: [`zallet-core/src/components/json_rpc/server/error.rs` § `InWarmup`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/server/error.rs#L39);
-[`zallet-core/src/components/json_rpc/methods/get_balances.rs` § `InWarmup`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/get_balances.rs#L173).
+In Zallet: [`zallet-core/src/components/json_rpc/server/error.rs` § `InWarmup`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/server/error.rs#L39);
+[`zallet-core/src/components/json_rpc/methods/get_balances.rs` § `InWarmup`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/get_balances.rs#L173).
 
 ### Safe mode
 
@@ -2937,7 +3019,7 @@ method not marked safe in safe mode failed with error code −2. Zallet returns 
 
 Source: [`zcashd` `src/init.cpp` § `OnRPCPreCommand`](https://github.com/zcash/zcash/blob/558f686599586f55def3db86955d74d3be44605e/src/init.cpp#L306).
 
-In Zallet: [`zallet-core/src/components/sync/status.rs` § `SyncStatusReader::ensure_available`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync/status.rs#L131).
+In Zallet: [`zallet-core/src/components/sync/status.rs` § `SyncStatusReader::ensure_available`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync/status.rs#L131).
 
 ### Smart time
 
@@ -2961,6 +3043,29 @@ because it holds no Sprout funds.
 
 Source: [ZIP 308](references.md#zip-308) (Active);
 [`zcashd` `src/wallet/asyncrpcoperation_saplingmigration.h` § `AsyncRPCOperation_saplingmigration`](https://github.com/zcash/zcash/blob/558f686599586f55def3db86955d74d3be44605e/src/wallet/asyncrpcoperation_saplingmigration.h#L9).
+
+### Uncovered Sapling key
+
+Aliases: uncovered key.
+
+A Sapling spending or viewing key read from [`wallet.dat`](#walletdat) whose
+external [incoming viewing key](#incoming-viewing-key) is neither the external
+nor the internal incoming viewing key of an account that the
+[zcashd wallet migration](#zcashd-wallet-migration) has already exported. The
+migration gives each such key a [wallet account](#wallet-account) of its own; a
+covered key, such as a key of a unified account or the change key of a retained
+key, adds none. The account of a spending key records a derivation only if an
+exported seed reproduces the key at its recorded path. Whether Zallet can spend
+from the account depends on that derivation: only one that a stored
+[mnemonic phrase](#mnemonic-phrase) reproduces at an account-level path permits
+it. A [legacy Sapling child account](#legacy-sapling-child-account) is the
+account of one kind of uncovered key.
+
+Source: [`zewif-zcashd 0.1.0-rc.9` `src/migrate/accounts.rs` § `uncovered_sapling_keys`](https://docs.rs/crate/zewif-zcashd/0.1.0-rc.9/source/src/migrate/accounts.rs#L419);
+[`zewif-zcashd 0.1.0-rc.9` `src/migrate/accounts.rs` § `sapling_key_source`](https://docs.rs/crate/zewif-zcashd/0.1.0-rc.9/source/src/migrate/accounts.rs#L488).
+
+In Zallet: [`zallet-core/src/components/json_rpc/utils.rs` § `ensure_account_level_derivation`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/utils.rs#L292);
+[`zallet-core/src/components/keystore.rs` § `decrypt_seed`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/keystore.rs#L960).
 
 ### Validation interface
 
@@ -3017,9 +3122,9 @@ Zallet uses the crates that implement it to read a
 [`wallet.dat`](#walletdat) file.
 
 Source: [`zewif 1.0.0-rc.3` `src/zewif_impl.rs` § `Zewif`](https://docs.rs/crate/zewif/1.0.0-rc.3/source/src/zewif_impl.rs#L19);
-[`zewif-zcashd 0.1.0-rc.8` `src/migrate/migrate_to_zewif.rs` § `migrate_to_zewif`](https://docs.rs/crate/zewif-zcashd/0.1.0-rc.8/source/src/migrate/migrate_to_zewif.rs#L116).
+[`zewif-zcashd 0.1.0-rc.9` `src/migrate/migrate_to_zewif.rs` § `migrate_to_zewif`](https://docs.rs/crate/zewif-zcashd/0.1.0-rc.9/source/src/migrate/migrate_to_zewif.rs#L122).
 
-In Zallet: [`zallet-core/src/components/keystore/zewif.rs` § `KeyStoreSecretSink`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/keystore/zewif.rs#L67).
+In Zallet: [`zallet-core/src/components/keystore/zewif.rs` § `KeyStoreSecretSink`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/keystore/zewif.rs#L67).
 
 ### zcashd
 
@@ -3036,18 +3141,29 @@ Aliases: zcashd import, wallet import.
 
 The one-time command `zallet migrate-zcashd-wallet`, which reads a
 [`wallet.dat`](#walletdat) file and creates the corresponding accounts, keys
-and transaction history in a Zallet wallet. It does not modify the zcashd
-wallet. It exists only in a [wallet build](#wallet-build) with the feature
-`zcashd-import`. Sprout keys are counted and skipped. Three steps run after
-the import commits; if one fails, the import stays committed with only some
-addresses registered, and running it again for the same wallet is refused.
-In prose the guide writes "import" after the first mention; a
+and transaction history in a Zallet wallet. Each unified account becomes an
+account, as does each stored
+[unified full viewing key](#unified-full-viewing-key) that no unified account
+claims, the [legacy account](#legacy-account), and each Sapling spending or
+viewing key whose [incoming viewing key](#incoming-viewing-key) no other
+account already covers. It does not modify the zcashd wallet. It exists only
+in a [wallet build](#wallet-build) with the feature `zcashd-import`. Sprout
+keys are counted and skipped. Three steps run after the import commits; if one
+fails, the import stays committed with only some addresses registered. A
+second run, for the same or another zcashd wallet, is then refused, unless
+`--allow-multiple-wallet-imports` is given; with that option only a wallet
+with an already imported mnemonic fingerprint is refused, which does not
+detect a wallet that had a [minted mnemonic](#minted-mnemonic). In prose the
+guide writes "import" after the first mention; a
 [schema migration](#schema-migration) and the
 [Orchard-to-Ironwood migration](#orchard-to-ironwood-migration) are different
 things.
 
-In Zallet: [`zallet-core/src/commands/migrate_zcashd_wallet.rs` § `finish_import`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/commands/migrate_zcashd_wallet.rs#L602);
-[`zallet-core/src/commands.rs` § `zcashd-import`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/commands.rs#L44).
+Source: [`zewif-zcashd 0.1.0-rc.9` `src/migrate/accounts.rs` § `build_accounts`](https://docs.rs/crate/zewif-zcashd/0.1.0-rc.9/source/src/migrate/accounts.rs#L98).
+
+In Zallet: [`zallet-core/src/commands/migrate_zcashd_wallet.rs` § `finish_import`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/commands/migrate_zcashd_wallet.rs#L563);
+[`zallet-core/src/commands/migrate_zcashd_wallet.rs` § `check_reimport`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/commands/migrate_zcashd_wallet.rs#L1494);
+[`zallet-core/src/commands.rs` § `zcashd-import`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/commands.rs#L44).
 
 ## Tools and methods
 
@@ -3102,8 +3218,8 @@ setting `ZALLET_BLESS` to any value rewrites the copy.
 
 Source: [`trycmd 1.2.1` `src/cases.rs` § `parse_mode`](https://docs.rs/crate/trycmd/1.2.1/source/src/cases.rs#L232).
 
-In Zallet: [`backends/zebra/tests/cli_tests.rs` § `cli_tests`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/backends/zebra/tests/cli_tests.rs#L3);
-[`zallet-core/tests/book_rpc_reference.rs` § `book_rpc_reference_is_current`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/tests/book_rpc_reference.rs#L16).
+In Zallet: [`backends/zebra/tests/cli_tests.rs` § `cli_tests`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/backends/zebra/tests/cli_tests.rs#L3);
+[`zallet-core/tests/book_rpc_reference.rs` § `book_rpc_reference_is_current`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/tests/book_rpc_reference.rs#L16).
 
 ### ZIT-Revision
 
@@ -3115,7 +3231,7 @@ dispatches it with `github.sha`, which for such a pull request is the test
 merge commit. For a pull request from a fork the workflow sends the head
 commit and ignores `ZIT-Revision`.
 
-Source: [`AGENTS.md` § `ZIT-Revision`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/AGENTS.md#L237).
+Source: [`AGENTS.md` § `ZIT-Revision`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/AGENTS.md#L237).
 
-In Zallet: [`.github/workflows/integration.yml` § `ZIT-Revision`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/.github/workflows/integration.yml#L140);
-[`.github/workflows/integration.yml` § `github.sha`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/.github/workflows/integration.yml#L149).
+In Zallet: [`.github/workflows/integration.yml` § `ZIT-Revision`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/.github/workflows/integration.yml#L140);
+[`.github/workflows/integration.yml` § `github.sha`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/.github/workflows/integration.yml#L149).

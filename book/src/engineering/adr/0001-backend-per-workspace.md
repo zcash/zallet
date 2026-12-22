@@ -1,6 +1,6 @@
 # ADR 0001. One Cargo workspace per chain backend, behind a launcher
 
-Status: Reconstructed. Baseline: Zallet v0.1.0-beta.5 (affd707).
+Status: Reconstructed. Baseline: Zallet 6017537 (v0.1.0-beta.5 plus 4 commits).
 
 Evidence reviewed against source on 2026-12-17.
 
@@ -40,8 +40,8 @@ file that is not valid TOML, a non-string `backend` value or an invalid name is
 an error before any backend runs. On Unix the launcher replaces itself with the
 backend binary through `exec`; on other platforms it runs the backend as a
 child process and returns its exit status
-([`zallet/src/main.rs` § `select_backend`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet/src/main.rs#L181);
-[`zallet/src/main.rs` § `locate_backend_binary`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet/src/main.rs#L198)).
+([`zallet/src/main.rs` § `select_backend`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet/src/main.rs#L181);
+[`zallet/src/main.rs` § `locate_backend_binary`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet/src/main.rs#L198)).
 
 At the baseline there are two workspaces: the root (`zallet-core`, the
 launcher, `tools/gen-copyright`) and `backends/zebra` (`zallet-zebra`). The
@@ -60,17 +60,17 @@ Positive:
   ([ADR 0011](0011-librustzcash-lockstep.md)), and new operator requirements
   on the node's on-disk format. The move to Zebra 7 did all three
   ([commit `0d433b3`](https://github.com/zcash/zallet/commit/0d433b322408c30ee48765a98a81af9001108e7d);
-  [`backends/zebra/CHANGELOG.md` § `v29.0.0`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/backends/zebra/CHANGELOG.md#L50)).
+  [`backends/zebra/CHANGELOG.md` § `v29.0.0`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/backends/zebra/CHANGELOG.md#L50)).
 - Within a backend binary, operations over `Chain` are statically dispatched.
   A command that needs the chain dispatches its body once through
   `ChainRuntime` (for `zallet start`, `run_start`); configuration validation
   can add one more virtual call, `backend_name`, when the loaded file names a
   backend ([ADR 0002](0002-chain-snapshot-seam.md);
-  [`zallet-core/src/commands/start.rs` § `run_start`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/commands/start.rs#L241)).
+  [`zallet-core/src/commands/start.rs` § `run_start`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/commands/start.rs#L241)).
 - The launcher compiles in no list of backends. A name `foo` dispatches to
   `zallet-foo`. The name must be nonempty and contain only ASCII lowercase
   letters, digits and hyphens
-  ([`zallet/src/main.rs` § `parse_backend_name`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet/src/main.rs#L46)).
+  ([`zallet/src/main.rs` § `parse_backend_name`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet/src/main.rs#L46)).
 
 Negative:
 
@@ -79,7 +79,7 @@ Negative:
   the released launcher; the copy of `zallet-core` linked into `zallet-zebra`
   uses the backend's resolution
   ([Cross-cutting concerns](../architecture/crosscutting.md#how-ci-runs-them);
-  [`.github/workflows/ci.yml` § `Run tests (zallet-core)`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/.github/workflows/ci.yml#L55)).
+  [`.github/workflows/ci.yml` § `Run tests (zallet-core)`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/.github/workflows/ci.yml#L55)).
 - Two lockfiles can drift on the crates that touch the shared [wallet database](../glossary.md#wallet-database).
   A separate script and rule are needed to keep them identical
   ([ADR 0011](0011-librustzcash-lockstep.md)), and another to keep the package
@@ -93,7 +93,7 @@ Negative:
   configuration file that names a different backend is a `ConfigError` before
   any component is configured. An absent key, or no configuration file, places
   no constraint
-  ([`zallet-core/src/application.rs` § `after_config`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/application.rs#L151)).
+  ([`zallet-core/src/application.rs` § `after_config`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/application.rs#L151)).
 
 Neutral:
 
@@ -103,7 +103,7 @@ Neutral:
   keeping it is not recorded.
 - On Unix the launcher calls `exec`, so signals, exit codes and standard
   streams behave as if the backend binary had been invoked directly
-  ([`zallet/src/main.rs` § `dispatch`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet/src/main.rs#L220)).
+  ([`zallet/src/main.rs` § `dispatch`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet/src/main.rs#L220)).
 
 ## Alternatives visible in the record
 
@@ -135,15 +135,15 @@ Neutral:
   namespace and that the default backend is the launcher's decision.
 - [Commit `e8cc6c3`](https://github.com/zcash/zallet/commit/e8cc6c34c48dd21870abb2cf83d743f8030ca926):
   dissolves the shared read-state crate.
-- [`backends/zebra/Cargo.toml` § `[workspace]`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/backends/zebra/Cargo.toml#L16):
+- [`backends/zebra/Cargo.toml` § `[workspace]`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/backends/zebra/Cargo.toml#L16):
   the comment that gives the reason for the separate workspace.
-- [`zallet/src/main.rs` § `DEFAULT_BACKEND`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet/src/main.rs#L36),
-  [`zallet/src/main.rs` § `parse_backend_name`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet/src/main.rs#L46),
-  [`zallet/src/main.rs` § `dispatch`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet/src/main.rs#L220):
+- [`zallet/src/main.rs` § `DEFAULT_BACKEND`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet/src/main.rs#L36),
+  [`zallet/src/main.rs` § `parse_backend_name`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet/src/main.rs#L46),
+  [`zallet/src/main.rs` § `dispatch`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet/src/main.rs#L220):
   the launcher, its duplicated rules and its use of `exec` on Unix.
-- [`zallet-core/src/application.rs` § `after_config`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/application.rs#L151):
+- [`zallet-core/src/application.rs` § `after_config`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/application.rs#L151):
   the backend binary's own check of the `backend` key.
-- [`zallet-core/src/lib.rs` § `zallet-zebra`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/lib.rs#L14):
+- [`zallet-core/src/lib.rs` § `zallet-zebra`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/lib.rs#L14):
   the crate documentation of the architecture.
 
 ## Open questions for maintainers

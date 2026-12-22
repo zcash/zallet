@@ -12,8 +12,11 @@ title A10-1. z_sendmany: proposal in the request, build and broadcast in an asyn
 ' evidence: zallet zallet-core/src/components/json_rpc/payments.rs § `build_request`
 ' evidence: zallet zallet-core/src/components/json_rpc/payments.rs § `get_account_for_address`
 ' evidence: zallet zallet-core/src/components/json_rpc/payments.rs § `get_legacy_pool_account`
+' evidence: zallet zallet-core/src/components/json_rpc/utils.rs § `ensure_account_level_derivation`
 ' evidence: zallet zallet-core/src/error.rs § `fmt`
 ' evidence: zallet zallet-core/src/components/json_rpc/payments.rs § `propose_and_check`
+' evidence: zallet zallet-core/src/components/json_rpc/payments.rs § `parse_privacy_policy`
+' evidence: zallet zallet-core/src/components/json_rpc/payments.rs § `confirmations_policy_for_minconf`
 ' evidence: zallet zallet-core/src/components/json_rpc/payments.rs § `verify_transactions`
 ' evidence: zallet zallet-core/src/components/json_rpc/payments.rs § `broadcast_transactions`
 ' evidence: zallet zallet-core/src/components/json_rpc/methods/pczt_common.rs § `PROVING_SLOTS`
@@ -43,8 +46,11 @@ R -> Q : check_capacity(), advisory\n[full and no finished operation: -7]
 R -> Z : call(...)
 Z -> Z : fee check [-8]; build_request(amounts) [-8, -3]
 Z -> DB : get_account_for_address /\nget_legacy_pool_account [-5, -11, -4, -20]
+Z -> Z : ensure_account_level_derivation\n[legacy Sapling child account: -4]
+Z -> Z : parse_privacy_policy [-8]; recipient count [-1];\nconfirmations_policy_for_minconf [-4]
 Z -> DB : propose_and_check() (read only)\n[-8, -4, -1]
-Z -> K : decrypt_seed(seed_fingerprint)\n[no derivation: -5; locked keystore\nat this baseline, or other: -20]
+Z -> Z : key_derivation() [none: -5]
+Z -> K : decrypt_seed(seed_fingerprint)\n[legacy seed, locked keystore\nat this baseline, or other: -20]
 Z --> R : (ContextInfo, run future)
 R -> Q : insert(context, future)\n[full of unfinished operations: -7]
 par

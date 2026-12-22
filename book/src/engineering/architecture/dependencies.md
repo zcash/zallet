@@ -1,6 +1,6 @@
 # Dependencies
 
-Status: Reviewed. Baseline: Zallet v0.1.0-beta.5 (affd707).
+Status: Reviewed. Baseline: Zallet 6017537 (v0.1.0-beta.5 plus 4 commits).
 
 ## Abstract
 
@@ -50,15 +50,15 @@ Zallet is built from two Cargo workspaces.
 
 | Workspace | Manifest | Lockfile | Members | Ships |
 |---|---|---|---|---|
-| Root | [`Cargo.toml` § `workspace`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/Cargo.toml#L1) | `Cargo.lock` | `zallet-core`, `zallet` (the launcher), `tools/gen-copyright` | the `zallet` binary |
-| Zebra backend | [`backends/zebra/Cargo.toml` § `zebra-state`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/backends/zebra/Cargo.toml#L51) | `backends/zebra/Cargo.lock` | `zallet-zebra`, with `zallet-core` as a path dependency | the `zallet-zebra` binary |
+| Root | [`Cargo.toml` § `workspace`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/Cargo.toml#L1) | `Cargo.lock` | `zallet-core`, `zallet` (the launcher), `tools/gen-copyright` | the `zallet` binary |
+| Zebra backend | [`backends/zebra/Cargo.toml` § `zebra-state`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/backends/zebra/Cargo.toml#L51) | `backends/zebra/Cargo.lock` | `zallet-zebra`, with `zallet-core` as a path dependency | the `zallet-zebra` binary |
 
 The backend is outside the root workspace so that the Zebra crates can move
 independently. `librocksdb-sys` declares `links = "rocksdb"`, so one
 resolution graph holds at most one `librocksdb-sys`; `zebra-state` reaches it
 through `rocksdb`, so two `zebra-state` versions that need different
 `librocksdb-sys` resolutions cannot share a graph
-([`backends/zebra/Cargo.toml` § `librocksdb-sys`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/backends/zebra/Cargo.toml#L17)).
+([`backends/zebra/Cargo.toml` § `librocksdb-sys`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/backends/zebra/Cargo.toml#L17)).
 The launcher depends only on `home` and `toml`, so building it alone does not
 compile `zallet-core`. Workspace-wide CI commands compile `zallet-core` once
 against each lockfile, and the shipped `zallet-zebra` links the copy resolved
@@ -84,7 +84,7 @@ backend lockfile resolves the identical version. "Lockstep" marks a crate that
 | Crate | Root | Backend | Lockstep | Role | Used in Zallet by |
 |---|---|---|---|---|---|
 | [`zcash_client_backend`](../references.md#zcash_client_backend) | 0.26.0 | same | yes | wallet logic independent of storage: data-access traits, scanning, proposals, transaction creation | `components/sync`, `components/chain`, `components/database/connection`, `components/json_rpc` (payments, [fund sources](../glossary.md#fund-source), most methods), `commands/repair`, `commands/migrate_zcashd_wallet`, the backend's `chain` and `chain/reader` |
-| [`zcash_client_sqlite`](../references.md#zcash_client_sqlite) | 0.24.0 | same | yes | SQLite implementation of those traits; owns the wallet schema and its migrations | `components/database`, keystore migrations, `components/sync`, the JSON-RPC methods, the migration commands |
+| [`zcash_client_sqlite`](../references.md#zcash_client_sqlite) | 0.24.0 | same | yes | SQLite implementation of those traits; owns the wallet schema and its migrations. `zallet-core` always enables its feature `zcashd-compat`, which reads the derivation metadata of accounts migrated from `zcashd` ([`zallet-core/Cargo.toml` § `zcashd-compat`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/Cargo.toml#L131)) | `components/database`, keystore migrations, `components/sync`, the JSON-RPC methods, the migration commands |
 | [`zcash_keys`](../references.md#zcash_keys) | 0.18.1 | same | yes | unified keys and addresses, encodings | keystore, address methods, payments |
 | [`zcash_primitives`](../references.md#zcash_primitives) | 0.32.1 | same | yes | transaction types and builders, fee rules | payments, `pczt_*` methods, raw transaction methods |
 | [`zcash_protocol`](../references.md#zcash_protocol) | 0.12.1 | same | yes | consensus parameters, network upgrades, values, [memos](../glossary.md#memo); `zallet-core` enables feature `local-consensus` for local network parameters | network handling, value conversions |
@@ -94,17 +94,17 @@ backend lockfile resolves the identical version. "Lockstep" marks a crate that
 | [`zcash_script`](../references.md#zcash_script) | 0.7.1 | same | yes | transparent script decoding | raw transaction decoding |
 | [`zcash_note_encryption`](../references.md#zcash_note_encryption) | 0.5.1 | same | yes | note encryption shared by the [shielded protocols](../glossary.md#shielded-protocol) | transaction decryption paths |
 | [`zcash_encoding`](../references.md#zcash_encoding) | 0.6.0 | 0.5.1 and 0.6.0 | yes, with the 0.5 exception | binary encoding helpers | RPC byte encodings (`ReverseHex` [transaction IDs](../glossary.md#transaction-id), `CompactSize` in message verification); `zcash_client_sqlite` also uses them for persisted formats |
-| `zcash_spec` | 0.2.1 | same | yes | protocol key-derivation helpers (`PrfExpand`) | a direct `zallet-core` dependency, used by `z_viewtransaction` ([`zallet-core/src/components/json_rpc/methods/view_transaction.rs` § `PrfExpand`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/view_transaction.rs#L46)) |
+| `zcash_spec` | 0.2.1 | same | yes | protocol key-derivation helpers (`PrfExpand`) | a direct `zallet-core` dependency, used by `z_viewtransaction` ([`zallet-core/src/components/json_rpc/methods/view_transaction.rs` § `PrfExpand`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/view_transaction.rs#L46)) |
 | `equihash`, `f4jumble` | 0.3.1, 0.1.2 | same | yes | transitive protocol helpers | not used directly |
 | `zcash_history` | absent | 0.6.0 | yes (absent from root) | history tree for `zebra-chain` | not used directly |
 | `zcash_pool_migration` | 0.3.0 | same | yes | pool migration engine used by `zcash_client_sqlite` | not used directly at the baseline |
 | [`zip321`](../references.md#zip321) | 0.11.0 | same | yes | [payment request](../glossary.md#payment-request) parsing | payment methods |
 | [`orchard`](../references.md#orchard) | 0.17.0 | same | yes | the Orchard and Ironwood protocols | payments, PCZT signing, key derivation |
 | [`sapling-crypto`](../references.md#sapling-crypto) | 0.10.0 | same | yes | the Sapling protocol | payments, key export |
-| [`pczt`](../references.md#pczt) | 0.11.0 | same | yes | PCZT format and roles | the `pczt_*` methods, and `z_sendfromaccount`, which drives a PCZT through the same create, prove, sign and extract pipeline ([`zallet-core/src/components/json_rpc/methods/z_send_from_account.rs` § `build_pczt`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/z_send_from_account.rs#L97)) |
+| [`pczt`](../references.md#pczt) | 0.11.0 | same | yes | PCZT format and roles | the `pczt_*` methods, and `z_sendfromaccount`, which drives a PCZT through the same create, prove, sign and extract pipeline ([`zallet-core/src/components/json_rpc/methods/z_send_from_account.rs` § `build_pczt`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/z_send_from_account.rs#L97)) |
 | [`zip32`](../references.md#zip32) | 0.3.0 | same | no | hierarchical key derivation types, `SeedFingerprint` | keystore, account methods |
 | [`shardtree`](../references.md#shardtree), [`incrementalmerkletree`](../references.md#incrementalmerkletree) | 0.8.2, 0.9.2 | same | no | note commitment trees with checkpoints | `components/sync`, `components/database/connection`, `components/sync/error` |
-| [`zewif`](../references.md#zewif), [`zewif-zcashd`](../references.md#zewif-zcashd) | =1.0.0-rc.3, =0.1.0-rc.8 | same | no | interchange format and the `wallet.dat` parser | `components/keystore/zewif`, `commands/migrate_zcashd_wallet` (feature `zcashd-import`) |
+| [`zewif`](../references.md#zewif), [`zewif-zcashd`](../references.md#zewif-zcashd) | =1.0.0-rc.3, =0.1.0-rc.9 | same | no | interchange format and the `wallet.dat` parser | `components/keystore/zewif`, `commands/migrate_zcashd_wallet` (feature `zcashd-import`) |
 | [`zebra-chain`](../references.md#zebra-chain) | absent | 20.0.0 | no | Zebra's chain types and network parameters | backend `chain/convert` |
 | [`zebra-state`](../references.md#zebra-state) | absent | 22.0.0 (feature `indexer`) | no | Zebra's state service, opened read-only as a secondary | backend `read_state`, `chain/reader` |
 | [`zebra-rpc`](../references.md#zebra-rpc) | absent | 25.0.0 | no | the indexer client and the trusted-chain syncer | backend `read_state` |
@@ -151,12 +151,12 @@ backend lockfile resolves the identical version. "Lockstep" marks a crate that
 | `i18n-embed`, `i18n-embed-fl` | 0.16.0, 0.10.1 | Fluent localization and the `fl!` macro | `i18n` and many user-facing messages; some messages are literal strings |
 | `tracing`, `tracing-subscriber` | 0.1.44, 0.3.23 | logging | `components/tracing`, startup, sync and RPC handling |
 | `fmutex` | 0.3.0 | the [data directory](../glossary.md#data-directory) lock | `commands::lock_datadir` |
-| `shadow-rs` | 1.7.0 | build metadata (`crate::build`): package version and description, commit hash, clean-tree flag | `zallet-core/build.rs`; the database version record ([`zallet-core/src/components/database.rs` § `COMMIT_HASH`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/database.rs#L152)), the [OpenRPC](../glossary.md#openrpc) document, the example configuration's `as_of_version` |
+| `shadow-rs` | 1.7.0 | build metadata (`crate::build`): package version and description, commit hash, clean-tree flag | `zallet-core/build.rs`; the database version record ([`zallet-core/src/components/database.rs` § `COMMIT_HASH`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/database.rs#L152)), the [OpenRPC](../glossary.md#openrpc) document, the example configuration's `as_of_version` |
 | `schemars` | 1.2.1 (backend also 0.9.0) | JSON schemas for [OpenRPC](../glossary.md#openrpc) | `components/json_rpc` |
 | `halo2_proofs`, `bellman`, `groth16` | 0.4.0 / 0.4.2, 0.15.0, 0.2.0 / 0.2.2 | proving systems, transitive | not used directly |
 | `rocksdb`, `librocksdb-sys` | backend only: `rocksdb` 0.24.0 from crates.io; `librocksdb-sys` 0.17.3+10.4.2 from git revision `0442de85` through `[patch.crates-io]` | storage under `zebra-state` | not used directly |
 | `proptest`, `trycmd` | 1.11.0 (root only), 1.2.1 | property tests, command-line [golden tests](../glossary.md#golden-file-test) | tests |
-| `tonic` | 0.14.6 | gRPC; also reached through `zebra-rpc` and the `lightwalletd-tonic-tls-webpki-roots` feature of `zcash_client_backend` | a direct dependency of `zallet-core`, declared under "lightwalletd (temporary)" in the root manifest, with no `tonic` path in `zallet-core/src` ([`Cargo.toml` § `tonic`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/Cargo.toml#L176)) |
+| `tonic` | 0.14.6 | gRPC; also reached through `zebra-rpc` and the `lightwalletd-tonic-tls-webpki-roots` feature of `zcash_client_backend` | a direct dependency of `zallet-core`, declared under "lightwalletd (temporary)" in the root manifest, with no `tonic` path in `zallet-core/src` ([`Cargo.toml` § `tonic`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/Cargo.toml#L176)) |
 
 The proving crates resolve to different versions in the two lockfiles
 (`halo2_proofs` 0.4.0 against 0.4.2, `groth16` 0.2.0 against 0.2.2). They are
@@ -167,14 +167,14 @@ not in the lockstep set. The root workspace declares `bip32 = "0.2"` in
 
 Every backend binary opens the same wallet database, so `AGENTS.md` requires
 the wallet stack to resolve to one identical version across every lockfile
-([`AGENTS.md` § `check-lockstep.sh`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/AGENTS.md#L127)).
+([`AGENTS.md` § `check-lockstep.sh`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/AGENTS.md#L127)).
 `utils/check-lockstep.sh` checks three sets:
 
 | Set | Contents | Source |
 |---|---|---|
-| Shipped packages | `zallet`, `zallet-core` and `zallet-zebra` carry one version | [`utils/check-lockstep.sh` § `PACKAGES`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/utils/check-lockstep.sh#L23) |
-| Wallet crates | 20 crates, from `equihash` to `zip321` | [`utils/check-lockstep.sh` § `WALLET_CRATES`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/utils/check-lockstep.sh#L35) |
-| Extra crates | `rusqlite`, plus every `[patch.crates-io]` name in the manifests except the `zebra-*` crates (at the baseline, `librocksdb-sys`) | [`utils/check-lockstep.sh` § `EXTRA_CRATES`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/utils/check-lockstep.sh#L62) |
+| Shipped packages | `zallet`, `zallet-core` and `zallet-zebra` carry one version | [`utils/check-lockstep.sh` § `PACKAGES`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/utils/check-lockstep.sh#L23) |
+| Wallet crates | 20 crates, from `equihash` to `zip321` | [`utils/check-lockstep.sh` § `WALLET_CRATES`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/utils/check-lockstep.sh#L35) |
+| Extra crates | `rusqlite`, plus every `[patch.crates-io]` name in the manifests except the `zebra-*` crates (at the baseline, `librocksdb-sys`) | [`utils/check-lockstep.sh` § `EXTRA_CRATES`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/utils/check-lockstep.sh#L62) |
 
 For each crate of the second and third sets, the script collects from every
 lockfile the full set of `(version, source)` pairs the crate resolves to.
@@ -182,20 +182,20 @@ Several versions in one lockfile are allowed provided the sets match. The
 check fails only when two lockfiles in which the crate is present hold
 different sets. A lockfile that lacks the crate is not compared, so a crate
 present in only one lockfile, or in none, passes; the latter prints a note
-([`utils/check-lockstep.sh` § `resolved`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/utils/check-lockstep.sh#L91);
-[`utils/check-lockstep.sh` § `LOCKSTEP VIOLATION`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/utils/check-lockstep.sh#L144)).
+([`utils/check-lockstep.sh` § `resolved`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/utils/check-lockstep.sh#L91);
+[`utils/check-lockstep.sh` § `LOCKSTEP VIOLATION`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/utils/check-lockstep.sh#L144)).
 `zcash_history` and `librocksdb-sys`, present only in the backend lockfile,
 pass on that basis.
 
 One exception is coded: `zcash_encoding 0.5.x` entries are removed from the
 set of any lockfile before comparison, which lets the backend carry the
 `zcash_encoding 0.5` required by `zcash_history 0.6.0` under `zebra-chain`
-([`utils/check-lockstep.sh` § `CHAIN_SOURCE_ONLY`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/utils/check-lockstep.sh#L68)).
+([`utils/check-lockstep.sh` § `CHAIN_SOURCE_ONLY`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/utils/check-lockstep.sh#L68)).
 `utils/sync-lockfiles.sh` runs `cargo metadata` in each workspace to
 reconcile the lockfiles and then runs the check
-([`utils/sync-lockfiles.sh` § `cargo metadata`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/utils/sync-lockfiles.sh#L33)).
+([`utils/sync-lockfiles.sh` § `cargo metadata`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/utils/sync-lockfiles.sh#L33)).
 CI runs the check and fails if the sync script changes a lockfile
-([`.github/workflows/ci.yml` § `check-lockstep.sh`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/.github/workflows/ci.yml#L45)).
+([`.github/workflows/ci.yml` § `check-lockstep.sh`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/.github/workflows/ci.yml#L45)).
 
 ## Bumping a dependency
 
@@ -206,15 +206,15 @@ baseline:
 |---|---|---|
 | 1 | For a crate declared directly, apply the identical version requirement to every manifest that declares it (the root `Cargo.toml` and `backends/zebra/Cargo.toml`; for example `zcash_client_sqlite` is declared at the root and reaches the backend only through `zallet-core`). For a transitive crate such as `zip321`, update the dependency that selects it. | Edit the manifest that declares it. |
 | 2 | Run `utils/sync-lockfiles.sh`; never hand-edit one lockfile. | Update the lockfile of each affected workspace; run `utils/check-lockstep.sh`. |
-| 3 | Read the upstream changelog for schema migrations: `zcash_client_sqlite` owns the wallet schema. On the next open of a compatible existing database, `Database::open` applies pending migrations; a migration that needs a seed fails initialization at the baseline ([`zallet-core/src/components/database.rs` § `SeedRequired`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/database.rs#L135)). Check the upgrade path of existing wallets before accepting the bump. See the [data model page](data-model.md). | Check whether the crate's types cross a Zallet contract. |
-| 4 | Run `cargo vet` in each workspace. Audit facts are shared (the backend's `supply-chain/audits.toml` is a symlink to the root's); exemptions, trusted entries and policies go in each workspace's own `config.toml` as needed ([`RELEASE.md` § `cargo vet`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/RELEASE.md#L103); [`.github/workflows/audits.yml` § `audits.toml`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/.github/workflows/audits.yml#L21)). | same |
+| 3 | Read the upstream changelog for schema migrations: `zcash_client_sqlite` owns the wallet schema. On the next open of a compatible existing database, `Database::open` applies pending migrations; a migration that needs a seed fails initialization at the baseline ([`zallet-core/src/components/database.rs` § `SeedRequired`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/database.rs#L135)). Check the upgrade path of existing wallets before accepting the bump. See the [data model page](data-model.md). | Check whether the crate's types cross a Zallet contract. |
+| 4 | Run `cargo vet` in each workspace. Audit facts are shared (the backend's `supply-chain/audits.toml` is a symlink to the root's); exemptions, trusted entries and policies go in each workspace's own `config.toml` as needed ([`RELEASE.md` § `cargo vet`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/RELEASE.md#L103); [`.github/workflows/audits.yml` § `audits.toml`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/.github/workflows/audits.yml#L21)). | same |
 | 5 | Build, lint and test both workspaces with the CI features (see [Working on Zallet](../working-on-zallet.md)). | same |
 | 6 | Add changelog entries for every audience the change reaches. | same |
 
 The three shipped packages are bumped together by `utils/bump-version.sh`,
 which also updates the version-bearing `trycmd` goldens, the book prose and the
 changelog headings, and has a `--dry-run` mode
-([`utils/bump-version.sh` § `bump-version.sh`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/utils/bump-version.sh#L5)).
+([`utils/bump-version.sh` § `bump-version.sh`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/utils/bump-version.sh#L5)).
 
 ### Dependency audit rules
 
@@ -227,17 +227,17 @@ Zallet, confirm that the new pin resolves against the digest-pinned base, and
 keep the bump minimal. If the diff is not benign or cannot be established,
 the agent stops and says so in the pull request rather than merging an
 unaudited version
-([`AGENTS.md` § `Auditing Dependency Version Bumps`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/AGENTS.md#L240);
+([`AGENTS.md` § `Auditing Dependency Version Bumps`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/AGENTS.md#L240);
 [BCP 14](../references.md#bcp-14)).
 
 ## Supply-chain controls
 
 | Control | What it checks | Where | Source |
 |---|---|---|---|
-| `cargo vet` | each third-party crate of the workspace's graph meets the workspace's criteria through an audit, an exemption or a trusted entry; workspace members are not third-party, and the backend policy sets `audit-as-crates-io = false` for the git-sourced `librocksdb-sys` ([`backends/zebra/supply-chain/config.toml` § `librocksdb-sys`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/backends/zebra/supply-chain/config.toml#L28)). CI runs `cargo vet fmt`, then `cargo vet --locked`, then checks that the per-workspace `config.toml` and `imports.lock` are formatted | `supply-chain/` and `backends/zebra/supply-chain/` (shared `audits.toml`; per-workspace `config.toml` and `imports.lock`) | [`.github/workflows/audits.yml` § `cargo vet`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/.github/workflows/audits.yml#L54) |
-| `cargo deny check licenses` | licences: `Apache-2.0` or `MIT`, with named per-crate exceptions; all features, development dependencies excluded, six target triples | `deny.toml`, run for `.` and `backends/zebra` | [`deny.toml` § `licenses`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/deny.toml#L15); [`.github/workflows/audits.yml` § `cargo-deny`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/.github/workflows/audits.yml#L65) |
+| `cargo vet` | each third-party crate of the workspace's graph meets the workspace's criteria through an audit, an exemption or a trusted entry; workspace members are not third-party, and the backend policy sets `audit-as-crates-io = false` for the git-sourced `librocksdb-sys` ([`backends/zebra/supply-chain/config.toml` § `librocksdb-sys`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/backends/zebra/supply-chain/config.toml#L28)). CI runs `cargo vet fmt`, then `cargo vet --locked`, then checks that the per-workspace `config.toml` and `imports.lock` are formatted | `supply-chain/` and `backends/zebra/supply-chain/` (shared `audits.toml`; per-workspace `config.toml` and `imports.lock`) | [`.github/workflows/audits.yml` § `cargo vet`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/.github/workflows/audits.yml#L54) |
+| `cargo deny check licenses` | licences: `Apache-2.0` or `MIT`, with named per-crate exceptions; all features, development dependencies excluded, six target triples | `deny.toml`, run for `.` and `backends/zebra` | [`deny.toml` § `licenses`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/deny.toml#L15); [`.github/workflows/audits.yml` § `cargo-deny`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/.github/workflows/audits.yml#L65) |
 | Lockstep | the comparison described in [The lockstep rule](#the-lockstep-rule) | `utils/check-lockstep.sh` | above |
-| Lockfile drift | the required test job runs `utils/sync-lockfiles.sh` and fails on `git diff --exit-code`, and checks again for a clean tree at its end; its `cargo test` invocations do not pass `--locked`. The release build uses `cargo install --frozen`. `build-latest` deletes both lockfiles and compiles all targets (it runs no tests) to detect breakage from new semver-compatible releases | `ci.yml`, `Dockerfile.stagex` | [`.github/workflows/ci.yml` § `sync-lockfiles.sh`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/.github/workflows/ci.yml#L53); [`.github/workflows/ci.yml` § `build-latest`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/.github/workflows/ci.yml#L159); [`Dockerfile.stagex` § `frozen`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/Dockerfile.stagex#L55) |
+| Lockfile drift | the required test job runs `utils/sync-lockfiles.sh` and fails on `git diff --exit-code`, and checks again for a clean tree at its end; its `cargo test` invocations do not pass `--locked`. The release build uses `cargo install --frozen`. `build-latest` deletes both lockfiles and compiles all targets (it runs no tests) to detect breakage from new semver-compatible releases | `ci.yml`, `Dockerfile.stagex` | [`.github/workflows/ci.yml` § `sync-lockfiles.sh`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/.github/workflows/ci.yml#L53); [`.github/workflows/ci.yml` § `build-latest`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/.github/workflows/ci.yml#L159); [`Dockerfile.stagex` § `frozen`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/Dockerfile.stagex#L55) |
 
 The `cargo deny` job checks licences only; advisories, bans and sources are
 not checked at the baseline.
@@ -249,8 +249,8 @@ can rerun it for an existing tag. The `set_env` job lets publication proceed
 only when the tag has the form `vX.Y.Z`, optionally followed by `-alpha`,
 `-beta` or `-rc` and a number; any other matching tag runs the workflow
 without releasing
-([`.github/workflows/release.yml` § `should_run`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/.github/workflows/release.yml#L77);
-[`RELEASE.md` § `Automated release pipeline`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/RELEASE.md#L155)).
+([`.github/workflows/release.yml` § `should_run`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/.github/workflows/release.yml#L77);
+[`RELEASE.md` § `Automated release pipeline`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/RELEASE.md#L155)).
 
 | Artefact | Built by | Signature or attestation | Published at |
 |---|---|---|---|
@@ -261,15 +261,15 @@ without releasing
 | `APT` repository (bullseye, bookworm) | `aptly`, in the `apt_publish` job | signed index | `apt.z.cash` |
 
 Sources:
-[`.github/workflows/build-and-push-docker-hub.yaml` § `cosign sign`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/.github/workflows/build-and-push-docker-hub.yaml#L312);
-[`.github/workflows/build-arm64-nix.yml` § `cosign attest`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/.github/workflows/build-arm64-nix.yml#L245);
-[`.github/workflows/release.yml` § `attest-build-provenance`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/.github/workflows/release.yml#L181);
-[`.github/workflows/binaries-and-deb-release.yml` § `intoto`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/.github/workflows/binaries-and-deb-release.yml#L761);
-[`.github/workflows/binaries-and-deb-release.yml` § `apt_publish`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/.github/workflows/binaries-and-deb-release.yml#L815).
+[`.github/workflows/build-and-push-docker-hub.yaml` § `cosign sign`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/.github/workflows/build-and-push-docker-hub.yaml#L312);
+[`.github/workflows/build-arm64-nix.yml` § `cosign attest`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/.github/workflows/build-arm64-nix.yml#L245);
+[`.github/workflows/release.yml` § `attest-build-provenance`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/.github/workflows/release.yml#L181);
+[`.github/workflows/binaries-and-deb-release.yml` § `intoto`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/.github/workflows/binaries-and-deb-release.yml#L761);
+[`.github/workflows/binaries-and-deb-release.yml` § `apt_publish`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/.github/workflows/binaries-and-deb-release.yml#L815).
 `RELEASE.md` describes the binaries as extracted from the image; the
 workflows take them from the build exports.
 
-The release procedure is in [`RELEASE.md`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/RELEASE.md)
+The release procedure is in [`RELEASE.md`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/RELEASE.md)
 and the provenance model in [the `SLSA` page](../../slsa/slsa.md).
 
 ## Open questions
@@ -287,5 +287,5 @@ and the provenance model in [the `SLSA` page](../../slsa/slsa.md).
 - [librustzcash](../references.md#librustzcash)
 - [Zebra](../references.md#zebra)
 - The crate entries in [References § Crates](../references.md#crates)
-- [`RELEASE.md`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/RELEASE.md)
+- [`RELEASE.md`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/RELEASE.md)
 - [Supply-chain security](../../slsa/slsa.md)

@@ -1,6 +1,6 @@
 # ADR 0012. All shipped packages carry one version
 
-Status: Reconstructed. Baseline: Zallet v0.1.0-beta.5 (affd707).
+Status: Reconstructed. Baseline: Zallet 6017537 (v0.1.0-beta.5 plus 4 commits).
 
 Evidence reviewed against source on 2026-12-17.
 
@@ -34,10 +34,10 @@ commit updated that example by hand. A change of release phase also needs the
 manual steps of `RELEASE.md`; the script only warns about it.
 `AGENTS.md` requires contributors to use the script "rather than editing the
 manifests by hand"
-([`utils/bump-version.sh` § `DOC_PATHS`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/utils/bump-version.sh#L41);
-[`book/src/cli/migrate-zcash-conf.md` § `as_of_version`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/book/src/cli/migrate-zcash-conf.md#L180);
+([`utils/bump-version.sh` § `DOC_PATHS`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/utils/bump-version.sh#L41);
+[`book/src/cli/migrate-zcash-conf.md` § `as_of_version`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/book/src/cli/migrate-zcash-conf.md#L180);
 [commit `f6817d6`](https://github.com/zcash/zallet/commit/f6817d6b919752e3dc4830f065623fbf88633201);
-[`RELEASE.md` § `Phase changes`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/RELEASE.md#L73)).
+[`RELEASE.md` § `Phase changes`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/RELEASE.md#L73)).
 
 The rationale for one version, rather than one per package, is not recorded.
 
@@ -65,8 +65,8 @@ Neutral:
   `--date` accepts a date or `today`. The release procedure applies the bump
   with `--date today`, so the documented release invocation writes the actual
   date in Coordinated Universal Time
-  ([`utils/bump-version.sh` § `PLANNED`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/utils/bump-version.sh#L55);
-  [`RELEASE.md` § `--date today`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/RELEASE.md#L55)).
+  ([`utils/bump-version.sh` § `PLANNED`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/utils/bump-version.sh#L55);
+  [`RELEASE.md` § `--date today`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/RELEASE.md#L55)).
 
 ## Alternatives visible in the record
 
@@ -74,13 +74,13 @@ No alternative is recorded.
 
 ## Evidence
 
-- [`utils/bump-version.sh` § `bump-version.sh`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/utils/bump-version.sh#L5):
+- [`utils/bump-version.sh` § `bump-version.sh`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/utils/bump-version.sh#L5):
   the header quoted above.
-- [`utils/check-lockstep.sh` § `PACKAGES`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/utils/check-lockstep.sh#L23).
-- [`AGENTS.md` § `bump-version.sh`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/AGENTS.md#L137).
-- [`CHANGELOG.md` § `release lockstep`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/CHANGELOG.md#L20):
+- [`utils/check-lockstep.sh` § `PACKAGES`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/utils/check-lockstep.sh#L23).
+- [`AGENTS.md` § `bump-version.sh`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/AGENTS.md#L137).
+- [`CHANGELOG.md` § `release lockstep`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/CHANGELOG.md#L20):
   "All packages move in release [lockstep](../glossary.md#lockstep) and share one version number".
-- [`CONTRIBUTING.md` § `release lockstep`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/CONTRIBUTING.md#L399).
+- [`CONTRIBUTING.md` § `release lockstep`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/CONTRIBUTING.md#L399).
 
 ## Open questions for maintainers
 

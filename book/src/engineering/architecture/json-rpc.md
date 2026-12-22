@@ -1,6 +1,6 @@
 # The JSON-RPC interface
 
-Status: Reviewed. Baseline: Zallet v0.1.0-beta.5 (affd707).
+Status: Reviewed. Baseline: Zallet 6017537 (v0.1.0-beta.5 plus 4 commits).
 
 ## Abstract
 
@@ -32,12 +32,12 @@ default, it logs a warning and returns a task named "No JSON-RPC" that never com
 the supervision logic in [startup and supervision](startup-and-supervision.md)
 is the same with and without a server. With more than one address it fails
 startup with "Only one RPC bind address is supported (for now)"
-[`zallet-core/src/components/json_rpc.rs` § `JsonRpc::spawn`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc.rs#L74);
-[`zallet-core/src/config.rs` § `RpcSection::bind`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/config.rs#L802).
+[`zallet-core/src/components/json_rpc.rs` § `JsonRpc::spawn`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc.rs#L74);
+[`zallet-core/src/config.rs` § `RpcSection::bind`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/config.rs#L802).
 `StartCmd` spawns the server before the [sync engine](../glossary.md#sync-engine), so
 requests can arrive while the [wallet database](../glossary.md#wallet-database) is still
 catching up
-[`zallet-core/src/commands/start.rs` § `JsonRpc::spawn`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/commands/start.rs#L189).
+[`zallet-core/src/commands/start.rs` § `JsonRpc::spawn`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/commands/start.rs#L189).
 
 The [bind policy](../glossary.md#bind-policy) is decided per address by
 `BindPolicy::for_addr`:
@@ -48,15 +48,15 @@ The [bind policy](../glossary.md#bind-policy) is decided per address by
 | not loopback | `true` | `InsecureRemote`: start, log warning `warn-init-rpc-bind-insecure-remote` |
 | not loopback | `false` (default) | `Refused`: startup error `err-init-rpc-bind-not-loopback` |
 
-Source: [`zallet-core/src/components/json_rpc.rs` § `BindPolicy::for_addr`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc.rs#L59);
-[`zallet-core/src/config.rs` § `RpcSection::allow_insecure_remote_bind`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/config.rs#L837).
+Source: [`zallet-core/src/components/json_rpc.rs` § `BindPolicy::for_addr`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc.rs#L59);
+[`zallet-core/src/config.rs` § `RpcSection::allow_insecure_remote_bind`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/config.rs#L837).
 Two property tests in the same file pin the table.
 
 The transport is plaintext HTTP. There is no TLS: the server is built with
 `http_only()`, and the doc comment on `BindPolicy` states that credentials and
 request bodies, which can contain a [wallet passphrase](../glossary.md#master-key) or a
 [spending key](../glossary.md#spending-key), travel unencrypted
-[`zallet-core/src/components/json_rpc.rs` § `BindPolicy`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc.rs#L45).
+[`zallet-core/src/components/json_rpc.rs` § `BindPolicy`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc.rs#L45).
 
 `server::spawn` then performs, in order: it starts the proving-key warm-up
 (`spawn_proving_cache_warmer`); builds `WalletRpcImpl` (wallet build) and
@@ -65,17 +65,17 @@ request bodies, which can contain a [wallet passphrase](../glossary.md#master-ke
 file; builds the HTTP and RPC middleware; builds the `jsonrpsee` server; merges
 the `WalletRpc` module into the `Rpc` module (wallet build); and spawns the
 task "JSON-RPC server", which holds the cookie guard until the server stops
-[`zallet-core/src/components/json_rpc/server.rs` § `spawn`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/server.rs#L36).
+[`zallet-core/src/components/json_rpc/server.rs` § `spawn`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/server.rs#L36).
 
 ### Limits and constants
 
 | Limit | Value | Set by | Source |
 |---|---|---|---|
-| Request body | `MAX_REQUEST_BODY_SIZE` = `TEN_MB_SIZE_BYTES` (10 MiB), enforced twice from the one constant | Zallet | [`server/http_request_compatibility.rs` § `MAX_REQUEST_BODY_SIZE`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/server/http_request_compatibility.rs#L111); [`server.rs` § `max_request_body_size`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/server.rs#L106) |
-| Request timeout | `rpc.timeout`, default 30 s | Zallet | [`zallet-core/src/config.rs` § `RpcSection::timeout`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/config.rs#L844) |
-| Failed-authentication delay | 250 ms | Zallet | [`server/authorization.rs` § `sleep`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/server/authorization.rs#L248) |
-| Queued asynchronous operations | `rpc.async_operation_limit`, default 1000 | Zallet | [`zallet-core/src/config.rs` § `RpcSection::async_operation_limit`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/config.rs#L829) |
-| Admission to proving and extraction | `PROVING_SLOTS`, 2 permits; see [Timeout](#3-timeout) for what a permit does not bound | Zallet | [`methods/pczt_common.rs` § `PROVING_SLOTS`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/pczt_common.rs#L165) |
+| Request body | `MAX_REQUEST_BODY_SIZE` = `TEN_MB_SIZE_BYTES` (10 MiB), enforced twice from the one constant | Zallet | [`server/http_request_compatibility.rs` § `MAX_REQUEST_BODY_SIZE`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/server/http_request_compatibility.rs#L111); [`server.rs` § `max_request_body_size`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/server.rs#L106) |
+| Request timeout | `rpc.timeout`, default 30 s | Zallet | [`zallet-core/src/config.rs` § `RpcSection::timeout`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/config.rs#L844) |
+| Failed-authentication delay | 250 ms | Zallet | [`server/authorization.rs` § `sleep`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/server/authorization.rs#L248) |
+| Queued asynchronous operations | `rpc.async_operation_limit`, default 1000 | Zallet | [`zallet-core/src/config.rs` § `RpcSection::async_operation_limit`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/config.rs#L829) |
+| Admission to proving and extraction | `PROVING_SLOTS`, 2 permits; see [Timeout](#3-timeout) for what a permit does not bound | Zallet | [`methods/pczt_common.rs` § `PROVING_SLOTS`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/pczt_common.rs#L165) |
 | Concurrent HTTP requests in the inner service | 100 permits (`MAX_CONNECTIONS`), taken after authentication and the shim, released after processing; exhaustion returns 429 | `jsonrpsee` default | [`jsonrpsee-server 0.24.11` `src/server.rs` § `MAX_CONNECTIONS`](https://docs.rs/crate/jsonrpsee-server/0.24.11/source/src/server.rs#L71); [`src/server.rs` § `conn_permit`](https://docs.rs/crate/jsonrpsee-server/0.24.11/source/src/server.rs#L1040) |
 | Response body | 10 MiB, applied before the shim rewrites the response | `jsonrpsee` default | [`jsonrpsee-server 0.24.11` `src/server.rs` § `max_response_body_size`](https://docs.rs/crate/jsonrpsee-server/0.24.11/source/src/server.rs#L342) |
 | Batch members | unlimited count | `jsonrpsee` default | [`jsonrpsee-server 0.24.11` `src/server.rs` § `batch_requests_config`](https://docs.rs/crate/jsonrpsee-server/0.24.11/source/src/server.rs#L345) |
@@ -91,7 +91,7 @@ authorization, compatibility shim, timeout. Inside `jsonrpsee`, two RPC
 middlewares wrap each call: the method logger, then the error-code rewriter.
 `RpcServiceBuilder::rpc_logger` is not used, because it would log parameters
 and results
-[`zallet-core/src/components/json_rpc/server.rs` § `RpcServiceBuilder`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/server.rs#L98).
+[`zallet-core/src/components/json_rpc/server.rs` § `RpcServiceBuilder`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/server.rs#L98).
 
 ![Sequence diagram: a client request passes Authorization, HttpRequestMiddleware, the tower timeout, the jsonrpsee server, MethodLoggerMiddleware, FixRpcResponseMiddleware and the generated callback before reaching RpcImpl or WalletRpcImpl; 401, 413 and 400 replies end the request early, a timeout returns an error that bypasses response rewriting, and otherwise the response passes back through the same layers.](../diagrams/a9-request-pipeline.svg)
 
@@ -107,8 +107,8 @@ with 401 and `WWW-Authenticate: Basic realm="jsonrpc"`. A header that does not
 verify gets the same 401 after a 250 ms sleep. `is_authorized` accepts only
 `Basic <base64(user:password)>`, splits at the first colon, looks the user up,
 and checks the password hash
-[`zallet-core/src/components/json_rpc/server/authorization.rs` § `is_authorized`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/server/authorization.rs#L124);
-[`zallet-core/src/components/json_rpc/server/authorization.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/server/authorization.rs#L237).
+[`zallet-core/src/components/json_rpc/server/authorization.rs` § `is_authorized`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/server/authorization.rs#L124);
+[`zallet-core/src/components/json_rpc/server/authorization.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/server/authorization.rs#L237).
 
 Two kinds of credential exist:
 
@@ -118,19 +118,19 @@ Two kinds of credential exist:
   `<salt>$<hex hash>`; the hash must be 32 bytes. Comparison uses a
   constant-time output type. A bare password is hashed at startup with a fresh
   16-byte hex salt
-  [`zallet-core/src/components/json_rpc/server/authorization.rs` § `hash_password`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/server/authorization.rs#L37);
-  [`zallet-core/src/components/json_rpc/server/authorization.rs` § `PasswordHash::from_str`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/server/authorization.rs#L69).
+  [`zallet-core/src/components/json_rpc/server/authorization.rs` § `hash_password`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/server/authorization.rs#L37);
+  [`zallet-core/src/components/json_rpc/server/authorization.rs` § `PasswordHash::from_str`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/server/authorization.rs#L69).
   `server::spawn` first refuses an entry named `__cookie__` with
   `err-init-rpc-auth-cookie-user-reserved`
-  [`zallet-core/src/components/json_rpc/server.rs` § `err-init-rpc-auth-cookie-user-reserved`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/server.rs#L79).
+  [`zallet-core/src/components/json_rpc/server.rs` § `err-init-rpc-auth-cookie-user-reserved`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/server.rs#L79).
   `AuthorizationLayer::new` then fails startup (`err-init-rpc-auth-invalid`) for
   an empty bare password, a `pwhash` that verifies
   the empty password, or an entry with both or neither of `password` and
   `pwhash`
-  [`zallet-core/src/components/json_rpc/server/authorization.rs` § `AuthorizationLayer::new`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/server/authorization.rs#L156).
+  [`zallet-core/src/components/json_rpc/server/authorization.rs` § `AuthorizationLayer::new`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/server/authorization.rs#L156).
   `zallet add-rpc-user` prints a `[[rpc.auth]]` block with a `pwhash`; it does
   not edit the configuration file
-  [`zallet-core/src/commands/add_rpc_user.rs` § `run`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/commands/add_rpc_user.rs#L13);
+  [`zallet-core/src/commands/add_rpc_user.rs` § `run`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/commands/add_rpc_user.rs#L13);
   see [`add-rpc-user`](../../cli/add-rpc-user.md).
 - **The cookie** ([cookie authentication](../glossary.md#cookie-authentication)). User
   `COOKIE_USER` = `__cookie__`; password 32 random bytes, base64-encoded; file
@@ -140,11 +140,11 @@ Two kinds of credential exist:
   `CookieGuard::drop` attempts to delete the file and logs a warning if that
   fails; a crash, or a failed deletion, leaves the file until the next enabled
   start replaces it
-  [`zallet-core/src/components/json_rpc/server/cookie.rs` § `CookieGuard`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/server/cookie.rs#L26).
+  [`zallet-core/src/components/json_rpc/server/cookie.rs` § `CookieGuard`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/server/cookie.rs#L26).
   Tests pin mode `0600` on Unix and an owner-only access list
   on Windows
-  [`zallet-core/src/components/json_rpc/server/cookie.rs` § `generate_cookie`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/server/cookie.rs#L44);
-  [`zallet-core/src/components/json_rpc/server/cookie.rs` § `unix_file_permissions`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/server/cookie.rs#L178).
+  [`zallet-core/src/components/json_rpc/server/cookie.rs` § `generate_cookie`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/server/cookie.rs#L44);
+  [`zallet-core/src/components/json_rpc/server/cookie.rs` § `unix_file_permissions`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/server/cookie.rs#L178).
 
 ### 2. Compatibility shims
 
@@ -158,17 +158,17 @@ Two kinds of credential exist:
    answers any other `POST` media type with 415 and any other HTTP method with
    405
    [`jsonrpsee-server 0.24.11` `src/transport/http.rs` § `is_json`](https://docs.rs/crate/jsonrpsee-server/0.24.11/source/src/transport/http.rs#L20);
-   [`zallet-core/src/components/json_rpc/server/http_request_compatibility.rs` § `insert_or_replace_content_type_header`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/server/http_request_compatibility.rs#L79).
+   [`zallet-core/src/components/json_rpc/server/http_request_compatibility.rs` § `insert_or_replace_content_type_header`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/server/http_request_compatibility.rs#L79).
 2. `request_to_json_rpc_2` buffers the body up to `MAX_REQUEST_BODY_SIZE`
    (413 or 400 with an empty body, returned at once without calling the next
    layer), classifies a body that decodes as a single request with a string
    `method`, and rewrites a recognised one to `"jsonrpc": "2.0"`
-   [`zallet-core/src/components/json_rpc/server/http_request_compatibility.rs` § `request_to_json_rpc_2`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/server/http_request_compatibility.rs#L122).
+   [`zallet-core/src/components/json_rpc/server/http_request_compatibility.rs` § `request_to_json_rpc_2`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/server/http_request_compatibility.rs#L122).
 3. `response_from_json_rpc_2` restores the caller's dialect on the way back.
    Every response body that decodes as a single response is reserialized, an
    `Unknown` one included, so a `null` `result` there is dropped from the body;
    other bodies pass through byte for byte
-   [`zallet-core/src/components/json_rpc/server/http_request_compatibility.rs` § `response_from_json_rpc_2`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/server/http_request_compatibility.rs#L166).
+   [`zallet-core/src/components/json_rpc/server/http_request_compatibility.rs` § `response_from_json_rpc_2`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/server/http_request_compatibility.rs#L166).
 
 | `JsonRpcVersion` | Recognised by | Error response HTTP status | Response body |
 |---|---|---|---|
@@ -177,8 +177,8 @@ Two kinds of credential exist:
 | `Bitcoind` | no `jsonrpc`, with non-null `params` and `id` | as `Lightwalletd` | no `jsonrpc`; `result` and `error` both present |
 | `Unknown` | anything else, including batches and unparsable bodies | unchanged | unchanged unless the body decodes as a single response (see item 3) |
 
-Source: [`zallet-core/src/components/json_rpc/server/http_request_compatibility.rs` § `JsonRpcRequest::version`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/server/http_request_compatibility.rs#L291);
-[`zallet-core/src/components/json_rpc/server/http_request_compatibility.rs` § `JsonRpcResponse::into_version`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/server/http_request_compatibility.rs#L402).
+Source: [`zallet-core/src/components/json_rpc/server/http_request_compatibility.rs` § `JsonRpcRequest::version`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/server/http_request_compatibility.rs#L291);
+[`zallet-core/src/components/json_rpc/server/http_request_compatibility.rs` § `JsonRpcResponse::into_version`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/server/http_request_compatibility.rs#L402).
 
 The following is derived from source. The shim's `id` field is an `Option`,
 so an explicit `"id": null` decodes as absent, and the rewritten 2.0 request is
@@ -190,7 +190,7 @@ one after another in input order, skips notifications, answers an invalid
 member with -32600, and answers an empty batch with -32600. If appending a
 member's response exceeds the response limit, it stops and returns that error,
 after the earlier members have run and before the later ones run
-[`zallet-core/src/components/json_rpc/server/http_request_compatibility.rs` § `JsonRpcRequest`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/server/http_request_compatibility.rs#L279);
+[`zallet-core/src/components/json_rpc/server/http_request_compatibility.rs` § `JsonRpcRequest`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/server/http_request_compatibility.rs#L279);
 [`jsonrpsee-server 0.24.11` `src/server.rs` § `handle_rpc_call`](https://docs.rs/crate/jsonrpsee-server/0.24.11/source/src/server.rs#L1274).
 
 Parameters can be positional (a JSON array) or named (a JSON object). The
@@ -215,7 +215,7 @@ shim propagates with `?` instead of a response: the caller receives no
 JSON-RPC response, and no response rewriting happens. Work already handed to
 `spawn_blocking`, such as proving in `pczt_prove` or extraction and storage in
 `pczt_extract`, and an asynchronous operation already spawned, continue
-[`zallet-core/src/components/json_rpc/server/http_request_compatibility.rs` § `HttpRequestMiddleware`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/server/http_request_compatibility.rs#L42);
+[`zallet-core/src/components/json_rpc/server/http_request_compatibility.rs` § `HttpRequestMiddleware`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/server/http_request_compatibility.rs#L42);
 [`tower 0.4.13` `src/timeout/future.rs` § `Elapsed`](https://docs.rs/crate/tower/0.4.13/source/src/timeout/future.rs#L50).
 
 `PROVING_SLOTS` holds two permits. In `pczt_prove` and `pczt_extract` the
@@ -223,25 +223,25 @@ awaiting future holds the permit while a separate blocking closure runs, so a
 timeout releases the permit while a started closure continues: the two permits
 govern admission, not the number of live blocking jobs. `pczt_extract` builds
 its verifying keys before it takes a permit
-[`zallet-core/src/components/json_rpc/methods/pczt_prove.rs` § `PROVING_SLOTS`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/pczt_prove.rs#L75);
-[`zallet-core/src/components/json_rpc/methods/pczt_extract.rs` § `PROVING_SLOTS`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/pczt_extract.rs#L106).
+[`zallet-core/src/components/json_rpc/methods/pczt_prove.rs` § `PROVING_SLOTS`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/pczt_prove.rs#L75);
+[`zallet-core/src/components/json_rpc/methods/pczt_extract.rs` § `PROVING_SLOTS`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/pczt_extract.rs#L106).
 The rustdoc of `pczt_prove` says that the first proof per circuit version can
 exceed the timeout and that a retry reuses the cached key. The warm-up started
 by `server::spawn` exists to pay that cost before the first call. It is
 detached and best-effort: it skips the work if it cannot read the [chain tip](../glossary.md#chain-tip),
 prepares the keys for the branch of the next block, and holds a permit while
 it runs, so a first request can wait on it
-[`zallet-core/src/components/json_rpc/methods/pczt_common.rs` § `spawn_proving_cache_warmer`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/pczt_common.rs#L248).
+[`zallet-core/src/components/json_rpc/methods/pczt_common.rs` § `spawn_proving_cache_warmer`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/pczt_common.rs#L248).
 
 ### 4. Method logging
 
 `MethodLoggerMiddleware` logs, at `debug`, the method name and whether the
 response is an error. The middleware itself never logs parameters or results,
 which can carry passphrases, keys and private transaction data
-[`zallet-core/src/components/json_rpc/server/method_logger.rs` § `MethodLoggerMiddleware`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/server/method_logger.rs#L14).
+[`zallet-core/src/components/json_rpc/server/method_logger.rs` § `MethodLoggerMiddleware`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/server/method_logger.rs#L14).
 Handlers log separately, for example `pczt_sign` at `debug` for each input left
 unsigned
-[`zallet-core/src/components/json_rpc/methods/pczt_sign.rs` § `debug`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/pczt_sign.rs#L91).
+[`zallet-core/src/components/json_rpc/methods/pczt_sign.rs` § `debug`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/pczt_sign.rs#L91).
 
 Dependencies on the same path log more. At `trace`, the server transport logs
 the `Debug` form of each HTTP request, which includes its headers
@@ -249,7 +249,7 @@ the `Debug` form of each HTTP request, which includes its headers
 and the HTTP client used by `zallet rpc` logs each request and response,
 truncated to 4096 bytes
 [`jsonrpsee-http-client 0.24.11` `src/transport.rs` § `tx_log_from_str`](https://docs.rs/crate/jsonrpsee-http-client/0.24.11/source/src/transport.rs#L343);
-[`zallet-core/src/commands/rpc_cli.rs` § `HttpClientBuilder`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/commands/rpc_cli.rs#L106). The `jsonrpsee` body reader emits the
+[`zallet-core/src/commands/rpc_cli.rs` § `HttpClientBuilder`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/commands/rpc_cli.rs#L106). The `jsonrpsee` body reader emits the
 whole received request body at `trace` (target `jsonrpsee-http`), and the
 generated parameter decoding logs the decoding error at `debug`, which can
 quote a parameter. Zallet's filter defaults to `info` and is read from the
@@ -257,7 +257,7 @@ environment, so these events are written only when the operator raises the
 level for those targets; they can then contain wallet secrets
 [`jsonrpsee-core 0.24.11` `src/http_helpers.rs` § `trace`](https://docs.rs/crate/jsonrpsee-core/0.24.11/source/src/http_helpers.rs#L179);
 [`jsonrpsee-core 0.24.11` `src/proc_macros_support.rs` § `log_fail_parse`](https://docs.rs/crate/jsonrpsee-core/0.24.11/source/src/proc_macros_support.rs#L7);
-[`zallet-core/src/components/tracing.rs` § `EnvFilter`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/tracing.rs#L16).
+[`zallet-core/src/components/tracing.rs` § `EnvFilter`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/tracing.rs#L16).
 
 ### 5. Error-code rewriting
 
@@ -267,7 +267,7 @@ passes unchanged. Any other `InvalidParams` becomes
 `LegacyCode::InvalidParameter` (-8), with the error data, or else the message,
 as the new message. Every other error passes unchanged. Only the codes are
 logged
-[`zallet-core/src/components/json_rpc/server/rpc_call_compatibility.rs` § `FixRpcResponseMiddleware`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/server/rpc_call_compatibility.rs#L28).
+[`zallet-core/src/components/json_rpc/server/rpc_call_compatibility.rs` § `FixRpcResponseMiddleware`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/server/rpc_call_compatibility.rs#L28).
 
 ## Method traits and registration
 
@@ -279,22 +279,22 @@ Methods are declared in two `jsonrpsee` server traits in
 | `Rpc` | `RpcImpl<C: Chain>` | every build | 18 | `Database`, `KeyStore` (wallet build only), the chain, `SyncStatusReader` |
 | `WalletRpc` | `WalletRpcImpl<C: Chain>` | `zallet_build = "wallet"` | 27 | an `RpcImpl` (`general`), `KeyStore`, `WalletDecryptorHandle`, `OperationQueue` |
 
-Source: [`zallet-core/src/components/json_rpc/methods.rs` § `Rpc`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods.rs#L123);
-[`zallet-core/src/components/json_rpc/methods.rs` § `WalletRpc`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods.rs#L373);
-[`zallet-core/src/components/json_rpc/methods.rs` § `RpcImpl`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods.rs#L1011);
-[`zallet-core/src/components/json_rpc/methods.rs` § `WalletRpcImpl`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods.rs#L1053).
+Source: [`zallet-core/src/components/json_rpc/methods.rs` § `Rpc`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods.rs#L123);
+[`zallet-core/src/components/json_rpc/methods.rs` § `WalletRpc`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods.rs#L373);
+[`zallet-core/src/components/json_rpc/methods.rs` § `RpcImpl`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods.rs#L1011);
+[`zallet-core/src/components/json_rpc/methods.rs` § `WalletRpcImpl`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods.rs#L1053).
 
 The [wallet build](../glossary.md#wallet-build) is the default: `build.rs` sets
 `zallet_build = "wallet"` when no known value is configured
-[`zallet-core/build.rs` § `main`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/build.rs#L34). In the
+[`zallet-core/build.rs` § `main`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/build.rs#L34). In the
 [merchant terminal build](../glossary.md#merchant-terminal-build) only the `Rpc` module is
 registered, and the handler modules that serve `WalletRpc` are not compiled
-[`zallet-core/src/components/json_rpc/server.rs` § `merge`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/server.rs#L123).
+[`zallet-core/src/components/json_rpc/server.rs` § `merge`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/server.rs#L123).
 Two `Rpc` methods also behave differently there, in three ways:
 `z_getaddressforaccount` accepts only a UUID as its account parameter and
 skips the backup gate, and `z_viewtransaction` omits the `accounts` field and the legacy
 [outgoing viewing keys](../glossary.md#outgoing-viewing-key)
-[`zallet-core/src/components/json_rpc/utils.rs` § `parse_account_parameter`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/utils.rs#L292).
+[`zallet-core/src/components/json_rpc/utils.rs` § `parse_account_parameter`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/utils.rs#L307).
 [Building blocks](building-blocks.md) lists the build configurations and
 features.
 
@@ -302,12 +302,12 @@ Methods registered but not functional in some build:
 
 | Method | Condition | Behaviour | Source |
 |---|---|---|---|
-| `stop` | not [regtest](../glossary.md#zcash-network), or Windows | returns -32601 method not found; on regtest elsewhere it raises `SIGINT` | [`methods/stop.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/stop.rs#L20) |
-| `z_importaddress` | feature `transparent-key-import` off | returns -1 "z_importaddress requires the transparent-key-import feature" | [`methods/z_import_address.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/z_import_address.rs#L107) |
+| `stop` | not [regtest](../glossary.md#zcash-network), or Windows | returns -32601 method not found; on regtest elsewhere it raises `SIGINT` | [`methods/stop.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/stop.rs#L20) |
+| `z_importaddress` | feature `transparent-key-import` off | returns -1 "z_importaddress requires the transparent-key-import feature" | [`methods/z_import_address.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/z_import_address.rs#L107) |
 
 `stop` is the one entry of `REGTEST_ONLY_METHODS`, which `help` uses to hide it
 on other networks
-[`zallet-core/src/components/json_rpc/methods.rs` § `REGTEST_ONLY_METHODS`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods.rs#L36).
+[`zallet-core/src/components/json_rpc/methods.rs` § `REGTEST_ONLY_METHODS`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods.rs#L36).
 Because `stop` is in `Rpc`, it is registered in the merchant terminal build
 too, where `REGTEST_ONLY_METHODS` and `help` do not exist. The feature
 `transparent-key-import` is not a default feature; `zcashd-import` enables it.
@@ -316,7 +316,7 @@ handling: imported transparent sources in `signmessage`, `z_listaccounts` and
 `listaddresses`, and decryption of standalone transparent keys in `z_sendmany`
 and `z_shieldcoinbase` (`z_sendfromaccount` signs through `pczt_sign`, which
 derives keys from the seed)
-[`zallet-core/src/components/json_rpc/utils.rs` § `decrypt_standalone_transparent_keys`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/utils.rs#L137).
+[`zallet-core/src/components/json_rpc/utils.rs` § `decrypt_standalone_transparent_keys`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/utils.rs#L139).
 
 ## Method inventory
 
@@ -335,58 +335,58 @@ function (`status` and `result` for the two operation lookups).
 
 | Method | Trait | Handler | Build | Unlock | Gate | Mode | Components |
 |---|---|---|---|---|---|---|---|
-| [`getwalletstatus`](../../rpc/methods.md#getwalletstatus) | R | [`get_wallet_status.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/get_wallet_status.rs#L96) | all | no | no | sync | D C S |
-| [`z_listaccounts`](../../rpc/methods.md#z_listaccounts) | R | [`list_accounts.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/list_accounts.rs#L85) | all | no | no | sync | D |
-| [`z_getaccount`](../../rpc/methods.md#z_getaccount) | R | [`get_account.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/get_account.rs#L49) | all | no | no | sync | D |
-| [`z_getaddressforaccount`](../../rpc/methods.md#z_getaddressforaccount) | R | [`get_address_for_account.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/get_address_for_account.rs#L59) | all; numeric account and backup gate wallet only | no | no | sync | D K |
-| [`listaddresses`](../../rpc/methods.md#listaddresses) | R | [`list_addresses.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/list_addresses.rs#L136) | all | no | no | sync | D |
-| [`z_listunifiedreceivers`](../../rpc/methods.md#z_listunifiedreceivers) | R | [`list_unified_receivers.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/list_unified_receivers.rs#L44) | all | no | no | sync | D (params) |
-| [`z_listtransactions`](../../rpc/methods.md#z_listtransactions) | R | [`list_transactions.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/list_transactions.rs#L349) | all | no | no | sync | D |
-| [`getrawtransaction`](../../rpc/methods.md#getrawtransaction) | R | [`get_raw_transaction.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/get_raw_transaction.rs#L554) | all | no | no | sync | C, D (params) |
-| [`decoderawtransaction`](../../rpc/methods.md#decoderawtransaction) | R | [`decode_raw_transaction.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/decode_raw_transaction.rs#L18) | all | no | no | sync | params |
-| [`z_viewtransaction`](../../rpc/methods.md#z_viewtransaction) | R | [`view_transaction.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/view_transaction.rs#L316) | all; `accounts` and legacy keys wallet only | no | no | sync | D C K |
-| [`stop`](../../rpc/methods.md#stop) | R | [`stop.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/stop.rs#L20) | all; regtest only; not Windows | no | no | sync | params |
-| [`validateaddress`](../../rpc/methods.md#validateaddress) | R | [`validate_address.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/validate_address.rs#L40) | all | no | no | sync | params |
-| [`verifymessage`](../../rpc/methods.md#verifymessage) | R | [`verify_message.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/verify_message.rs#L61) | all | no | no | sync | params |
-| [`z_converttex`](../../rpc/methods.md#z_converttex) | R | [`convert_tex.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/convert_tex.rs#L26) | all | no | no | sync | params |
-| [`decodescript`](../../rpc/methods.md#decodescript) | R | [`decode_script.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/decode_script.rs#L60) | all | no | no | sync | params |
-| [`pczt_combine`](../../rpc/methods.md#pczt_combine) | R | [`pczt_combine.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/pczt_combine.rs#L29) | all | no | no | sync | none |
-| [`pczt_prove`](../../rpc/methods.md#pczt_prove) | R | [`pczt_prove.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/pczt_prove.rs#L52) | all | no | no | sync | none (proving slot) |
-| [`pczt_inspect`](../../rpc/methods.md#pczt_inspect) | R | [`pczt_inspect.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/pczt_inspect.rs#L205) | all | no | no | sync | params |
-| [`help`](../../rpc/methods.md#help) | W | [`help.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/help.rs#L19) | wallet | no | no | sync | params |
-| [`rpc.discover`](../../rpc/methods.md#rpcdiscover) | W | [`openrpc.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/openrpc.rs#L20) | wallet | no | no | sync (non-`async` Rust function) | none |
-| [`z_listoperationids`](../../rpc/methods.md#z_listoperationids) | W | [`list_operation_ids.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/list_operation_ids.rs#L19) | wallet | no | no | sync | Q |
-| [`z_getoperationstatus`](../../rpc/methods.md#z_getoperationstatus) | W | [`get_operation.rs` § `status`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/get_operation.rs#L23) | wallet | no | no | sync | Q |
-| [`z_getoperationresult`](../../rpc/methods.md#z_getoperationresult) | W | [`get_operation.rs` § `result`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/get_operation.rs#L38) | wallet | no | no | sync | Q |
-| [`getwalletinfo`](../../rpc/methods.md#getwalletinfo) | W | [`get_wallet_info.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/get_wallet_info.rs#L77) | wallet | no | no | sync | K |
-| [`walletpassphrase`](../../rpc/methods.md#walletpassphrase) | W | [`unlock_wallet.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/unlock_wallet.rs#L24) | wallet | n/a | no | sync | K |
-| [`walletlock`](../../rpc/methods.md#walletlock) | W | [`lock_wallet.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/lock_wallet.rs#L16) | wallet | n/a | no | sync | K |
-| [`z_getnewaccount`](../../rpc/methods.md#z_getnewaccount) | W | [`get_new_account.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/get_new_account.rs#L106) | wallet | yes | no | sync | D K C X |
-| [`z_recoveraccounts`](../../rpc/methods.md#z_recoveraccounts) | W | [`recover_accounts.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/recover_accounts.rs#L57) | wallet | yes | no | sync | D K C X |
-| [`z_getbalances`](../../rpc/methods.md#z_getbalances) | W | [`get_balances.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/get_balances.rs#L156) | wallet | no | yes | sync | D S |
-| [`z_getbalanceforaccount`](../../rpc/methods.md#z_getbalanceforaccount) | W | [`z_get_balance_for_account.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/z_get_balance_for_account.rs#L76) | wallet | no | yes | sync | D K S |
-| [`z_importaddress`](../../rpc/methods.md#z_importaddress) | W | [`z_import_address.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/z_import_address.rs#L42) | wallet; functional only with `transparent-key-import` | no | no | sync | D C |
-| [`z_importviewingkey`](../../rpc/methods.md#z_importviewingkey) | W | [`import_viewing_key.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/import_viewing_key.rs#L80) | wallet | no | no | sync | D C |
-| [`z_gettotalbalance`](../../rpc/methods.md#z_gettotalbalance) | W | [`z_get_total_balance.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/z_get_total_balance.rs#L37) | wallet | no | yes | sync | D S |
-| [`z_listunspent`](../../rpc/methods.md#z_listunspent) | W | [`list_unspent.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/list_unspent.rs#L159) | wallet | no | yes | sync | D S |
-| [`z_getnotescount`](../../rpc/methods.md#z_getnotescount) | W | [`get_notes_count.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/get_notes_count.rs#L48) | wallet | no | yes | sync | D S |
-| [`z_exportkey`](../../rpc/methods.md#z_exportkey) | W | [`export_key.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/export_key.rs#L27) | wallet | yes | no | sync | K, params |
-| [`z_importkey`](../../rpc/methods.md#z_importkey) | W | [`import_key.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/import_key.rs#L88) | wallet | no (encryption needs only the recipients) | no | sync | D K C X |
-| [`z_sendmany`](../../rpc/methods.md#z_sendmany) | W | [`z_send_many.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/z_send_many.rs#L92) | wallet | implicit | yes | async | D K C S Q |
-| [`z_sendfromaccount`](../../rpc/methods.md#z_sendfromaccount) | W | [`z_send_from_account.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/z_send_from_account.rs#L53) | wallet | implicit | **no** | sync | D K C |
-| [`z_shieldcoinbase`](../../rpc/methods.md#z_shieldcoinbase) | W | [`z_shieldcoinbase.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/z_shieldcoinbase.rs#L159) | wallet | implicit | yes | async, with a preview in the response | D K C S Q |
-| [`z_exportviewingkey`](../../rpc/methods.md#z_exportviewingkey) | W | [`z_export_viewing_key.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/z_export_viewing_key.rs#L34) | wallet | yes | no | sync | D K |
-| [`pczt_create`](../../rpc/methods.md#pczt_create) | W | [`pczt_create.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/pczt_create.rs#L85) | wallet | no | yes | sync | D S |
-| [`pczt_sign`](../../rpc/methods.md#pczt_sign) | W | [`pczt_sign.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/pczt_sign.rs#L137) | wallet | implicit | no | sync | K, params |
-| [`pczt_extract`](../../rpc/methods.md#pczt_extract) | W | [`pczt_extract.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/pczt_extract.rs#L84) | wallet | no | yes | sync | D S (proving slot) |
-| [`signmessage`](../../rpc/methods.md#signmessage) | W | [`sign_message.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/sign_message.rs#L40) | wallet | implicit | no | sync | D K |
+| [`getwalletstatus`](../../rpc/methods.md#getwalletstatus) | R | [`get_wallet_status.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/get_wallet_status.rs#L96) | all | no | no | sync | D C S |
+| [`z_listaccounts`](../../rpc/methods.md#z_listaccounts) | R | [`list_accounts.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/list_accounts.rs#L92) | all | no | no | sync | D |
+| [`z_getaccount`](../../rpc/methods.md#z_getaccount) | R | [`get_account.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/get_account.rs#L55) | all | no | no | sync | D |
+| [`z_getaddressforaccount`](../../rpc/methods.md#z_getaddressforaccount) | R | [`get_address_for_account.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/get_address_for_account.rs#L59) | all; numeric account and backup gate wallet only | no | no | sync | D K |
+| [`listaddresses`](../../rpc/methods.md#listaddresses) | R | [`list_addresses.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/list_addresses.rs#L157) | all | no | no | sync | D |
+| [`z_listunifiedreceivers`](../../rpc/methods.md#z_listunifiedreceivers) | R | [`list_unified_receivers.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/list_unified_receivers.rs#L44) | all | no | no | sync | D (params) |
+| [`z_listtransactions`](../../rpc/methods.md#z_listtransactions) | R | [`list_transactions.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/list_transactions.rs#L349) | all | no | no | sync | D |
+| [`getrawtransaction`](../../rpc/methods.md#getrawtransaction) | R | [`get_raw_transaction.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/get_raw_transaction.rs#L554) | all | no | no | sync | C, D (params) |
+| [`decoderawtransaction`](../../rpc/methods.md#decoderawtransaction) | R | [`decode_raw_transaction.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/decode_raw_transaction.rs#L18) | all | no | no | sync | params |
+| [`z_viewtransaction`](../../rpc/methods.md#z_viewtransaction) | R | [`view_transaction.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/view_transaction.rs#L316) | all; `accounts` and legacy keys wallet only | no | no | sync | D C K |
+| [`stop`](../../rpc/methods.md#stop) | R | [`stop.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/stop.rs#L20) | all; regtest only; not Windows | no | no | sync | params |
+| [`validateaddress`](../../rpc/methods.md#validateaddress) | R | [`validate_address.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/validate_address.rs#L40) | all | no | no | sync | params |
+| [`verifymessage`](../../rpc/methods.md#verifymessage) | R | [`verify_message.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/verify_message.rs#L61) | all | no | no | sync | params |
+| [`z_converttex`](../../rpc/methods.md#z_converttex) | R | [`convert_tex.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/convert_tex.rs#L26) | all | no | no | sync | params |
+| [`decodescript`](../../rpc/methods.md#decodescript) | R | [`decode_script.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/decode_script.rs#L60) | all | no | no | sync | params |
+| [`pczt_combine`](../../rpc/methods.md#pczt_combine) | R | [`pczt_combine.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/pczt_combine.rs#L29) | all | no | no | sync | none |
+| [`pczt_prove`](../../rpc/methods.md#pczt_prove) | R | [`pczt_prove.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/pczt_prove.rs#L52) | all | no | no | sync | none (proving slot) |
+| [`pczt_inspect`](../../rpc/methods.md#pczt_inspect) | R | [`pczt_inspect.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/pczt_inspect.rs#L205) | all | no | no | sync | params |
+| [`help`](../../rpc/methods.md#help) | W | [`help.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/help.rs#L19) | wallet | no | no | sync | params |
+| [`rpc.discover`](../../rpc/methods.md#rpcdiscover) | W | [`openrpc.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/openrpc.rs#L20) | wallet | no | no | sync (non-`async` Rust function) | none |
+| [`z_listoperationids`](../../rpc/methods.md#z_listoperationids) | W | [`list_operation_ids.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/list_operation_ids.rs#L19) | wallet | no | no | sync | Q |
+| [`z_getoperationstatus`](../../rpc/methods.md#z_getoperationstatus) | W | [`get_operation.rs` § `status`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/get_operation.rs#L23) | wallet | no | no | sync | Q |
+| [`z_getoperationresult`](../../rpc/methods.md#z_getoperationresult) | W | [`get_operation.rs` § `result`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/get_operation.rs#L38) | wallet | no | no | sync | Q |
+| [`getwalletinfo`](../../rpc/methods.md#getwalletinfo) | W | [`get_wallet_info.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/get_wallet_info.rs#L77) | wallet | no | no | sync | K |
+| [`walletpassphrase`](../../rpc/methods.md#walletpassphrase) | W | [`unlock_wallet.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/unlock_wallet.rs#L24) | wallet | n/a | no | sync | K |
+| [`walletlock`](../../rpc/methods.md#walletlock) | W | [`lock_wallet.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/lock_wallet.rs#L16) | wallet | n/a | no | sync | K |
+| [`z_getnewaccount`](../../rpc/methods.md#z_getnewaccount) | W | [`get_new_account.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/get_new_account.rs#L106) | wallet | yes | no | sync | D K C X |
+| [`z_recoveraccounts`](../../rpc/methods.md#z_recoveraccounts) | W | [`recover_accounts.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/recover_accounts.rs#L57) | wallet | yes | no | sync | D K C X |
+| [`z_getbalances`](../../rpc/methods.md#z_getbalances) | W | [`get_balances.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/get_balances.rs#L156) | wallet | no | yes | sync | D S |
+| [`z_getbalanceforaccount`](../../rpc/methods.md#z_getbalanceforaccount) | W | [`z_get_balance_for_account.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/z_get_balance_for_account.rs#L76) | wallet | no | yes | sync | D K S |
+| [`z_importaddress`](../../rpc/methods.md#z_importaddress) | W | [`z_import_address.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/z_import_address.rs#L42) | wallet; functional only with `transparent-key-import` | no | no | sync | D C |
+| [`z_importviewingkey`](../../rpc/methods.md#z_importviewingkey) | W | [`import_viewing_key.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/import_viewing_key.rs#L80) | wallet | no | no | sync | D C |
+| [`z_gettotalbalance`](../../rpc/methods.md#z_gettotalbalance) | W | [`z_get_total_balance.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/z_get_total_balance.rs#L37) | wallet | no | yes | sync | D S |
+| [`z_listunspent`](../../rpc/methods.md#z_listunspent) | W | [`list_unspent.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/list_unspent.rs#L159) | wallet | no | yes | sync | D S |
+| [`z_getnotescount`](../../rpc/methods.md#z_getnotescount) | W | [`get_notes_count.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/get_notes_count.rs#L48) | wallet | no | yes | sync | D S |
+| [`z_exportkey`](../../rpc/methods.md#z_exportkey) | W | [`export_key.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/export_key.rs#L27) | wallet | yes | no | sync | K, params |
+| [`z_importkey`](../../rpc/methods.md#z_importkey) | W | [`import_key.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/import_key.rs#L88) | wallet | no (encryption needs only the recipients) | no | sync | D K C X |
+| [`z_sendmany`](../../rpc/methods.md#z_sendmany) | W | [`z_send_many.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/z_send_many.rs#L92) | wallet | implicit | yes | async | D K C S Q |
+| [`z_sendfromaccount`](../../rpc/methods.md#z_sendfromaccount) | W | [`z_send_from_account.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/z_send_from_account.rs#L53) | wallet | implicit | **no** | sync | D K C |
+| [`z_shieldcoinbase`](../../rpc/methods.md#z_shieldcoinbase) | W | [`z_shieldcoinbase.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/z_shieldcoinbase.rs#L159) | wallet | implicit | yes | async, with a preview in the response | D K C S Q |
+| [`z_exportviewingkey`](../../rpc/methods.md#z_exportviewingkey) | W | [`z_export_viewing_key.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/z_export_viewing_key.rs#L34) | wallet | yes | no | sync | D K |
+| [`pczt_create`](../../rpc/methods.md#pczt_create) | W | [`pczt_create.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/pczt_create.rs#L86) | wallet | no | yes | sync | D S |
+| [`pczt_sign`](../../rpc/methods.md#pczt_sign) | W | [`pczt_sign.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/pczt_sign.rs#L137) | wallet | implicit | no | sync | K, params |
+| [`pczt_extract`](../../rpc/methods.md#pczt_extract) | W | [`pczt_extract.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/pczt_extract.rs#L84) | wallet | no | yes | sync | D S (proving slot) |
+| [`signmessage`](../../rpc/methods.md#signmessage) | W | [`sign_message.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/sign_message.rs#L43) | wallet | implicit | no | sync | D K |
 
 The count is 18 `Rpc` and 27 `WalletRpc` methods, 45 in all, which matches the
 45 method headings of the generated reference. The trait implementations
 perform the gate checks and the queue admission; `z_getoperationresult`
 removes results through `collect_finished` in its handler module
-[`zallet-core/src/components/json_rpc/methods.rs` § `WalletRpcServer`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods.rs#L1241);
-[`zallet-core/src/components/json_rpc/methods/get_operation.rs` § `result`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/get_operation.rs#L38).
+[`zallet-core/src/components/json_rpc/methods.rs` § `WalletRpcServer`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods.rs#L1241);
+[`zallet-core/src/components/json_rpc/methods/get_operation.rs` § `result`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/get_operation.rs#L38).
 
 The handlers with an implicit unlock compare the `to_string()` of the keystore
 error with "Wallet is locked", intending -13. `Display` of Zallet's `Error`
@@ -397,20 +397,24 @@ outcome while locked is therefore:
 - `z_sendmany`, `z_shieldcoinbase` and `z_sendfromaccount`: -20 `Database`,
   after the [transaction proposal](../glossary.md#transaction-proposal) is
   built; `signmessage`: -20 after the address lookup
-  [`zallet-core/src/components/json_rpc/methods/sign_message.rs` § `map_wallet_locked_error`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/sign_message.rs#L164).
+  [`zallet-core/src/components/json_rpc/methods/sign_message.rs` § `map_wallet_locked_error`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/sign_message.rs#L169).
 - `pczt_sign`: the inputs that need the wallet's key stay unsigned; with
   `strict = true`, -25 `Verify`
-  [`zallet-core/src/components/json_rpc/methods/pczt_sign.rs` § `usk`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/pczt_sign.rs#L234).
+  [`zallet-core/src/components/json_rpc/methods/pczt_sign.rs` § `usk`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/pczt_sign.rs#L234).
 
 `z_importkey` encrypts to the keystore's recipients, which needs no unlocked
 identity, and maps an encryption failure (no recipients) to -4
-[`zallet-core/src/components/json_rpc/methods/import_key.rs` § `encrypt_standalone_sapling_key`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/import_key.rs#L134).
-`z_getnewaccount`, `z_recoveraccounts` and, for accounts derived from a seed,
-`z_getaddressforaccount` also apply the [backup confirmation](../glossary.md#backup-confirmation)
-gate: -18 when the seed's backup is unconfirmed and `keystore.require_backup`
-is in force, which by default it is on every network except regtest
-[`zallet-core/src/components/json_rpc/utils.rs` § `ensure_seed_is_backed_up`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/utils.rs#L80);
-[`zallet-core/src/config.rs` § `require_backup`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/config.rs#L192).
+[`zallet-core/src/components/json_rpc/methods/import_key.rs` § `encrypt_standalone_sapling_key`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/import_key.rs#L134).
+`z_getnewaccount`, `z_recoveraccounts` and, for accounts with a recorded seed
+derivation, imported ones included, `z_getaddressforaccount` also apply the
+[backup confirmation](../glossary.md#backup-confirmation) gate: -18 when the
+seed's backup is unconfirmed and `keystore.require_backup` is in force, which
+by default it is on every network except regtest. `zallet confirm-backup`
+clears it for the seed of a stored [mnemonic](../glossary.md#mnemonic-phrase);
+a [legacy seed](../glossary.md#legacy-seed) has none, so its accounts stay
+refused while the gate is in force
+[`zallet-core/src/components/json_rpc/utils.rs` § `ensure_seed_is_backed_up`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/utils.rs#L82);
+[`zallet-core/src/config.rs` § `require_backup`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/config.rs#L192).
 [The keystore](keystore.md) describes the lock state and the backup gate.
 
 ![Component diagram: nine method families on the left and right, each connected to the components it calls (Database, KeyStore, Chain, SyncStatusReader, OperationQueue, WalletDecryptorHandle), every edge labelled with the call and, where it applies, its condition.](../diagrams/a9-method-dependencies.svg)
@@ -431,9 +435,9 @@ connection where a violation deadlocks at once, the affected methods reachable
 without a chain or funds; it excludes the funded sends, the PCZT flow and the
 legacy outgoing-key collection of `z_viewtransaction`, whose coverage belongs
 in the [integration tests](../references.md#integration-tests)
-[`zallet-core/src/components/json_rpc/methods/tests.rs` § `z_sendmany`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/tests.rs#L11)
-[`zallet-core/src/components/json_rpc/utils.rs` § `wallet_handle`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/utils.rs#L54);
-[`zallet-core/src/components/database.rs` § `handle`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/database.rs#L224).
+[`zallet-core/src/components/json_rpc/methods/tests.rs` § `z_sendmany`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/tests.rs#L11)
+[`zallet-core/src/components/json_rpc/utils.rs` § `wallet_handle`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/utils.rs#L56);
+[`zallet-core/src/components/database.rs` § `handle`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/database.rs#L224).
 The rule is part of the concurrency rules in
 [cross-cutting concerns](crosscutting.md).
 
@@ -442,7 +446,7 @@ The rule is part of the concurrency rules in
 Every error a handler produces is either a `jsonrpsee` code or a
 [legacy error code](../glossary.md#legacy-error-code) from `LegacyCode`, converted with
 `ErrorCode::ServerError(code)`
-[`zallet-core/src/components/json_rpc/server/error.rs` § `LegacyCode`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/server/error.rs#L13).
+[`zallet-core/src/components/json_rpc/server/error.rs` § `LegacyCode`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/server/error.rs#L13).
 The enumeration mirrors the legacy application, wallet and peer codes of
 `zcashd`'s `RPCErrorCode`; the standard JSON-RPC codes and the
 backward-compatibility aliases of that list are not duplicated, and Zallet
@@ -455,7 +459,7 @@ The codes that a search of `zallet-core/src` finds in use at the baseline:
 | -1 | `Misc` | generic failure; `z_importaddress` without its feature; panic or serialisation failure inside an operation |
 | -2 | `ForbiddenBySafeMode` | sync gate while the [sync status](../glossary.md#sync-status) is recovering |
 | -3 | `Type` | malformed amount; unsupported address type in `verifymessage` and `signmessage` |
-| -4 | `Wallet` | wallet-level refusal, for example address generation errors, build failures inside a send |
+| -4 | `Wallet` | wallet-level refusal, for example address generation errors, build failures inside a send, an account number that resolves to no account or is ambiguous, account-level key derivation for a [legacy Sapling child account](../glossary.md#legacy-sapling-child-account) |
 | -5 | `InvalidAddressOrKey` | unknown transaction, address or key |
 | -7 | `OutOfMemory` | operation queue full of unfinished operations |
 | -8 | `InvalidParameter` | invalid parameter, including every rewritten -32602 and an invalid operation ID |
@@ -487,8 +491,8 @@ are defined but not used. Codes outside `LegacyCode`:
 | All 100 request permits in use | no JSON body | 429 from `jsonrpsee` |
 | `rpc.timeout` elapsed | no JSON-RPC response | none written by Zallet |
 
-Source: [`zallet-core/src/components/json_rpc/server/rpc_call_compatibility.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/server/rpc_call_compatibility.rs#L42);
-[`zallet-core/src/components/json_rpc/server/http_request_compatibility.rs` § `response_from_json_rpc_2`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/server/http_request_compatibility.rs#L166);
+Source: [`zallet-core/src/components/json_rpc/server/rpc_call_compatibility.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/server/rpc_call_compatibility.rs#L42);
+[`zallet-core/src/components/json_rpc/server/http_request_compatibility.rs` § `response_from_json_rpc_2`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/server/http_request_compatibility.rs#L166);
 [`jsonrpsee-server 0.24.11` `src/transport/http.rs` § `too_many_requests`](https://docs.rs/crate/jsonrpsee-server/0.24.11/source/src/transport/http.rs#L187).
 The [method status page](../../zcashd/rpc_status.md) and
 [JSON-RPC methods compared with zcashd](../zcashd-gap/rpc.md) cover the
@@ -506,15 +510,15 @@ reads the [sync status](../glossary.md#sync-status) published by the
 | `CatchingUp { fully_synced, tip }` | -10 "Wallet is still catching up (N blocks behind the chain tip) ..." |
 | `Recovering { rolled_back_to }` | -2 "Wallet is recovering from a [chain reorganization](../glossary.md#reorganization) ..." |
 
-Source: [`zallet-core/src/components/sync/status.rs` § `SyncStatusReader::ensure_available`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync/status.rs#L131);
-[`zallet-core/src/components/json_rpc/methods.rs` § `ensure_synced`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods.rs#L1047).
+Source: [`zallet-core/src/components/sync/status.rs` § `SyncStatusReader::ensure_available`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync/status.rs#L131);
+[`zallet-core/src/components/json_rpc/methods.rs` § `ensure_synced`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods.rs#L1047).
 
 A detected divergence yields `Recovering` whatever the distance to the tip.
 Otherwise the status is `Synced` only when [steady-state sync](../glossary.md#steady-state-sync) has reached the tip at
 least once and the [fully scanned height](../glossary.md#fully-scanned-height) is known and trails the
 tip by at most the [lock threshold](../glossary.md#lock-threshold) (`sync.lock_threshold`,
 default 100)
-[`zallet-core/src/components/sync/status.rs` § `status`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync/status.rs#L59). The gate is a check at entry only; nothing holds the status for
+[`zallet-core/src/components/sync/status.rs` § `status`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync/status.rs#L59). The gate is a check at entry only; nothing holds the status for
 the rest of the handler. Nine handlers are gated: `z_getbalances`,
 `z_getbalanceforaccount`, `z_gettotalbalance`, `z_listunspent`,
 `z_getnotescount`, `z_sendmany`, `z_shieldcoinbase`, `pczt_create` and
@@ -524,7 +528,7 @@ or recovering; when its reads succeed, its `locked` field is true for any
 status other than `Synced`. It still fails with -28 if the chain snapshot or
 tip cannot be read, -20 on a database read error, and -32603 if no pooled
 connection can be acquired
-[`zallet-core/src/components/json_rpc/methods/get_wallet_status.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/get_wallet_status.rs#L96). [The sync engine](sync-engine.md) describes how the status is
+[`zallet-core/src/components/json_rpc/methods/get_wallet_status.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/get_wallet_status.rs#L96). [The sync engine](sync-engine.md) describes how the status is
 derived.
 
 ## Asynchronous operations
@@ -536,7 +540,7 @@ ID", but the parameter decoder wraps it and the error rewriter makes the
 formatted decoder data the final message, so only the code is stable. A valid
 ID is kept as the original string, so a caller matches IDs by the exact string
 the server returned
-[`zallet-core/src/components/json_rpc/asyncop.rs` § `OperationId`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/asyncop.rs#L24).
+[`zallet-core/src/components/json_rpc/asyncop.rs` § `OperationId`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/asyncop.rs#L24).
 
 What runs before the ID is returned, in the request: the sync gate;
 `OperationQueue::check_capacity`; the method's `call`, which parses the
@@ -547,18 +551,18 @@ A failure in any of these is an RPC error and no operation exists. What runs in
 the operation: taking a proving slot, building, proving and storing the
 transactions, verifying their [transparent outputs](../glossary.md#unspent-transaction-output), and
 `broadcast_transactions`
-[`zallet-core/src/components/json_rpc/methods.rs` § `z_send_many`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods.rs#L1424).
+[`zallet-core/src/components/json_rpc/methods.rs` § `z_send_many`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods.rs#L1424).
 `z_shieldcoinbase` also returns its preview (`remainingUTXOs`,
 `remainingValue`, `shieldingUTXOs`, `shieldingValue`) with the ID, after the
 insertion succeeds
-[`zallet-core/src/components/json_rpc/methods.rs` § `z_shieldcoinbase`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods.rs#L1471).
+[`zallet-core/src/components/json_rpc/methods.rs` § `z_shieldcoinbase`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods.rs#L1471).
 All three send methods end in `broadcast_transactions`. With
 `external.broadcast` false (default true) it submits nothing and returns the
 recorded [transaction IDs](../glossary.md#transaction-id) with `broadcast: false`; the wallet has still stored
 the transactions and counts their inputs as spent. Otherwise it submits the
 transactions one at a time and returns the first submission error, so earlier
 transactions of the same send may already have been submitted
-[`zallet-core/src/components/json_rpc/payments.rs` § `broadcast_transactions`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/payments.rs#L1643).
+[`zallet-core/src/components/json_rpc/payments.rs` § `broadcast_transactions`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/payments.rs#L1661).
 
 `z_sendfromaccount` has no operation ID: it runs proving, signing, extraction
 with storage, output verification and submission inside the request, bounded
@@ -568,15 +572,15 @@ leave the transaction recorded, with its inputs counted as spent, and no
 submission by this call. A timeout during submission can hide a submission
 that succeeded. The timeout alone therefore does not tell the caller whether
 to retry
-[`zallet-core/src/components/json_rpc/methods/z_send_from_account.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/z_send_from_account.rs#L53);
-[`zallet-core/src/components/json_rpc/methods/pczt_extract.rs` § `extract_and_store_transaction_from_pczt`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/pczt_extract.rs#L117).
+[`zallet-core/src/components/json_rpc/methods/z_send_from_account.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/z_send_from_account.rs#L53);
+[`zallet-core/src/components/json_rpc/methods/pczt_extract.rs` § `extract_and_store_transaction_from_pczt`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/pczt_extract.rs#L117).
 
 Selecting, reserving and recording inputs are distinct. The proposal builder
 requests no input lock, `pczt_create` included, so returning a proposal or a
 PCZT reserves nothing. `pczt_extract` records the transaction, and so marks
 its inputs as spent, only for a PCZT that carries the wallet's proposal
 metadata; it extracts an external PCZT without storing it
-[`zallet-core/src/components/json_rpc/methods/pczt_extract.rs` § `wallet_created`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/pczt_extract.rs#L98).
+[`zallet-core/src/components/json_rpc/methods/pczt_extract.rs` § `wallet_created`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/pczt_extract.rs#L98).
 
 [Transaction construction](transaction-construction.md) details both phases,
 and [end-to-end traces](end-to-end-traces.md) follows one payment through
@@ -590,11 +594,11 @@ the queue-wide eviction order.*
 
 | State | Reported as | Entered when | Source |
 |---|---|---|---|
-| `Ready` | `"queued"` | `AsyncOperation::new`, called by `insert` | [`asyncop.rs` § `AsyncOperation::new`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/asyncop.rs#L115) |
+| `Ready` | `"queued"` | `AsyncOperation::new`, called by `insert` | [`asyncop.rs` § `AsyncOperation::new`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/asyncop.rs#L115) |
 | `Executing` | `"executing"` | the spawned task starts and the state is not `Cancelled` | same |
 | `Success` | `"success"` | the future returns `Ok` and its value serialises to JSON | same |
 | `Failed` | `"failed"` | the future returns `Err`, serialisation fails, or the future panics; the panic is caught and recorded as -1 | same |
-| `Cancelled` | `"cancelled"` | never: no code assigns it, and no cancel method exists | [`asyncop.rs` § `OperationState`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/asyncop.rs#L59) |
+| `Cancelled` | `"cancelled"` | never: no code assigns it, and no cancel method exists | [`asyncop.rs` § `OperationState`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/asyncop.rs#L59) |
 
 Retention. `OperationQueue` is a `RwLock<Vec<AsyncOperation>>` with a limit
 (`rpc.async_operation_limit`, default 1000). A finished operation stays in the
@@ -606,8 +610,8 @@ The finished set is sampled before the write lock is taken, so an operation
 that finishes in between does not count for that insertion. The task is spawned only after a slot is guaranteed.
 `check_capacity` is an advisory pre-check that callers make before the
 expensive work. A limit of 0 rejects every insertion
-[`zallet-core/src/components/json_rpc/asyncop.rs` § `OperationQueue::insert`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/asyncop.rs#L276);
-[`zallet-core/src/components/json_rpc/asyncop.rs` § `check_capacity`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/asyncop.rs#L317).
+[`zallet-core/src/components/json_rpc/asyncop.rs` § `OperationQueue::insert`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/asyncop.rs#L276);
+[`zallet-core/src/components/json_rpc/asyncop.rs` § `check_capacity`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/asyncop.rs#L317).
 
 Lookup. `z_getoperationstatus` returns the status of each operation in
 insertion order and leaves it in the queue; an empty list means all.
@@ -618,14 +622,14 @@ reply is lost, a retry finds nothing for those IDs. `z_getoperationstatus` is
 the non-destructive lookup. Every authenticated client reaches the same queue,
 filtered by ID only, so any of them can read or collect any operation and its
 stored context
-[`zallet-core/src/components/json_rpc/methods/get_operation.rs` § `result`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/get_operation.rs#L38).
+[`zallet-core/src/components/json_rpc/methods/get_operation.rs` § `result`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/get_operation.rs#L38).
 `z_listoperationids` filters by state string; an unknown string matches
 nothing
-[`zallet-core/src/components/json_rpc/asyncop.rs` § `collect_finished`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/asyncop.rs#L336).
+[`zallet-core/src/components/json_rpc/asyncop.rs` § `collect_finished`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/asyncop.rs#L336).
 The stored context omits some parameters: `z_sendmany` records
 `fromaddress`, `amounts` and `minconf`, and `z_shieldcoinbase` records
 `fromaddress`, `toaddress` and `limit`
-[`zallet-core/src/components/json_rpc/methods/z_send_many.rs` § `ContextInfo`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/z_send_many.rs#L222).
+[`zallet-core/src/components/json_rpc/methods/z_send_many.rs` § `ContextInfo`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/z_send_many.rs#L226).
 
 Restart. The queue exists only in the memory of `WalletRpcImpl`. The
 following is derived from source. After a restart every earlier operation ID
@@ -658,13 +662,13 @@ spendability rules.
 | `z_listaccounts`, `z_getaccount`, `listaddresses` | account and address metadata of the wallet database | `listaddresses` emits the sources `imported_watchonly` and `mnemonic_seed` only |
 | `getwalletstatus` | chain view tip; `chain_height`, `block_metadata`, `block_fully_scanned`, `suggest_scan_ranges`, `get_wallet_summary` | `locked` = status is not `Synced` |
 
-Source: [`methods/get_balances.rs` § `balance_from`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/get_balances.rs#L230);
-[`methods/z_get_balance_for_account.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/z_get_balance_for_account.rs#L76);
-[`methods/z_get_total_balance.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/z_get_total_balance.rs#L37);
-[`methods/list_unspent.rs` § `get_spendable_transparent_outputs`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/list_unspent.rs#L252);
-[`methods/list_transactions.rs` § `query_transactions`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/list_transactions.rs#L232);
-[`methods/get_wallet_status.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/get_wallet_status.rs#L96);
-[`methods/list_unspent.rs` § `SpendPurpose::Shielding`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/list_unspent.rs#L259);
+Source: [`methods/get_balances.rs` § `balance_from`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/get_balances.rs#L230);
+[`methods/z_get_balance_for_account.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/z_get_balance_for_account.rs#L76);
+[`methods/z_get_total_balance.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/z_get_total_balance.rs#L37);
+[`methods/list_unspent.rs` § `get_spendable_transparent_outputs`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/list_unspent.rs#L252);
+[`methods/list_transactions.rs` § `query_transactions`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/list_transactions.rs#L232);
+[`methods/get_wallet_status.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/get_wallet_status.rs#L96);
+[`methods/list_unspent.rs` § `SpendPurpose::Shielding`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/list_unspent.rs#L259);
 [`zcash_client_sqlite 0.24.0` `src/wallet/common.rs` § `unspent_notes_meta`](https://docs.rs/crate/zcash_client_sqlite/0.24.0/source/src/wallet/common.rs#L1154);
 [`zcash_client_sqlite 0.24.0` `src/wallet/transparent.rs` § `add_value`](https://docs.rs/crate/zcash_client_sqlite/0.24.0/source/src/wallet/transparent.rs#L3106).
 
@@ -674,7 +678,7 @@ The field's TODO cites librustzcash issue 2161, but the pinned
 value therefore appears in no field of `z_getbalances` or
 `z_getbalanceforaccount`, while `z_gettotalbalance` includes it, for the
 buckets it sums, through `total()`
-[`methods/get_balances.rs` § `opt_balance_from`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/get_balances.rs#L260);
+[`methods/get_balances.rs` § `opt_balance_from`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/get_balances.rs#L260);
 [`zcash_client_backend 0.26.0` `src/data_api.rs` § `locked_value`](https://docs.rs/crate/zcash_client_backend/0.26.0/source/src/data_api.rs#L283).
 
 The different `minconf` defaults of `z_getbalances` (`new_symmetrical(1, false)`)
@@ -693,25 +697,27 @@ list.
 
 | Method | Behaviour | Source |
 |---|---|---|
-| `getwalletinfo` | `walletversion`, `balance`, `unconfirmed_balance`, `immature_balance`, `shielded_balance`, `shielded_unconfirmed_balance`, `txcount`, `keypoololdest` and `keypoolsize` are fixed zero placeholders; every call logs a warning (issue 620) | [`get_wallet_info.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/get_wallet_info.rs#L77) |
-| `z_getbalances` | `legacy_transparent` and `legacy_transparent_watchonly` are always omitted (issue 384); `transparent_watchonly` is always empty, and so omitted from the response; `minconf = 0` is approximated by the smallest policy | [`get_balances.rs` § `account_balance_response`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/get_balances.rs#L194) |
-| `z_getbalanceforaccount` | an omitted `minconf` builds the zero-confirmation shielding policy, unlike `z_getbalances`, with the same transparent spendability (see above); `minimum_confirmations` echoes 1 when `minconf` is omitted and 0 when it is 0 | [`z_get_balance_for_account.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/z_get_balance_for_account.rs#L76) |
-| `z_gettotalbalance` | `include_watchonly` must be `true`; omitted or `false`, although documented with default `false`, is -1; with no wallet summary the result is zeros, not -28 | [`z_get_total_balance.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/z_get_total_balance.rs#L37) |
-| `z_listunspent` | `include_watchonly` is ignored and [view-only accounts](../glossary.md#view-only-account) are always included; the `addresses` filter is not applied to transparent outputs; a [shielded note](../glossary.md#shielded-note) must match every listed address, by exact receiver, whereas the rustdoc promises account-wide matching | [`list_unspent.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/list_unspent.rs#L159) |
-| `z_listtransactions` | `start_height` has no default, although the rustdoc says it defaults to the birthday; outputs are not filtered by account; the rustdoc marks the method experimental | [`list_transactions.rs` § `query_transactions`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/list_transactions.rs#L232) |
-| `z_viewtransaction` | an unmined transaction always has `confirmations = -1` (issue 237); when the keystore is locked the legacy outgoing viewing keys are skipped silently | [`view_transaction.rs` § `confirmations`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/view_transaction.rs#L1129) |
-| `getrawtransaction` | reads the node, not the wallet; the hex form is the default; in verbose mode `height` and `confirmations` are present when the node reports a mined height (`height` also requires it to fit in `i32`). The [Zebra](../glossary.md#zebra) backend returns a side-chain transaction with a block hash and no mined height; with a matching `blockhash`, the handler then reaches an `expect` that panics | [`get_raw_transaction.rs` § `mined_height`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/get_raw_transaction.rs#L599); [`backends/zebra/src/chain.rs` § `side_chain_transaction`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/backends/zebra/src/chain.rs#L539) |
-| `decoderawtransaction` | passes the [branch ID](../glossary.md#consensus-branch-id) of [NU6](../glossary.md#network-upgrade) as context; it applies only to [transaction versions](../glossary.md#transaction-version) that do not encode a branch ID, since V5 and later take it from the wire | [`decode_raw_transaction.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/decode_raw_transaction.rs#L18); [`zcash_primitives 0.32.1` `src/transaction/mod.rs` § `try_consensus_branch_id`](https://docs.rs/crate/zcash_primitives/0.32.1/source/src/transaction/mod.rs#L2639) |
-| `z_recoveraccounts` | each account is imported in its own database transaction and `reload_keys` runs only after all succeed; a failure partway leaves the earlier accounts imported and skips the reload, and retrying the same list meets the existing accounts | [`recover_accounts.rs` § `import_account_hd`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/recover_accounts.rs#L126) |
-| `z_getnewaccount` | `account` is never returned | [`get_new_account.rs` § `Account`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/get_new_account.rs#L194) |
-| `z_importkey`, `z_importviewingkey` | `rescan = "yes"` for a key already present does not rescan; `z_importviewingkey` does not ask the sync engine to reload keys | [`import_key.rs` § `rescan`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/import_key.rs#L162); [`import_viewing_key.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/import_viewing_key.rs#L80) |
-| `z_importaddress` | `rescan` defaults to true; with it, `rewind_to_chain_state` rewinds the scan state of the whole wallet, not only the imported account. The key or script is registered before the chain state is read and the rewind runs, so a rescan error returns an error with the address already registered | [`z_import_address.rs` § `rewind_to_chain_state`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/z_import_address.rs#L99) |
-| `listaddresses` | of the five sources its rustdoc lists, only `imported_watchonly` and `mnemonic_seed` are produced | [`list_addresses.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/list_addresses.rs#L136) |
-| `z_listaccounts` | `account` duplicates `zip32_account_index` | [`list_accounts.rs` § `account_details`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/list_accounts.rs#L112) |
-| `z_getoperationstatus`, `z_getoperationresult` | `operationid` is documented as optional, but omitting `params` or sending `"params": []` fails with -32602 (`data` "No more params"), because the parameter is a `Vec` and the array decoder requires every non-`Option` parameter. All operations are requested with an empty list as the first argument: `"params": [[]]` or `"params": {"operationid": []}`. The CLI test `supports_optional_parameters_and_vecs` accepts zero parameters client-side | [`methods.rs` § `get_operation_status`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods.rs#L409); [`commands/rpc_cli.rs` § `supports_optional_parameters_and_vecs`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/commands/rpc_cli.rs#L530) |
-| `validateaddress` | [transparent address](../glossary.md#transparent-address) only; no `ismine` or other wallet fields | [`validate_address.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/validate_address.rs#L40) |
-| `z_sendfromaccount` | not sync-gated; runs to submission inside the request, bounded by `rpc.timeout`, with no operation ID; a timeout can leave the transaction recorded or submitted (see [Asynchronous operations](#asynchronous-operations)) | [`methods.rs` § `z_send_from_account`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods.rs#L1450) |
-| `pczt_prove`, `z_sendfromaccount` | a PCZT from `pczt_create` carries no [Sapling](../glossary.md#sapling-pool) [proof generation key](../glossary.md#proof-generation-key) for a real Sapling spend, and `pczt_prove` adds none, so proving a transaction that spends a Sapling note fails with -25 (`MissingProofGenerationKey`); `z_sendfromaccount` builds and proves the same PCZT, so a send that selects a Sapling note fails the same way. Sapling outputs alone, and `z_sendmany`, which proves with the spending key, are not affected. Derived from source, not executed | [`z_send_from_account.rs` § `pczt_prove`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/z_send_from_account.rs#L137); [`pczt_prove.rs` § `create_sapling_proofs`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/pczt_prove.rs#L87); [`sapling-crypto 0.10.0` `src/pczt/prover.rs` § `MissingProofGenerationKey`](https://docs.rs/crate/sapling-crypto/0.10.0/source/src/pczt/prover.rs#L33); [Transaction construction](transaction-construction.md#the-pczt_-methods) |
+| `getwalletinfo` | `walletversion`, `balance`, `unconfirmed_balance`, `immature_balance`, `shielded_balance`, `shielded_unconfirmed_balance`, `txcount`, `keypoololdest` and `keypoolsize` are fixed zero placeholders; every call logs a warning (issue 620) | [`get_wallet_info.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/get_wallet_info.rs#L77) |
+| `z_getbalances` | `legacy_transparent` and `legacy_transparent_watchonly` are always omitted (issue 384); `transparent_watchonly` is always empty, and so omitted from the response; `minconf = 0` is approximated by the smallest policy | [`get_balances.rs` § `account_balance_response`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/get_balances.rs#L194) |
+| `z_getbalanceforaccount` | an omitted `minconf` builds the zero-confirmation shielding policy, unlike `z_getbalances`, with the same transparent spendability (see above); `minimum_confirmations` echoes 1 when `minconf` is omitted and 0 when it is 0 | [`z_get_balance_for_account.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/z_get_balance_for_account.rs#L76) |
+| `z_gettotalbalance` | `include_watchonly` must be `true`; omitted or `false`, although documented with default `false`, is -1; with no wallet summary the result is zeros, not -28 | [`z_get_total_balance.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/z_get_total_balance.rs#L37) |
+| `z_listunspent` | `include_watchonly` is ignored and [view-only accounts](../glossary.md#view-only-account) are always included; the `addresses` filter is not applied to transparent outputs; a [shielded note](../glossary.md#shielded-note) must match every listed address, by exact receiver, whereas the rustdoc promises account-wide matching | [`list_unspent.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/list_unspent.rs#L159) |
+| `z_listtransactions` | `start_height` has no default, although the rustdoc says it defaults to the birthday; outputs are not filtered by account; the rustdoc marks the method experimental | [`list_transactions.rs` § `query_transactions`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/list_transactions.rs#L232) |
+| `z_viewtransaction` | an unmined transaction always has `confirmations = -1` (issue 237); when the keystore is locked the legacy outgoing viewing keys are skipped silently | [`view_transaction.rs` § `confirmations`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/view_transaction.rs#L1129) |
+| `getrawtransaction` | reads the node, not the wallet; the hex form is the default; in verbose mode `height` and `confirmations` are present when the node reports a mined height (`height` also requires it to fit in `i32`). The [Zebra](../glossary.md#zebra) backend returns a side-chain transaction with a block hash and no mined height; with a matching `blockhash`, the handler then reaches an `expect` that panics | [`get_raw_transaction.rs` § `mined_height`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/get_raw_transaction.rs#L599); [`backends/zebra/src/chain.rs` § `side_chain_transaction`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/backends/zebra/src/chain.rs#L539) |
+| `decoderawtransaction` | passes the [branch ID](../glossary.md#consensus-branch-id) of [NU6](../glossary.md#network-upgrade) as context; it applies only to [transaction versions](../glossary.md#transaction-version) that do not encode a branch ID, since V5 and later take it from the wire | [`decode_raw_transaction.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/decode_raw_transaction.rs#L18); [`zcash_primitives 0.32.1` `src/transaction/mod.rs` § `try_consensus_branch_id`](https://docs.rs/crate/zcash_primitives/0.32.1/source/src/transaction/mod.rs#L2639) |
+| `z_recoveraccounts` | each account is imported in its own database transaction and `reload_keys` runs only after all succeed; a failure partway leaves the earlier accounts imported and skips the reload, and retrying the same list meets the existing accounts | [`recover_accounts.rs` § `import_account_hd`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/recover_accounts.rs#L126) |
+| `z_getnewaccount` | `account` is never returned | [`get_new_account.rs` § `Account`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/get_new_account.rs#L194) |
+| `z_importkey`, `z_importviewingkey` | `rescan = "yes"` for a key already present does not rescan; `z_importviewingkey` does not ask the sync engine to reload keys | [`import_key.rs` § `rescan`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/import_key.rs#L162); [`import_viewing_key.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/import_viewing_key.rs#L80) |
+| `z_importaddress` | `rescan` defaults to true; with it, `rewind_to_chain_state` rewinds the scan state of the whole wallet, not only the imported account. The key or script is registered before the chain state is read and the rewind runs, so a rescan error returns an error with the address already registered | [`z_import_address.rs` § `rewind_to_chain_state`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/z_import_address.rs#L99) |
+| `listaddresses` | of the five sources its rustdoc lists, only `imported_watchonly` and `mnemonic_seed` are produced; for a legacy Sapling child account a `unified` group has `legacy_address_index` in place of `account`, and the `zip32KeyPath` of a `sapling` group, present only when the account has a bare [Sapling address](../glossary.md#shielded-payment-address), ends in the child index | [`list_addresses.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/list_addresses.rs#L157) |
+| `z_listaccounts` | `account` duplicates `zip32_account_index`; both are omitted, and `legacy_address_index` is present, for a legacy Sapling child account, in every build; `z_getaccount` reports the same, without `account` | [`list_accounts.rs` § `account_details`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/list_accounts.rs#L120) |
+| `z_getaddressforaccount`, `z_getbalanceforaccount`, `z_sendfromaccount` | an account number is resolved from the recorded derivations: accounts without a derivation, accounts whose [seed fingerprint](../glossary.md#seed-fingerprint) is that of a stored [legacy seed](../glossary.md#legacy-seed) and legacy Sapling child accounts are skipped and need the UUID; a number is refused with -4 when the remaining accounts, the one at the reserved index `0x7FFFFFFF` included, have more than one seed fingerprint, or when none has that index | [`utils.rs` § `parse_account_parameter`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/utils.rs#L307) |
+| `z_sendmany`, `z_sendfromaccount`, `pczt_create`, `z_shieldcoinbase`, `signmessage`, `z_exportviewingkey` | a request that needs account-level key derivation is refused with -4 for a legacy Sapling child account, because its key is a child of the key the handler would derive; `z_exportviewingkey` with `ivk = true` or a [unified address](../glossary.md#unified-address), and `signmessage` with a standalone key, are not affected; `z_shieldcoinbase` first refuses, with -8, the UUID of an account without legacy transparent receivers, which a freshly migrated child account is | [`utils.rs` § `ensure_account_level_derivation`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/utils.rs#L292) |
+| `z_getoperationstatus`, `z_getoperationresult` | `operationid` is documented as optional, but omitting `params` or sending `"params": []` fails with -32602 (`data` "No more params"), because the parameter is a `Vec` and the array decoder requires every non-`Option` parameter. All operations are requested with an empty list as the first argument: `"params": [[]]` or `"params": {"operationid": []}`. The CLI test `supports_optional_parameters_and_vecs` accepts zero parameters client-side | [`methods.rs` § `get_operation_status`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods.rs#L409); [`commands/rpc_cli.rs` § `supports_optional_parameters_and_vecs`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/commands/rpc_cli.rs#L530) |
+| `validateaddress` | [transparent address](../glossary.md#transparent-address) only; no `ismine` or other wallet fields | [`validate_address.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/validate_address.rs#L40) |
+| `z_sendfromaccount` | not sync-gated; runs to submission inside the request, bounded by `rpc.timeout`, with no operation ID; a timeout can leave the transaction recorded or submitted (see [Asynchronous operations](#asynchronous-operations)) | [`methods.rs` § `z_send_from_account`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods.rs#L1450) |
+| `pczt_prove`, `z_sendfromaccount` | a PCZT from `pczt_create` carries no [Sapling](../glossary.md#sapling-pool) [proof generation key](../glossary.md#proof-generation-key) for a real Sapling spend, and `pczt_prove` adds none, so proving a transaction that spends a Sapling note fails with -25 (`MissingProofGenerationKey`); `z_sendfromaccount` builds and proves the same PCZT, so a send that selects a Sapling note fails the same way, unless the account has already been refused for its derivation (-4, -5) or its seed (-20). Sapling outputs alone, and `z_sendmany`, which proves with the spending key, are not affected. Derived from source, not executed | [`z_send_from_account.rs` § `pczt_prove`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/z_send_from_account.rs#L137); [`pczt_prove.rs` § `create_sapling_proofs`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/pczt_prove.rs#L87); [`sapling-crypto 0.10.0` `src/pczt/prover.rs` § `MissingProofGenerationKey`](https://docs.rs/crate/sapling-crypto/0.10.0/source/src/pczt/prover.rs#L33); [Transaction construction](transaction-construction.md#the-pczt_-methods) |
 
 ## Generated artefacts
 
@@ -720,7 +726,7 @@ own generator, which parses `methods.rs` with `syn` when its build condition
 holds (table below); a merchant terminal build without `rpc-cli` generates
 none. The script re-runs when `build.rs`, `src/cli.rs`, `src/i18n.rs`,
 `methods.rs` or a translation file `i18n/*/zallet.ftl` change
-[`zallet-core/build.rs` § `main`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/build.rs#L34).
+[`zallet-core/build.rs` § `main`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/build.rs#L34).
 
 ![Activity diagram: during cargo build, build.rs generates rpc_cli_params.rs when the rpc-cli feature is on, and rpc_openrpc.rs and rpc_methods.md unless the build is merchant_terminal, each generator parsing methods.rs itself; the crate includes the OpenRPC table in wallet builds and the CLI table with rpc-cli; separately, two wallet-build tests compare the generated reference with the book.](../diagrams/a9-doc-generation.svg)
 
@@ -734,11 +740,11 @@ pinned. Omits: shell completions, manual pages and `shadow.rs`, which
 | `rpc_openrpc.rs` | `generate_rpc_openrpc` | not `merchant_terminal` | `phf` map `METHODS` of `RpcMethod { description, params, result, deprecated }` | `rpc.discover` (OpenRPC 1.3.2 document) and `help` | none directly |
 | `rpc_cli_params.rs` | `generate_rpc_cli_params` | feature `rpc-cli` | `phf` map of parameter name, required flag and conversion per method; `WalletRpc` methods unless `merchant_terminal` | `zallet rpc` | unit tests in `methods/rpc_cli.rs` |
 
-Source: [`zallet-core/build.rs` § `generate_rpc_book_reference`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/build.rs#L175);
-[`zallet-core/build.rs` § `generate_rpc_openrpc`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/build.rs#L495);
-[`zallet-core/build.rs` § `generate_rpc_cli_params`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/build.rs#L478);
-[`zallet-core/tests/book_rpc_reference.rs` § `book_rpc_reference_is_current`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/tests/book_rpc_reference.rs#L16);
-[`zallet-core/tests/book_rpc_status.rs` § `book_rpc_status_page_matches_registry`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/tests/book_rpc_status.rs#L48).
+Source: [`zallet-core/build.rs` § `generate_rpc_book_reference`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/build.rs#L175);
+[`zallet-core/build.rs` § `generate_rpc_openrpc`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/build.rs#L495);
+[`zallet-core/build.rs` § `generate_rpc_cli_params`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/build.rs#L478);
+[`zallet-core/tests/book_rpc_reference.rs` § `book_rpc_reference_is_current`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/tests/book_rpc_reference.rs#L16);
+[`zallet-core/tests/book_rpc_status.rs` § `book_rpc_status_page_matches_registry`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/tests/book_rpc_status.rs#L48).
 
 The generated reference and the [OpenRPC](../glossary.md#openrpc) document describe the
 wallet build, with both traits, whatever the features: `build.rs` reads the
@@ -755,7 +761,7 @@ module; it maps `age::secrecy::SecretString` to `String` for the schema. The
 generated code names parameter types textually, so `openrpc.rs` imports
 `AmountParameter`, `OperationId` and `recover_accounts` to make those names
 resolve
-[`zallet-core/build.rs` § `parse_rpc_method`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/build.rs#L325).
+[`zallet-core/build.rs` § `parse_rpc_method`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/build.rs#L325).
 
 `book_rpc_reference_is_current` (wallet build) compares the generated
 reference with `book/src/rpc/methods.md`, ignoring line-ending differences;
@@ -793,9 +799,9 @@ running Zallet. `RpcCliCmd::run` does, in order:
    parameters as an array (with no parameters, `params` is omitted), and print a string result as is and any other
    result as pretty JSON.
 
-Source: [`zallet-core/src/commands/rpc_cli.rs` § `run`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/commands/rpc_cli.rs#L49);
-[`zallet-core/src/commands/rpc_cli.rs` § `convert_params`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/commands/rpc_cli.rs#L172);
-[`zallet-core/src/commands/rpc_cli.rs` § `read_indirect_param`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/commands/rpc_cli.rs#L218).
+Source: [`zallet-core/src/commands/rpc_cli.rs` § `run`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/commands/rpc_cli.rs#L49);
+[`zallet-core/src/commands/rpc_cli.rs` § `convert_params`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/commands/rpc_cli.rs#L172);
+[`zallet-core/src/commands/rpc_cli.rs` § `read_indirect_param`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/commands/rpc_cli.rs#L218).
 The operator page is [the `rpc` command](../../cli/rpc.md);
 [commands and configuration](cli-and-config.md) places it among the other
 commands.
@@ -815,7 +821,7 @@ in all capitals. Each is used only where the repository states the rule.
    `PARAM_<NAME>_REQUIRED: bool` for each `Vec` parameter. The handler
    function is a convention, not a generated reference: most modules name it
    `call`, the operation lookups use `status` and `result`
-   [`zallet-core/build.rs` § `generate_rpc_openrpc`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/build.rs#L495).
+   [`zallet-core/build.rs` § `generate_rpc_openrpc`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/build.rs#L495).
 2. Declare the module in `methods.rs`, under `#[cfg(zallet_build = "wallet")]`
    if it needs state that only the wallet build has, such as the keystore or
    the operation queue; the merchant terminal build also has a wallet

@@ -1,6 +1,6 @@
 # Fees and wallet policy
 
-Status: Reviewed. Baseline: Zallet v0.1.0-beta.5 (affd707).
+Status: Reviewed. Baseline: Zallet 6017537 (v0.1.0-beta.5 plus 4 commits).
 
 ## Abstract
 
@@ -42,8 +42,8 @@ payment JSON-RPC methods cited on this page are compiled only in the wallet
 build. The configuration types and accessors (`BuilderSection`,
 `confirmations_policy`, `orchard_actions`) and the startup warnings for
 unused options compile in every build.
-[`zallet-core/src/lib.rs` § `config`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/lib.rs#L65)
-[`zallet-core/src/commands.rs` § `start`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/commands.rs#L28)
+[`zallet-core/src/lib.rs` § `config`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/lib.rs#L65)
+[`zallet-core/src/commands.rs` § `start`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/commands.rs#L28)
 
 ## Kinds of rule
 
@@ -67,8 +67,8 @@ key `err-propose-transaction-failed`, whatever its cause; the table writes
 "-4 (proposal)" for it. `z_shieldcoinbase` calls `propose_shielding_coinbase`
 instead and reports its failures as -4 with the message
 `Failed to propose shielding transaction: …`.
-[`zallet-core/src/components/json_rpc/payments.rs` § `err-propose-transaction-failed`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/payments.rs#L432)
-[`zallet-core/src/components/json_rpc/methods/z_shieldcoinbase.rs` § `propose_shielding_coinbase`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/z_shieldcoinbase.rs#L237)
+[`zallet-core/src/components/json_rpc/payments.rs` § `err-propose-transaction-failed`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/payments.rs#L432)
+[`zallet-core/src/components/json_rpc/methods/z_shieldcoinbase.rs` § `propose_shielding_coinbase`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/z_shieldcoinbase.rs#L241)
 
 A failure that occurs after `z_sendmany` or `z_shieldcoinbase` has returned
 its [operation ID](../glossary.md#asynchronous-operation) (a build error, a
@@ -78,30 +78,30 @@ status. `z_sendfromaccount` returns it directly. See
 
 | # | Rule | Kind | Authority | Enforcing code | Error returned |
 |---|---|---|---|---|---|
-| 1 | The fee is the conventional fee | Wallet policy | [ZIP 317, Fee calculation](https://zips.z.cash/zip-0317#fee-calculation) ([Revision 0](https://zips.z.cash/zip-0317#revisions) Active, Revision 1 Active, [Revision 2](https://zips.z.cash/zip-0317#revisions) Proposed, Revision 3 Draft). The pinned code applies the Proposed and Draft revisions; see [Revisions](#revisions) | [`zcash_primitives 0.32.1` `src/transaction/fees/zip317.rs` § `fee_required`](https://docs.rs/crate/zcash_primitives/0.32.1/source/src/transaction/fees/zip317.rs#L342) through [`zallet-core/src/components/json_rpc/payments.rs` § `StandardFeeRule::Zip317`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/payments.rs#L396) | Insufficient funds for payments and fee: -4 (proposal) |
-| 2 | A caller cannot choose the fee | RPC representation | None | [`zallet-core/src/components/json_rpc/methods/z_send_many.rs` § `fee`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/z_send_many.rs#L108) [`zallet-core/src/components/json_rpc/methods/z_shieldcoinbase.rs` § `fee`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/z_shieldcoinbase.rs#L178) | -8 when `fee` is not null |
+| 1 | The fee is the conventional fee | Wallet policy | [ZIP 317, Fee calculation](https://zips.z.cash/zip-0317#fee-calculation) ([Revision 0](https://zips.z.cash/zip-0317#revisions) Active, Revision 1 Active, [Revision 2](https://zips.z.cash/zip-0317#revisions) Proposed, Revision 3 Draft). The pinned code applies the Proposed and Draft revisions; see [Revisions](#revisions) | [`zcash_primitives 0.32.1` `src/transaction/fees/zip317.rs` § `fee_required`](https://docs.rs/crate/zcash_primitives/0.32.1/source/src/transaction/fees/zip317.rs#L342) through [`zallet-core/src/components/json_rpc/payments.rs` § `StandardFeeRule::Zip317`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/payments.rs#L396) | Insufficient funds for payments and fee: -4 (proposal) |
+| 2 | A caller cannot choose the fee | RPC representation | None | [`zallet-core/src/components/json_rpc/methods/z_send_many.rs` § `fee`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/z_send_many.rs#L108) [`zallet-core/src/components/json_rpc/methods/z_shieldcoinbase.rs` § `fee`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/z_shieldcoinbase.rs#L178) | -8 when `fee` is not null |
 | 3 | A transaction that pays less than the conventional fee may be dropped | Relay policy | [ZIP 317, Transaction relaying](https://zips.z.cash/zip-0317#transaction-relaying) | The node. Zallet has no check, because rule 1 always holds | A node rejection is reported at broadcast as -4 |
-| 4 | A spendable [transparent output](../glossary.md#unspent-transaction-output) is at least 54 [zatoshis](../glossary.md#zatoshi) | Relay policy | No ZIP for existing outputs; `zcashd` [`zcashd` `src/primitives/transaction.cpp` § `GetDustThreshold`](https://github.com/zcash/zcash/blob/558f686599586f55def3db86955d74d3be44605e/src/primitives/transaction.cpp#L67) | [`zallet-core/src/components/json_rpc/payments.rs` § `TRANSPARENT_DUST_THRESHOLD`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/payments.rs#L94) in [`zallet-core/src/components/json_rpc/payments.rs` § `build_request`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/payments.rs#L123), for transparent, [TEX](../glossary.md#tex-address) and transparent-only [unified addresses](../glossary.md#unified-address) | -8 |
+| 4 | A spendable [transparent output](../glossary.md#unspent-transaction-output) is at least 54 [zatoshis](../glossary.md#zatoshi) | Relay policy | No ZIP for existing outputs; `zcashd` [`zcashd` `src/primitives/transaction.cpp` § `GetDustThreshold`](https://github.com/zcash/zcash/blob/558f686599586f55def3db86955d74d3be44605e/src/primitives/transaction.cpp#L67) | [`zallet-core/src/components/json_rpc/payments.rs` § `TRANSPARENT_DUST_THRESHOLD`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/payments.rs#L94) in [`zallet-core/src/components/json_rpc/payments.rs` § `build_request`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/payments.rs#L123), for transparent, [TEX](../glossary.md#tex-address) and transparent-only [unified addresses](../glossary.md#unified-address) | -8 |
 | 5 | Nonzero total change below the marginal fee is not created | Wallet policy | None; a default of the change strategy | [`zcash_client_backend 0.26.0` `src/fees/common.rs` § `DustAction::Reject`](https://docs.rs/crate/zcash_client_backend/0.26.0/source/src/fees/common.rs#L858) | None if selection can add inputs; otherwise -4 (proposal): insufficient funds |
 | 6 | A received note or transparent output worth no more than the marginal fee is not selected | Wallet policy | None. [ZIP 315, Reporting of balances](https://zips.z.cash/zip-0315#reporting-of-balances) (Draft) permits a balance to ignore notes below the marginal fee | [`zcash_client_sqlite 0.24.0` `src/wallet/common.rs` § `marginal_fee`](https://docs.rs/crate/zcash_client_sqlite/0.24.0/source/src/wallet/common.rs#L730), [`zcash_client_sqlite 0.24.0` `src/wallet/transparent.rs` § `min_value`](https://docs.rs/crate/zcash_client_sqlite/0.24.0/source/src/wallet/transparent.rs#L2985) | None. The output is left out |
 | 7 | A received output is selected only after the trusted or untrusted number of confirmations | Wallet policy | [ZIP 315, Trusted and untrusted TXOs](https://zips.z.cash/zip-0315#trusted-and-untrusted-txos) (Draft) | [`zcash_client_backend 0.26.0` `src/data_api/wallet.rs` § `confirmations_until_spendable`](https://docs.rs/crate/zcash_client_backend/0.26.0/source/src/data_api/wallet.rs#L769) | -4 (proposal): insufficient funds |
-| 8 | The trusted count does not exceed the untrusted count | Wallet policy | None; a check of `ConfirmationsPolicy::new`. ZIP 315 recommends 3 and 10 but states no such constraint | [`zcash_client_backend 0.26.0` `src/data_api/wallet.rs` § `ConfirmationsPolicy::new`](https://docs.rs/crate/zcash_client_backend/0.26.0/source/src/data_api/wallet.rs#L549) called by [`zallet-core/src/config.rs` § `confirmations_policy`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/config.rs#L309) | -4 `err-confirmations-policy-invalid`, on each send that omits `minconf` |
-| 9 | `minconf` replaces both counts | RPC representation | None; parameter inherited from `zcashd` | [`zallet-core/src/components/json_rpc/payments.rs` § `confirmations_policy_for_minconf`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/payments.rs#L191) | None |
+| 8 | The trusted count does not exceed the untrusted count | Wallet policy | None; a check of `ConfirmationsPolicy::new`. ZIP 315 recommends 3 and 10 but states no such constraint | [`zcash_client_backend 0.26.0` `src/data_api/wallet.rs` § `ConfirmationsPolicy::new`](https://docs.rs/crate/zcash_client_backend/0.26.0/source/src/data_api/wallet.rs#L549) called by [`zallet-core/src/config.rs` § `confirmations_policy`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/config.rs#L309) | -4 `err-confirmations-policy-invalid`, on each send that omits `minconf` |
+| 9 | `minconf` replaces both counts | RPC representation | None; parameter inherited from `zcashd` | [`zallet-core/src/components/json_rpc/payments.rs` § `confirmations_policy_for_minconf`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/payments.rs#L191) | None |
 | 10 | The anchor is at the trusted depth below the target height, except for a canonical [Orchard-to-Ironwood migration](../glossary.md#orchard-to-ironwood-migration) payment | Wallet policy | [ZIP 315, Anchor selection](https://zips.z.cash/zip-0315#anchor-selection) (Draft); [ZIP 218, Anchor selection depth](https://zips.z.cash/zip-0218#anchor-selection-depth) (Final); [ZIP 318](https://zips.z.cash/zip-0318) (Draft) for the canonical case | [`zcash_client_sqlite 0.24.0` `src/wallet.rs` § `get_anchor_height`](https://docs.rs/crate/zcash_client_sqlite/0.24.0/source/src/wallet.rs#L3740) | -4 (proposal) when no anchor exists |
 | 11 | Shielded change prefers a receivable pool that the transaction already uses; from [NU6.3](../glossary.md#network-upgrade), change bound for [Orchard](../glossary.md#orchard-pool) goes to [Ironwood](../glossary.md#ironwood-pool) unless the turnstile allows it | Wallet policy | None | [`zcash_client_backend 0.26.0` `src/fees/common.rs` § `select_change_pool`](https://docs.rs/crate/zcash_client_backend/0.26.0/source/src/fees/common.rs#L188) | -4 (proposal) if the account cannot receive the resulting change |
-| 12 | Ordinary transparent change only when the spend policy permits transparent inputs and the value flows are fully transparent | Wallet policy | None | [`zallet-core/src/components/json_rpc/payments.rs` § `transparent_change_policy_for`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/payments.rs#L271) | None |
-| 13 | A transaction reveals no more than the caller's privacy policy permits | Wallet policy | [ZIP 315, Information leakage for transfers between pools](https://zips.z.cash/zip-0315#information-leakage-for-transfers-between-pools) (Draft); `zcashd` [`zcashd` `src/wallet/wallet.h` § `PrivacyPolicy`](https://github.com/zcash/zcash/blob/558f686599586f55def3db86955d74d3be44605e/src/wallet/wallet.h#L783) | [`zallet-core/src/components/json_rpc/payments.rs` § `enforce_privacy_policy`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/payments.rs#L769) | -8, suggesting a policy for the first failed check |
-| 14 | No value enters the [Sprout pool](../glossary.md#sprout-pool): each JoinSplit has `vpub_old` = 0 | Consensus, from Canopy | [ZIP 211](https://zips.z.cash/zip-0211) (Final) | None needed: the builder makes no JoinSplit. Every Sprout recipient is refused by `Payment::new` under [ZIP 321](https://zips.z.cash/zip-0321) (Active), in [`zallet-core/src/components/json_rpc/payments.rs` § `build_request`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/payments.rs#L123) | -8; `z_shieldcoinbase`: -4 (proposal) |
+| 12 | Ordinary transparent change only when the spend policy permits transparent inputs and the value flows are fully transparent | Wallet policy | None | [`zallet-core/src/components/json_rpc/payments.rs` § `transparent_change_policy_for`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/payments.rs#L271) | None |
+| 13 | A transaction reveals no more than the caller's privacy policy permits | Wallet policy | [ZIP 315, Information leakage for transfers between pools](https://zips.z.cash/zip-0315#information-leakage-for-transfers-between-pools) (Draft); `zcashd` [`zcashd` `src/wallet/wallet.h` § `PrivacyPolicy`](https://github.com/zcash/zcash/blob/558f686599586f55def3db86955d74d3be44605e/src/wallet/wallet.h#L783) | [`zallet-core/src/components/json_rpc/payments.rs` § `enforce_privacy_policy`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/payments.rs#L769) | -8, suggesting a policy for the first failed check |
+| 14 | No value enters the [Sprout pool](../glossary.md#sprout-pool): each JoinSplit has `vpub_old` = 0 | Consensus, from Canopy | [ZIP 211](https://zips.z.cash/zip-0211) (Final) | None needed: the builder makes no JoinSplit. Every Sprout recipient is refused by `Payment::new` under [ZIP 321](https://zips.z.cash/zip-0321) (Active), in [`zallet-core/src/components/json_rpc/payments.rs` § `build_request`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/payments.rs#L123) | -8; `z_shieldcoinbase`: -4 (proposal) |
 | 15 | No value enters the Orchard pool from NU6.3 | Consensus | [ZIP 2006](https://zips.z.cash/zip-2006) (Final) | Upstream routing; see [Pool deposit restrictions](#pool-deposit-restrictions) | None from Zallet |
 | 16 | No value enters the [Sapling pool](../glossary.md#sapling-pool) from NU8 | Consensus | [ZIP 219, Consensus rules](https://zips.z.cash/zip-0219#consensus-rules) (Draft) | The transaction builder | -4 at build, if rule 17 did not apply first |
-| 17 | From NU8, no Sapling output together with an input from outside the Sapling pool | Wallet policy, stricter than rule 16 | [ZIP 219, Requirements for wallets and node software](https://zips.z.cash/zip-0219#requirements-for-wallets-and-node-software) (Draft) | [`zallet-core/src/components/json_rpc/payments.rs` § `check_sapling_pool_deposit`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/payments.rs#L861) | -8 `err-sapling-pool-deposit` |
-| 18 | No payment to a [post-quantum receiver](../glossary.md#post-quantum-receiver) | Wallet policy | None; a limit of Zallet at the baseline | [`zallet-core/src/components/json_rpc/payments.rs` § `only_pq_receiver_payable`, `pq_receiver_payment`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/payments.rs#L736), for `z_sendmany`, `z_sendfromaccount` and `pczt_create` | -8 `err-pq-receiver-unsupported`; `z_shieldcoinbase`: -4 (proposal) |
-| 19 | A transaction paying a [TEX address](../glossary.md#tex-address) spends only [P2PKH](../glossary.md#pay-to-public-key-hash-address) or [P2SH](../glossary.md#pay-to-script-hash-address) outputs, and should pay only transparent outputs | Wallet policy | [ZIP 320, Specification](https://zips.z.cash/zip-0320#specification) (Active) | Upstream two-step proposal, executed by `z_sendmany`. Refused by [`zallet-core/src/components/json_rpc/methods/pczt_create.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/pczt_create.rs#L85) and, as a multi-step proposal, by [`zallet-core/src/components/json_rpc/methods/pczt_create.rs` § `err-pczt-multi-step-proposal`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/pczt_create.rs#L206) | `pczt_create`: -8 `err-pczt-tex-recipient`; `z_sendfromaccount`: -8 `err-pczt-multi-step-proposal` |
-| 20 | The size estimate of each proposed step is at most 320,000 bytes | Relay policy | [ZIP 273, Relay policy](https://zips.z.cash/zip-0273#relay-policy) (Draft) | [`zcash_client_backend 0.26.0` `src/proposal.rs` § `check_transaction_size`](https://docs.rs/crate/zcash_client_backend/0.26.0/source/src/proposal.rs#L771) with [`zallet-core/src/components/json_rpc/payments.rs` § `MaxTransactionSize::ZIP_273_DEFAULT`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/payments.rs#L417) | -4 (proposal) |
+| 17 | From NU8, no Sapling output together with an input from outside the Sapling pool | Wallet policy, stricter than rule 16 | [ZIP 219, Requirements for wallets and node software](https://zips.z.cash/zip-0219#requirements-for-wallets-and-node-software) (Draft) | [`zallet-core/src/components/json_rpc/payments.rs` § `check_sapling_pool_deposit`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/payments.rs#L861) | -8 `err-sapling-pool-deposit` |
+| 18 | No payment to a [post-quantum receiver](../glossary.md#post-quantum-receiver) | Wallet policy | None; a limit of Zallet at the baseline | [`zallet-core/src/components/json_rpc/payments.rs` § `only_pq_receiver_payable`, `pq_receiver_payment`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/payments.rs#L736), for `z_sendmany`, `z_sendfromaccount` and `pczt_create` | -8 `err-pq-receiver-unsupported`; `z_shieldcoinbase`: -4 (proposal) |
+| 19 | A transaction paying a [TEX address](../glossary.md#tex-address) spends only [P2PKH](../glossary.md#pay-to-public-key-hash-address) or [P2SH](../glossary.md#pay-to-script-hash-address) outputs, and should pay only transparent outputs | Wallet policy | [ZIP 320, Specification](https://zips.z.cash/zip-0320#specification) (Active) | Upstream two-step proposal, executed by `z_sendmany`. Refused by [`zallet-core/src/components/json_rpc/methods/pczt_create.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/pczt_create.rs#L86) and, as a multi-step proposal, by [`zallet-core/src/components/json_rpc/methods/pczt_create.rs` § `err-pczt-multi-step-proposal`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/pczt_create.rs#L213) | `pczt_create`: -8 `err-pczt-tex-recipient`; `z_sendfromaccount`: -8 `err-pczt-multi-step-proposal` |
+| 20 | The size estimate of each proposed step is at most 320,000 bytes | Relay policy | [ZIP 273, Relay policy](https://zips.z.cash/zip-0273#relay-policy) (Draft) | [`zcash_client_backend 0.26.0` `src/proposal.rs` § `check_transaction_size`](https://docs.rs/crate/zcash_client_backend/0.26.0/source/src/proposal.rs#L771) with [`zallet-core/src/components/json_rpc/payments.rs` § `MaxTransactionSize::ZIP_273_DEFAULT`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/payments.rs#L417) | -4 (proposal) |
 | 21 | The size estimate of each step is at most the block size, 2,000,000 bytes | Necessary for consensus, not sufficient | [Protocol specification](../glossary.md#zcash-protocol-specification) | [`zcash_client_backend 0.26.0` `src/data_api/wallet.rs` § `check_transaction_size`](https://docs.rs/crate/zcash_client_backend/0.26.0/source/src/data_api/wallet.rs#L2164), before building | -4 |
 | 22 | From NU7, a transaction stays within the shielded limits of a block | Consensus | [ZIP 218, Transactions exceeding a block limit](https://zips.z.cash/zip-0218#transactions-exceeding-a-block-limit) (Final) | [`zcash_client_backend 0.26.0` `src/proposal.rs` § `check_shielded_action_limits`](https://docs.rs/crate/zcash_client_backend/0.26.0/source/src/proposal.rs#L796) | -4 (proposal), -4 at build |
-| 23 | At most `builder.limits.orchard_actions` spends or outputs in each [shielded pool](../glossary.md#shielded-pool) | Wallet policy | None; `zcashd` option `-orchardactionlimit` | [`zallet-core/src/components/json_rpc/payments.rs` § `check_shielded_action_limits`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/payments.rs#L924) | -1 `err-excess-shielded-actions` |
-| 24 | `z_sendmany` takes at most that number of recipients | RPC representation | None | [`zallet-core/src/components/json_rpc/methods/z_send_many.rs` § `orchard_actions`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/z_send_many.rs#L155) | -1 `err-excess-recipients` |
+| 23 | At most `builder.limits.orchard_actions` spends or outputs in each [shielded pool](../glossary.md#shielded-pool) | Wallet policy | None; `zcashd` option `-orchardactionlimit` | [`zallet-core/src/components/json_rpc/payments.rs` § `check_shielded_action_limits`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/payments.rs#L924) | -1 `err-excess-shielded-actions` |
+| 24 | `z_sendmany` takes at most that number of recipients | RPC representation | None | [`zallet-core/src/components/json_rpc/methods/z_send_many.rs` § `orchard_actions`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/z_send_many.rs#L159) | -1 `err-excess-recipients` |
 | 25 | Transparent coinbase outputs mature after 100 blocks and are spent only to shielded outputs | Consensus | Protocol specification, [Transaction Consensus Rules](https://zips.z.cash/protocol/protocol.pdf#txnconsensus) | See [Transactions](transactions.md#coinbase-transactions-and-shielding) | Immature outputs are not selected, whatever `minconf` says |
 | 26 | A transaction expires a default number of blocks after its target height, or at the ZIP 318 rolling expiry | Wallet policy over a consensus field | [ZIP 203](https://zips.z.cash/zip-0203) (Final); ZIP 218; ZIP 318 (Draft) | See [Expiry](#expiry) | None |
 | 27 | A transaction to a unified address that carries an expiry does not outlive it | Wallet policy | [ZIP 316, Address expiration metadata](https://zips.z.cash/zip-0316#address-expiration-metadata) (Revision 2, Draft) | [`zcash_client_backend 0.26.0` `src/data_api/wallet.rs` § `check_recipient_expiry`](https://docs.rs/crate/zcash_client_backend/0.26.0/source/src/data_api/wallet.rs#L2425) | -4 at build |
@@ -182,7 +182,7 @@ Zallet selects the standard schedule. The [Zebra](../glossary.md#zebra) backend 
 non-standard rule.
 [`zcash_primitives 0.32.1` `src/transaction/fees/zip317.rs` § `revision_2_height`, `marginal_fee`, `revision_3_applies`](https://docs.rs/crate/zcash_primitives/0.32.1/source/src/transaction/fees/zip317.rs#L42)
 [`zcash_primitives 0.32.1` `src/transaction/fees/zip317.rs` § `legacy_input_bytes_per_action`](https://docs.rs/crate/zcash_primitives/0.32.1/source/src/transaction/fees/zip317.rs#L276)
-[`backends/zebra/Cargo.toml` § `zebra-rpc`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/backends/zebra/Cargo.toml#L50)
+[`backends/zebra/Cargo.toml` § `zebra-rpc`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/backends/zebra/Cargo.toml#L50)
 
 ### How Zallet applies it
 
@@ -221,7 +221,7 @@ for an unspendable script, and the standardness check that applies it runs
 only on networks that require standard transactions, which excludes regtest.
 [ZIP 273](https://zips.z.cash/zip-0273#relay-policy) (Draft) gives 57
 zatoshis for a post-quantum output; Zallet does not pay such outputs.
-[`zallet-core/src/components/json_rpc/payments.rs` § `TRANSPARENT_DUST_THRESHOLD`, `transparent_dust_threshold`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/payments.rs#L94)
+[`zallet-core/src/components/json_rpc/payments.rs` § `TRANSPARENT_DUST_THRESHOLD`, `transparent_dust_threshold`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/payments.rs#L94)
 [`zcash_address 0.15.1` `src/lib.rs` § `is_transparent_only`](https://docs.rs/crate/zcash_address/0.15.1/source/src/lib.rs#L360)
 [`zcashd` `src/main.cpp` § `RequireStandard`](https://github.com/zcash/zcash/blob/558f686599586f55def3db86955d74d3be44605e/src/main.cpp#L1870)
 
@@ -231,7 +231,7 @@ threshold, and the strategy then uses the marginal fee. A comment beside the
 call in Zallet says that small change is added to the fee; the pinned default
 does not do that. The test applies to the total change; the greedy selector
 treats the resulting `InsufficientFunds` as a request for more inputs.
-[`zallet-core/src/components/json_rpc/payments.rs` § `DustOutputPolicy::default`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/payments.rs#L389)
+[`zallet-core/src/components/json_rpc/payments.rs` § `DustOutputPolicy::default`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/payments.rs#L389)
 [`zcash_client_backend 0.26.0` `src/fees.rs` § `DustOutputPolicy`](https://docs.rs/crate/zcash_client_backend/0.26.0/source/src/fees.rs#L532)
 [`zcash_client_backend 0.26.0` `src/fees/zip317.rs` § `compute_balance`, `marginal_fee`](https://docs.rs/crate/zcash_client_backend/0.26.0/source/src/fees/zip317.rs#L331)
 
@@ -250,7 +250,7 @@ class at the fee reduction height. `z_getbalanceforaccount` and
 [`zcash_client_sqlite 0.24.0` `src/wallet/common.rs` § `min_value`](https://docs.rs/crate/zcash_client_sqlite/0.24.0/source/src/wallet/common.rs#L689)
 [`zcash_client_sqlite 0.24.0` `src/wallet.rs` § `uneconomic_threshold`](https://docs.rs/crate/zcash_client_sqlite/0.24.0/source/src/wallet.rs#L3112)
 [`zcash_client_sqlite 0.24.0` `src/wallet/transparent.rs` § `add_transparent_account_balances`](https://docs.rs/crate/zcash_client_sqlite/0.24.0/source/src/wallet/transparent.rs#L3218)
-[`zallet-core/src/components/json_rpc/methods/get_balances.rs` § `dust`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/get_balances.rs#L271)
+[`zallet-core/src/components/json_rpc/methods/get_balances.rs` § `dust`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/get_balances.rs#L271)
 
 ## Confirmations policy
 
@@ -277,7 +277,7 @@ value is ignored; the code refuses it each time a send omits `minconf`. An
 explicit `minconf` bypasses this validation. The keys are described on
 [Configuration and command line](../architecture/cli-and-config.md).
 [`zcash_client_backend 0.26.0` `src/data_api/wallet.rs` § `ConfirmationsPolicy::default`](https://docs.rs/crate/zcash_client_backend/0.26.0/source/src/data_api/wallet.rs#L516)
-[`zallet-core/src/config.rs` § `confirmations_policy`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/config.rs#L309)
+[`zallet-core/src/config.rs` § `confirmations_policy`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/config.rs#L309)
 
 `confirmations_until_spendable` decides which count applies to an output:
 
@@ -318,7 +318,7 @@ documentation comment on the Zallet function says that `minconf = 0` permits
 spending unconfirmed funds. The balance and listing methods take a `minconf`
 of their own, described on
 [The JSON-RPC interface](../architecture/json-rpc.md).
-[`zallet-core/src/components/json_rpc/payments.rs` § `confirmations_policy_for_minconf`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/payments.rs#L191)
+[`zallet-core/src/components/json_rpc/payments.rs` § `confirmations_policy_for_minconf`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/payments.rs#L191)
 [`zcash_client_backend 0.26.0` `src/data_api/wallet.rs` § `new_symmetrical`](https://docs.rs/crate/zcash_client_backend/0.26.0/source/src/data_api/wallet.rs#L571)
 
 `z_shieldcoinbase` has no `minconf`. The upstream function that it calls
@@ -382,14 +382,14 @@ Zallet builds one change strategy for `z_sendmany`, `z_sendfromaccount` and
 
 | Setting | Value | Source |
 |---|---|---|
-| Strategy | `MultiOutputChangeStrategy` | [`zallet-core/src/components/json_rpc/payments.rs` § `MultiOutputChangeStrategy`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/payments.rs#L395) |
+| Strategy | `MultiOutputChangeStrategy` | [`zallet-core/src/components/json_rpc/payments.rs` § `MultiOutputChangeStrategy`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/payments.rs#L395) |
 | Fee rule | `StandardFeeRule::Zip317` | The same |
-| Change [memo](../glossary.md#memo) | None | [`zallet-core/src/components/json_rpc/payments.rs` § `change_memo`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/payments.rs#L393) |
-| Fallback change pool | `ShieldedPool::Orchard` | [`zallet-core/src/components/json_rpc/payments.rs` § `fallback_change_pool`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/payments.rs#L382) |
+| Change [memo](../glossary.md#memo) | None | [`zallet-core/src/components/json_rpc/payments.rs` § `change_memo`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/payments.rs#L393) |
+| Fallback change pool | `ShieldedPool::Orchard` | [`zallet-core/src/components/json_rpc/payments.rs` § `fallback_change_pool`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/payments.rs#L382) |
 | Dust policy | `DustOutputPolicy::default()` | See [Dust](#dust) |
-| Split policy | A target inventory of `note_management.target_note_count` = 4 notes in the account, split into outputs of at least `note_management.min_note_value` = 1,000,000 zatoshis. The strategy subtracts the account's existing notes and reduces the split count down to one output, which may be smaller | [`zallet-core/src/config.rs` § `split_policy`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/config.rs#L759), [`zcash_client_backend 0.26.0` `src/fees.rs` § `split_count`](https://docs.rs/crate/zcash_client_backend/0.26.0/source/src/fees.rs#L607) |
-| Transparent change | Permitted only when the spend policy permits transparent inputs | [`zallet-core/src/components/json_rpc/payments.rs` § `transparent_change_policy_for`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/payments.rs#L271) |
-| Input selector | `GreedyInputSelector::new()` | [`zallet-core/src/components/json_rpc/payments.rs` § `GreedyInputSelector`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/payments.rs#L404) |
+| Split policy | A target inventory of `note_management.target_note_count` = 4 notes in the account, split into outputs of at least `note_management.min_note_value` = 1,000,000 zatoshis. The strategy subtracts the account's existing notes and reduces the split count down to one output, which may be smaller | [`zallet-core/src/config.rs` § `split_policy`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/config.rs#L759), [`zcash_client_backend 0.26.0` `src/fees.rs` § `split_count`](https://docs.rs/crate/zcash_client_backend/0.26.0/source/src/fees.rs#L607) |
+| Transparent change | Permitted only when the spend policy permits transparent inputs | [`zallet-core/src/components/json_rpc/payments.rs` § `transparent_change_policy_for`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/payments.rs#L271) |
+| Input selector | `GreedyInputSelector::new()` | [`zallet-core/src/components/json_rpc/payments.rs` § `GreedyInputSelector`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/payments.rs#L404) |
 
 ### Which pool
 
@@ -431,8 +431,8 @@ and there is no change memo. A send from a shielded source never produces
 ordinary transparent change. The privacy check accepts or rejects the
 result afterwards; transparent change counts for the privacy policy as a
 transparent recipient does.
-[`zallet-core/src/components/json_rpc/payments.rs` § `transparent_change_policy_for`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/payments.rs#L271)
-[`zallet-core/src/components/json_rpc/fund_source.rs` § `spend_policy`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/fund_source.rs#L107)
+[`zallet-core/src/components/json_rpc/payments.rs` § `transparent_change_policy_for`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/payments.rs#L271)
+[`zallet-core/src/components/json_rpc/fund_source.rs` § `spend_policy`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/fund_source.rs#L107)
 [`zcash_client_backend 0.26.0` `src/fees/common.rs` § `wants_transparent_change`](https://docs.rs/crate/zcash_client_backend/0.26.0/source/src/fees/common.rs#L419)
 
 The first transaction of a TEX payment has a transparent output to an
@@ -445,7 +445,7 @@ but the privacy classifier counts it as transparent change.
 A change note is received on the internal key scope, so the trusted count
 applies to it. The option `builder.spend_zeroconf_change` is parsed and has
 no effect; `zallet start` logs a warning when it is set.
-[`zallet-core/src/commands/start.rs` § `warn_unused`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/commands/start.rs#L141)
+[`zallet-core/src/commands/start.rs` § `warn_unused`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/commands/start.rs#L141)
 
 `z_shieldcoinbase` creates no change: it makes one payment of the selected
 value less the fee. The serialized bundle can still contain padding outputs.
@@ -457,8 +457,8 @@ A privacy policy is the most that a caller allows a transaction to reveal.
 It is wallet policy with no consensus meaning. Zallet inherits the seven
 policy names from `zcashd`; the string `LegacyCompat` of `zcashd` is refused
 with -8.
-[`zallet-core/src/components/json_rpc/payments.rs` § `PrivacyPolicy`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/payments.rs#L479)
-[`zallet-core/src/components/json_rpc/payments.rs` § `parse_privacy_policy`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/payments.rs#L971)
+[`zallet-core/src/components/json_rpc/payments.rs` § `PrivacyPolicy`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/payments.rs#L479)
+[`zallet-core/src/components/json_rpc/payments.rs` § `parse_privacy_policy`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/payments.rs#L971)
 
 ### The policies and their order
 
@@ -496,8 +496,8 @@ Two operations use the order:
   A caller's policy `p` permits a step that requires `r` exactly when this
   holds.
 
-[`zallet-core/src/components/json_rpc/payments.rs` § `PrivacyPolicy::meet`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/payments.rs#L567)
-[`zallet-core/src/components/json_rpc/payments.rs` § `PrivacyPolicy::is_compatible_with`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/payments.rs#L618)
+[`zallet-core/src/components/json_rpc/payments.rs` § `PrivacyPolicy::meet`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/payments.rs#L567)
+[`zallet-core/src/components/json_rpc/payments.rs` § `PrivacyPolicy::is_compatible_with`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/payments.rs#L618)
 
 ### Which property requires which policy
 
@@ -525,10 +525,10 @@ the presence of pools, not a net amount: a step with a shielded input in one
 pool and a payment or change in another requires `AllowRevealedAmounts`
 whether or not value crosses, and a comment at the branch marks the missing
 [value balance](../glossary.md#value-balance) test.
-[`zallet-core/src/components/json_rpc/payments.rs` § `step_privacy_requirement`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/payments.rs#L639)
-[`zallet-core/src/components/json_rpc/payments.rs` § `shielded_pool_crossed_into`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/payments.rs#L721)
-[`zallet-core/src/components/json_rpc/payments.rs` § `enforce_privacy_policy`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/payments.rs#L769)
-[`zallet-core/src/components/json_rpc/payments.rs` § `required_privacy_policy`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/payments.rs#L801)
+[`zallet-core/src/components/json_rpc/payments.rs` § `step_privacy_requirement`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/payments.rs#L639)
+[`zallet-core/src/components/json_rpc/payments.rs` § `shielded_pool_crossed_into`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/payments.rs#L721)
+[`zallet-core/src/components/json_rpc/payments.rs` § `enforce_privacy_policy`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/payments.rs#L769)
+[`zallet-core/src/components/json_rpc/payments.rs` § `required_privacy_policy`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/payments.rs#L801)
 [`zcash_client_backend 0.26.0` `src/proposal.rs` § `input_in_pool`](https://docs.rs/crate/zcash_client_backend/0.26.0/source/src/proposal.rs#L1179)
 
 For a two-step TEX payment funded from shielded notes, the first step has
@@ -556,7 +556,7 @@ avoid a crossing. At the baseline it does not read the account's balances:
 the available amounts start at the maximum money supply, and a comment marks
 the work as pending. Pool crossings are therefore detected by the
 classification of the proposal, not by this pass.
-[`zallet-core/src/components/json_rpc/payments.rs` § `propose_and_check`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/payments.rs#L284)
+[`zallet-core/src/components/json_rpc/payments.rs` § `propose_and_check`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/payments.rs#L284)
 
 Every `IncompatiblePrivacyPolicy` error has code -8. Its message identifies
 the first check that failed and suggests the policy that would pass that
@@ -567,7 +567,7 @@ then spends a direct transparent input for that recipient requires
 `AllowRevealedAmounts`, which does not satisfy the transparent-receiver
 check. For a completed proposal, `required_privacy_policy` gives the
 sufficient policy across all steps.
-[`zallet-core/src/components/json_rpc/payments.rs` § `IncompatiblePrivacyPolicy`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/payments.rs#L984)
+[`zallet-core/src/components/json_rpc/payments.rs` § `IncompatiblePrivacyPolicy`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/payments.rs#L984)
 
 ### Defaults by method
 
@@ -587,15 +587,15 @@ malformed or the acknowledgement is incompatible with it. A PCZT without the
 recorded field, such as one created elsewhere, is accepted on the caller's
 acknowledgement; `pczt_sign` does not classify the transaction itself. See
 [Transactions](transactions.md#partially-created-zcash-transactions).
-[`zallet-core/src/components/json_rpc/methods/pczt_sign.rs` § `check_privacy_policy`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/pczt_sign.rs#L107)
-[`zallet-core/src/components/json_rpc/methods/z_shieldcoinbase.rs` § `parse_privacy_policy`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/z_shieldcoinbase.rs#L511)
+[`zallet-core/src/components/json_rpc/methods/pczt_sign.rs` § `check_privacy_policy`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/pczt_sign.rs#L107)
+[`zallet-core/src/components/json_rpc/methods/z_shieldcoinbase.rs` § `parse_privacy_policy`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/z_shieldcoinbase.rs#L515)
 
 A TEX payment can be executed only by `z_sendmany`. `pczt_create` refuses a
 TEX recipient before it proposes, with -8 `err-pczt-tex-recipient`.
 `z_sendfromaccount` calls `build_pczt` directly; a successful two-step
 proposal is then refused with -8 `err-pczt-multi-step-proposal`. Earlier
 proposal or privacy checks can fail first.
-[`zallet-core/src/components/json_rpc/methods/z_send_from_account.rs` § `build_pczt`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/z_send_from_account.rs#L97)
+[`zallet-core/src/components/json_rpc/methods/z_send_from_account.rs` § `build_pczt`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/z_send_from_account.rs#L97)
 
 ## Pool deposit restrictions
 
@@ -611,7 +611,7 @@ ZIP 211 also requires wallets not to create a transaction with an output to
 a Sprout address and an input from outside Sprout, which is stricter than
 its consensus rule.
 [`zip321 0.11.0` `src/lib.rs` § `is_sprout`](https://docs.rs/crate/zip321/0.11.0/source/src/lib.rs#L244)
-[`zallet-core/src/components/json_rpc/payments.rs` § `SproutAddress`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/payments.rs#L170)
+[`zallet-core/src/components/json_rpc/payments.rs` § `SproutAddress`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/payments.rs#L170)
 [`zcash_client_backend 0.26.0` `src/data_api/wallet/input_selection.rs` § `has_orchard`](https://docs.rs/crate/zcash_client_backend/0.26.0/source/src/data_api/wallet/input_selection.rs#L1179)
 [`zcash_client_backend 0.26.0` `src/data_api/wallet/input_selection.rs` § `resolve_shielded_destination`](https://docs.rs/crate/zcash_client_backend/0.26.0/source/src/data_api/wallet/input_selection.rs#L3971)
 
@@ -640,8 +640,8 @@ mature coinbase outputs. The check runs for `z_sendmany`, `z_sendfromaccount`,
 `pczt_create` and `z_shieldcoinbase`, before the privacy policy is
 enforced. The transaction builder enforces the consensus rule itself at
 build time.
-[`zallet-core/src/components/json_rpc/payments.rs` § `check_sapling_pool_deposit`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/payments.rs#L861)
-[`zallet-core/src/components/json_rpc/methods/z_shieldcoinbase.rs` § `check_sapling_pool_deposit`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/z_shieldcoinbase.rs#L261)
+[`zallet-core/src/components/json_rpc/payments.rs` § `check_sapling_pool_deposit`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/payments.rs#L861)
+[`zallet-core/src/components/json_rpc/methods/z_shieldcoinbase.rs` § `check_sapling_pool_deposit`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/z_shieldcoinbase.rs#L265)
 
 ## Action and size limits
 
@@ -685,8 +685,8 @@ Sapling, Orchard and Ironwood pools, in each step. The count for a pool is
 the larger of its spends and its outputs, where outputs are payments plus
 change; padding is not counted. The error names `inputs`, `outputs` or
 `actions` according to which side exceeds the limit.
-[`zallet-core/src/components/json_rpc/payments.rs` § `check_shielded_action_limits`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/payments.rs#L924)
-[`zallet-core/src/config.rs` § `orchard_actions`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/config.rs#L333)
+[`zallet-core/src/components/json_rpc/payments.rs` § `check_shielded_action_limits`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/payments.rs#L924)
+[`zallet-core/src/config.rs` § `orchard_actions`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/config.rs#L333)
 
 ## Expiry
 
@@ -718,7 +718,7 @@ height exceeds its stored expiry height. An expiry height of 0 never
 expires, and an unknown expiry is estimated from the height at which the
 wallet first observed the transaction plus the default delta. For a
 canonical crossing this period is weeks, not minutes.
-[`zallet-core/src/components/json_rpc/payments.rs` § `broadcast_transactions`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/payments.rs#L1643)
+[`zallet-core/src/components/json_rpc/payments.rs` § `broadcast_transactions`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/payments.rs#L1661)
 [`zcash_client_sqlite 0.24.0` `src/wallet/common.rs` § `tx_unexpired_condition`](https://docs.rs/crate/zcash_client_sqlite/0.24.0/source/src/wallet/common.rs#L161)
 
 A recipient unified address can carry expiry metadata
@@ -735,22 +735,22 @@ expiry is later than the address expiry.
 
 | Subject | Zallet code | Upstream code |
 |---|---|---|
-| Fee rule | [`zallet-core/src/components/json_rpc/payments.rs` § `StandardFeeRule::Zip317`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/payments.rs#L396) | [`zcash_primitives 0.32.1` `src/transaction/fees/zip317.rs` § `fee_required`](https://docs.rs/crate/zcash_primitives/0.32.1/source/src/transaction/fees/zip317.rs#L342) |
-| Refusal of a caller's fee | [`zallet-core/src/components/json_rpc/methods/z_send_many.rs` § `fee`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/z_send_many.rs#L108) | None |
-| Transparent dust | [`zallet-core/src/components/json_rpc/payments.rs` § `TRANSPARENT_DUST_THRESHOLD`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/payments.rs#L94) | None |
-| Change dust | [`zallet-core/src/components/json_rpc/payments.rs` § `DustOutputPolicy::default`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/payments.rs#L389) | [`zcash_client_backend 0.26.0` `src/fees.rs` § `DustAction`](https://docs.rs/crate/zcash_client_backend/0.26.0/source/src/fees.rs#L490) |
+| Fee rule | [`zallet-core/src/components/json_rpc/payments.rs` § `StandardFeeRule::Zip317`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/payments.rs#L396) | [`zcash_primitives 0.32.1` `src/transaction/fees/zip317.rs` § `fee_required`](https://docs.rs/crate/zcash_primitives/0.32.1/source/src/transaction/fees/zip317.rs#L342) |
+| Refusal of a caller's fee | [`zallet-core/src/components/json_rpc/methods/z_send_many.rs` § `fee`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/z_send_many.rs#L108) | None |
+| Transparent dust | [`zallet-core/src/components/json_rpc/payments.rs` § `TRANSPARENT_DUST_THRESHOLD`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/payments.rs#L94) | None |
+| Change dust | [`zallet-core/src/components/json_rpc/payments.rs` § `DustOutputPolicy::default`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/payments.rs#L389) | [`zcash_client_backend 0.26.0` `src/fees.rs` § `DustAction`](https://docs.rs/crate/zcash_client_backend/0.26.0/source/src/fees.rs#L490) |
 | Uneconomic value | None | [`zcash_client_sqlite 0.24.0` `src/wallet.rs` § `uneconomic_threshold`](https://docs.rs/crate/zcash_client_sqlite/0.24.0/source/src/wallet.rs#L3112) |
-| Confirmations policy | [`zallet-core/src/config.rs` § `confirmations_policy`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/config.rs#L309), [`zallet-core/src/components/json_rpc/payments.rs` § `confirmations_policy_for_minconf`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/payments.rs#L191) | [`zcash_client_backend 0.26.0` `src/data_api/wallet.rs` § `ConfirmationsPolicy`](https://docs.rs/crate/zcash_client_backend/0.26.0/source/src/data_api/wallet.rs#L481) |
+| Confirmations policy | [`zallet-core/src/config.rs` § `confirmations_policy`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/config.rs#L309), [`zallet-core/src/components/json_rpc/payments.rs` § `confirmations_policy_for_minconf`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/payments.rs#L191) | [`zcash_client_backend 0.26.0` `src/data_api/wallet.rs` § `ConfirmationsPolicy`](https://docs.rs/crate/zcash_client_backend/0.26.0/source/src/data_api/wallet.rs#L481) |
 | Anchor | None | [`zcash_client_sqlite 0.24.0` `src/wallet.rs` § `get_anchor_height`](https://docs.rs/crate/zcash_client_sqlite/0.24.0/source/src/wallet.rs#L3740), [`zcash_client_backend 0.26.0` `src/data_api/wallet.rs` § `canonical_crossing_candidate`](https://docs.rs/crate/zcash_client_backend/0.26.0/source/src/data_api/wallet.rs#L1076) |
-| Change | [`zallet-core/src/components/json_rpc/payments.rs` § `MultiOutputChangeStrategy`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/payments.rs#L395), [`zallet-core/src/config.rs` § `split_policy`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/config.rs#L759) | [`zcash_client_backend 0.26.0` `src/fees/zip317.rs` § `MultiOutputChangeStrategy`](https://docs.rs/crate/zcash_client_backend/0.26.0/source/src/fees/zip317.rs#L227) |
-| Sources of funds | [`zallet-core/src/components/json_rpc/payments.rs` § `spend_policy_for`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/payments.rs#L230), [`zallet-core/src/components/json_rpc/fund_source.rs` § `spend_policy`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/fund_source.rs#L107) | [`zcash_client_backend 0.26.0` `src/data_api/wallet/input_selection.rs` § `SpendPolicy`](https://docs.rs/crate/zcash_client_backend/0.26.0/source/src/data_api/wallet/input_selection.rs#L641) |
-| Privacy policy | [`zallet-core/src/components/json_rpc/payments.rs` § `PrivacyPolicy`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/payments.rs#L479), [`zallet-core/src/components/json_rpc/payments.rs` § `step_privacy_requirement`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/payments.rs#L639), [`zallet-core/src/components/json_rpc/methods/pczt_sign.rs` § `check_privacy_policy`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/pczt_sign.rs#L107) | None |
-| Sapling deposit restriction | [`zallet-core/src/components/json_rpc/payments.rs` § `check_sapling_pool_deposit`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/payments.rs#L861) | The transaction builder |
-| Post-quantum receivers | [`zallet-core/src/components/json_rpc/payments.rs` § `pq_receiver_payment`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/payments.rs#L749) | None |
-| Size limits | [`zallet-core/src/components/json_rpc/payments.rs` § `MaxTransactionSize::ZIP_273_DEFAULT`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/payments.rs#L417) | [`zcash_client_backend 0.26.0` `src/proposal.rs` § `check_transaction_size`](https://docs.rs/crate/zcash_client_backend/0.26.0/source/src/proposal.rs#L771) |
-| Action limits | [`zallet-core/src/components/json_rpc/payments.rs` § `check_shielded_action_limits`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/payments.rs#L924), [`zallet-core/src/config.rs` § `orchard_actions`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/config.rs#L333) | [`zcash_client_backend 0.26.0` `src/proposal.rs` § `check_shielded_action_limits`](https://docs.rs/crate/zcash_client_backend/0.26.0/source/src/proposal.rs#L796) |
-| Expiry and storage before broadcast | [`zallet-core/src/components/json_rpc/payments.rs` § `broadcast_transactions`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/payments.rs#L1643) | [`zcash_client_backend 0.26.0` `src/data_api/wallet.rs` § `expiry_height`](https://docs.rs/crate/zcash_client_backend/0.26.0/source/src/data_api/wallet.rs#L2903), [`zcash_client_sqlite 0.24.0` `src/wallet/common.rs` § `tx_unexpired_condition`](https://docs.rs/crate/zcash_client_sqlite/0.24.0/source/src/wallet/common.rs#L161) |
-| Order of the checks | [`zallet-core/src/components/json_rpc/payments.rs` § `propose_and_check`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/payments.rs#L284) | [`zcash_client_backend 0.26.0` `src/data_api/wallet.rs` § `propose_transfer`](https://docs.rs/crate/zcash_client_backend/0.26.0/source/src/data_api/wallet.rs#L883) |
+| Change | [`zallet-core/src/components/json_rpc/payments.rs` § `MultiOutputChangeStrategy`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/payments.rs#L395), [`zallet-core/src/config.rs` § `split_policy`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/config.rs#L759) | [`zcash_client_backend 0.26.0` `src/fees/zip317.rs` § `MultiOutputChangeStrategy`](https://docs.rs/crate/zcash_client_backend/0.26.0/source/src/fees/zip317.rs#L227) |
+| Sources of funds | [`zallet-core/src/components/json_rpc/payments.rs` § `spend_policy_for`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/payments.rs#L230), [`zallet-core/src/components/json_rpc/fund_source.rs` § `spend_policy`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/fund_source.rs#L107) | [`zcash_client_backend 0.26.0` `src/data_api/wallet/input_selection.rs` § `SpendPolicy`](https://docs.rs/crate/zcash_client_backend/0.26.0/source/src/data_api/wallet/input_selection.rs#L641) |
+| Privacy policy | [`zallet-core/src/components/json_rpc/payments.rs` § `PrivacyPolicy`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/payments.rs#L479), [`zallet-core/src/components/json_rpc/payments.rs` § `step_privacy_requirement`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/payments.rs#L639), [`zallet-core/src/components/json_rpc/methods/pczt_sign.rs` § `check_privacy_policy`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/pczt_sign.rs#L107) | None |
+| Sapling deposit restriction | [`zallet-core/src/components/json_rpc/payments.rs` § `check_sapling_pool_deposit`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/payments.rs#L861) | The transaction builder |
+| Post-quantum receivers | [`zallet-core/src/components/json_rpc/payments.rs` § `pq_receiver_payment`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/payments.rs#L749) | None |
+| Size limits | [`zallet-core/src/components/json_rpc/payments.rs` § `MaxTransactionSize::ZIP_273_DEFAULT`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/payments.rs#L417) | [`zcash_client_backend 0.26.0` `src/proposal.rs` § `check_transaction_size`](https://docs.rs/crate/zcash_client_backend/0.26.0/source/src/proposal.rs#L771) |
+| Action limits | [`zallet-core/src/components/json_rpc/payments.rs` § `check_shielded_action_limits`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/payments.rs#L924), [`zallet-core/src/config.rs` § `orchard_actions`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/config.rs#L333) | [`zcash_client_backend 0.26.0` `src/proposal.rs` § `check_shielded_action_limits`](https://docs.rs/crate/zcash_client_backend/0.26.0/source/src/proposal.rs#L796) |
+| Expiry and storage before broadcast | [`zallet-core/src/components/json_rpc/payments.rs` § `broadcast_transactions`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/payments.rs#L1661) | [`zcash_client_backend 0.26.0` `src/data_api/wallet.rs` § `expiry_height`](https://docs.rs/crate/zcash_client_backend/0.26.0/source/src/data_api/wallet.rs#L2903), [`zcash_client_sqlite 0.24.0` `src/wallet/common.rs` § `tx_unexpired_condition`](https://docs.rs/crate/zcash_client_sqlite/0.24.0/source/src/wallet/common.rs#L161) |
+| Order of the checks | [`zallet-core/src/components/json_rpc/payments.rs` § `propose_and_check`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/payments.rs#L284) | [`zcash_client_backend 0.26.0` `src/data_api/wallet.rs` § `propose_transfer`](https://docs.rs/crate/zcash_client_backend/0.26.0/source/src/data_api/wallet.rs#L883) |
 
 ## Open questions
 

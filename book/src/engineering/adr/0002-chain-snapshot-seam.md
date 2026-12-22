@@ -1,6 +1,6 @@
 # ADR 0002. The `Chain` and `ChainView` traits are the only seam to the node
 
-Status: Reconstructed. Baseline: Zallet v0.1.0-beta.5 (affd707).
+Status: Reconstructed. Baseline: Zallet 6017537 (v0.1.0-beta.5 plus 4 commits).
 
 Evidence reviewed against source on 2026-12-17.
 
@@ -44,7 +44,7 @@ The documentation of `ChainView` describes it as "A consistent, reorg-immune
 view of the chain as of a fixed tip". Everything downstream of construction
 is generic over `C: Chain`. `zallet-core` has no dependency on a node crate
 ([ADR 0001](0001-backend-per-workspace.md);
-[`zallet-core/src/components/chain.rs` § `ChainRuntime for F`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/chain.rs#L110)).
+[`zallet-core/src/components/chain.rs` § `ChainRuntime for F`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/chain.rs#L110)).
 
 ## Consequences
 
@@ -58,12 +58,12 @@ Positive:
   The scanner does not compare the collected length with the requested range
   (derived from the source at the baseline;
   [The sync engine](../architecture/sync-engine.md#the-sync-boundary-and-history-recovery);
-  [`zallet-core/src/components/sync/steps.rs` § `collect_block_range`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync/steps.rs#L112)).
+  [`zallet-core/src/components/sync/steps.rs` § `collect_block_range`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync/steps.rs#L112)).
 - A test double can implement the traits without a node. Pull request #489
   added a `MockChainView` test that "proves the trait is implementable by a
   non-Zaino backend". `MockChainView` and `MockChain` remain in the test
   module at the baseline
-  ([`zallet-core/src/components/chain.rs` § `MockChainView`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/chain.rs#L931)).
+  ([`zallet-core/src/components/chain.rs` § `MockChainView`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/chain.rs#L931)).
 - Failures are a small error type (`Unavailable`, `ViewExpired`,
   `InvalidData`, `Backend`), so the engine decides what to retry without
   knowing the backend. Absence is represented per method: an optional lookup
@@ -88,9 +88,9 @@ Negative:
   at that height (`empty_tree_is_legitimate`) and reports an unreadable
   required frontier as an error; the Zebra backend substituted an empty
   frontier before `0.1.0-beta.3`
-  ([`zallet-core/src/components/chain.rs` § `empty_tree_is_legitimate`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/chain.rs#L610);
-  [`backends/zebra/src/chain.rs` § `tree_state_as_of`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/backends/zebra/src/chain.rs#L320);
-  [`backends/zebra/CHANGELOG.md` § `empty note commitment tree`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/backends/zebra/CHANGELOG.md#L72)).
+  ([`zallet-core/src/components/chain.rs` § `empty_tree_is_legitimate`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/chain.rs#L610);
+  [`backends/zebra/src/chain.rs` § `tree_state_as_of`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/backends/zebra/src/chain.rs#L320);
+  [`backends/zebra/CHANGELOG.md` § `empty note commitment tree`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/backends/zebra/CHANGELOG.md#L72)).
 - Types from the wallet crates (`Transaction`, `BlockHeight`,
   `TransactionStatus`, and others) cross the seam, so a backend must use the
   same versions of those crates as `zallet-core`. The `zallet-core` changelog
@@ -101,7 +101,7 @@ Negative:
   changelog says sync reacquires a view "only for this precise condition". The
   code also retries `Unavailable`: `is_retryable` accepts both variants, and
   which failures are retried depends on the call site
-  ([`zallet-core/src/components/sync.rs` § `is_retryable`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync.rs#L483);
+  ([`zallet-core/src/components/sync.rs` § `is_retryable`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync.rs#L483);
   [The chain interface](../architecture/chain-interface.md#value-and-error-types)).
 - Each command that needs the chain adds one `run_*` method to `ChainRuntime`
   and one arm to its blanket implementation.
@@ -112,7 +112,7 @@ Neutral:
   body; its documentation states that "type erasure costs one virtual call per
   command invocation". Configuration validation can add one call to
   `backend_name` through the same object
-  ([`zallet-core/src/application.rs` § `after_config`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/application.rs#L151)).
+  ([`zallet-core/src/application.rs` § `after_config`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/application.rs#L151)).
 - Trait methods return `impl Future + Send` instead of `async fn`, so that the
   generic sync futures can be spawned; streams are `BoxStream` because they
   borrow the view (design notes of pull request #489).
@@ -145,15 +145,15 @@ Neutral:
   [`e1abb61`](https://github.com/zcash/zallet/commit/e1abb61489f3c7c19bf1c964e908cc2949ed78b1).
 - [Commit `b796138`](https://github.com/zcash/zallet/commit/b796138857e234a0f7c8a32f8b2f247ee576a880):
   `find_fork_point` takes a locator.
-- [`CHANGELOG.md` § `stable snapshot`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/CHANGELOG.md#L982):
+- [`CHANGELOG.md` § `stable snapshot`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/CHANGELOG.md#L1012):
   `0.1.0-alpha.4`.
-- [`zallet-core/CHANGELOG.md` § `backend seam`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/CHANGELOG.md#L128):
+- [`zallet-core/CHANGELOG.md` § `backend seam`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/CHANGELOG.md#L128):
   types of the wallet crates cross the seam.
-- [`zallet-core/CHANGELOG.md` § `ViewExpired`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/CHANGELOG.md#L105).
-- [`zallet-core/src/components/chain.rs` § `ChainFactory`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/chain.rs#L47),
-  [`zallet-core/src/components/chain.rs` § `ChainRuntime`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/chain.rs#L78),
-  [`zallet-core/src/components/chain.rs` § `snapshot`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/chain.rs#L189),
-  [`zallet-core/src/components/chain.rs` § `ChainView`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/chain.rs#L622).
+- [`zallet-core/CHANGELOG.md` § `ViewExpired`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/CHANGELOG.md#L105).
+- [`zallet-core/src/components/chain.rs` § `ChainFactory`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/chain.rs#L47),
+  [`zallet-core/src/components/chain.rs` § `ChainRuntime`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/chain.rs#L78),
+  [`zallet-core/src/components/chain.rs` § `snapshot`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/chain.rs#L189),
+  [`zallet-core/src/components/chain.rs` § `ChainView`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/chain.rs#L622).
 
 ## Open questions for maintainers
 

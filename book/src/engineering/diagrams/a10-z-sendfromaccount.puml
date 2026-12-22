@@ -19,6 +19,7 @@ title A10-2. z_sendfromaccount: the whole pipeline inside one request
 ' evidence: zallet backends/zebra/src/chain/rpc.rs § `send_raw_transaction`
 ' evidence: zallet zallet-core/src/components/json_rpc/methods/pczt_extract.rs § `serialize_transaction`
 ' evidence: zallet zallet-core/src/components/json_rpc/methods/pczt_common.rs § `PROVING_SLOTS`
+' evidence: zallet zallet-core/src/components/json_rpc/utils.rs § `ensure_account_level_derivation`
 ' evidence: zallet zallet-core/src/error.rs § `fmt`
 
 participant "Client" as C #E8E8E8
@@ -41,6 +42,7 @@ Z -> DB : parse_account_parameter\n[-8; numeric form: -4, -20]
 Z -> DB : get_account [not found: -8; database: -20]
 Z -> Z : FundSource::parse, parse_privacy_policy(Some),\nconfirmations_policy_for_minconf [-8, -4]
 Z -> PC : build_pczt(spend_policy, request, policy)
+PC -> PC : ensure_account_level_derivation\n[legacy Sapling child account: -4]
 PC -> DB : propose_and_check (read only)
 PC -> PC : [steps > 1: -8]
 PC -> DB : create_pczt_from_proposal\n(account ID, stored UFVK)
@@ -50,7 +52,8 @@ opt transparent change needed
   end
 end
 PC --> Z : (Pczt, required policy, Proposal)
-Z -> K : decrypt_seed; derive UFVK\n[no derivation: -5; locked keystore\nat this baseline, or other: -20]
+Z -> Z : key_derivation() [none: -5]
+Z -> K : decrypt_seed; derive UFVK\n[legacy seed, locked keystore\nat this baseline, or other: -20]
 Z -> PP : call(base64)
 PP -> PP : decode; then PROVING_SLOTS.acquire()
 PP --> Z : proved PCZT

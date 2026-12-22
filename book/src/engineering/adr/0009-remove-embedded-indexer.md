@@ -1,6 +1,6 @@
 # ADR 0009. The embedded indexer is removed; the Zebra backend reads the node's state
 
-Status: Reconstructed. Baseline: Zallet v0.1.0-beta.5 (affd707).
+Status: Reconstructed. Baseline: Zallet 6017537 (v0.1.0-beta.5 plus 4 commits).
 
 Evidence reviewed against source on 2026-12-17.
 
@@ -23,7 +23,7 @@ and from `0.1.0-beta.1` both were release artefacts, as separate binaries
 ([ADR 0001](0001-backend-per-workspace.md)). The `0.1.0-beta.1` `linux/arm64`
 container image omitted both backend binaries by mistake; `0.1.0-beta.2`
 fixed it
-([`CHANGELOG.md` § `linux/arm64`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/CHANGELOG.md#L828)).
+([`CHANGELOG.md` § `linux/arm64`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/CHANGELOG.md#L858)).
 
 The issue that removed the Zaino backend states the reason: "The Zaino project
 is now concentrating on light-client use cases, so Zallet should stop shipping
@@ -40,7 +40,7 @@ tip over zebrad's indexer gRPC interface, and uses three
 (`getblockchaininfo`, `getrawmempool`, `getrawtransaction`) and
 `sendrawtransaction` for submission
 ([The chain interface](../architecture/chain-interface.md#data-sources);
-[`backends/zebra/src/chain/rpc.rs` § `send_raw_transaction`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/backends/zebra/src/chain/rpc.rs#L105)).
+[`backends/zebra/src/chain/rpc.rs` § `send_raw_transaction`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/backends/zebra/src/chain/rpc.rs#L105)).
 `indexer.db_path`, which configured only Zaino's state directory, is
 deprecated and ignored with a warning.
 
@@ -71,8 +71,8 @@ Negative:
   not sufficient: for `0.1.0-beta.5` the Zebra 8.0.0 release candidates also
   write v30 but are excluded. The backend refuses to start against a state
   database of another format
-  ([`backends/zebra/CHANGELOG.md` § `v30.0.0`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/backends/zebra/CHANGELOG.md#L31);
-  [`backends/zebra/src/read_state.rs` § `state_database_format_version_on_disk`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/backends/zebra/src/read_state.rs#L195)).
+  ([`backends/zebra/CHANGELOG.md` § `v30.0.0`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/backends/zebra/CHANGELOG.md#L31);
+  [`backends/zebra/src/read_state.rs` § `state_database_format_version_on_disk`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/backends/zebra/src/read_state.rs#L195)).
 
 Neutral:
 
@@ -81,7 +81,7 @@ Neutral:
   with a local, compatible `zebra_state_path` and the `grpc_address` of
   zebrad's indexer, and `indexer.validator_address` for JSON-RPC; zebrad must
   be built with `indexer` and configure `indexer_listen_addr`
-  ([`backends/zebra/src/chain.rs` § `ZebraChain::new`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/backends/zebra/src/chain.rs#L73);
+  ([`backends/zebra/src/chain.rs` § `ZebraChain::new`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/backends/zebra/src/chain.rs#L73);
   [Wallet setup](../../guide/setup.md)).
 - The changelog of the removed binary remains available at the
   `v0.1.0-beta.3` tag.
@@ -104,11 +104,11 @@ Neutral:
   the removal, its reason and its consequences.
 - [Commit `9e71ec8`](https://github.com/zcash/zallet/commit/9e71ec8c05afa422966c8146941364c60c3e7d73):
   "Remove the zaino backend".
-- [`CHANGELOG.md` § `zallet-zaino`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/CHANGELOG.md#L235):
+- [`CHANGELOG.md` § `zallet-zaino`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/CHANGELOG.md#L265):
   `0.1.0-beta.4`, Removed.
-- [`CHANGELOG.md` § `embedded Zaino`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/CHANGELOG.md#L967):
+- [`CHANGELOG.md` § `embedded Zaino`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/CHANGELOG.md#L997):
   `0.1.0-alpha.4`.
-- [`zallet-core/CHANGELOG.md` § `indexer_db_path`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/CHANGELOG.md#L67).
+- [`zallet-core/CHANGELOG.md` § `indexer_db_path`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/CHANGELOG.md#L67).
 - [zcash/zallet#493 (merged, read 2026-12-17)](https://github.com/zcash/zallet/pull/493):
   the read-state backend.
 

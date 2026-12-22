@@ -1,6 +1,6 @@
 # ADR 0010. Stack-level tests live in the integration-tests repository
 
-Status: Reconstructed. Baseline: Zallet v0.1.0-beta.5 (affd707).
+Status: Reconstructed. Baseline: Zallet 6017537 (v0.1.0-beta.5 plus 4 commits).
 
 Evidence reviewed against source on 2026-12-17.
 
@@ -22,7 +22,7 @@ that repository to test against
 The dispatch is path-filtered: a change only to the book, to Markdown files,
 to other workflows or to supply-chain metadata dispatches no run, while a
 change to the trigger workflow itself always does
-([`.github/workflows/integration.yml` § `paths`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/.github/workflows/integration.yml#L21)).
+([`.github/workflows/integration.yml` § `paths`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/.github/workflows/integration.yml#L21)).
 
 ## Decision
 
@@ -39,7 +39,7 @@ The workflow reads that line only for a `pull_request` event from a branch of
 this repository. A pull request from a fork runs as `pull_request_target`, and
 the workflow ignores its `ZIT-Revision` line, even after approval, because the
 author could change the description after the commit was approved
-([`.github/workflows/integration.yml` § `Get requested test branch`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/.github/workflows/integration.yml#L131)).
+([`.github/workflows/integration.yml` § `Get requested test branch`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/.github/workflows/integration.yml#L131)).
 
 The rule adds a design preference: logic that can be tested only by building a
 chain is "usually a sign it should be extracted into a pure function" that unit
@@ -56,7 +56,7 @@ Positive:
   against. The commit sent depends on the event: the approved head commit for
   a fork's pull request, and `github.sha` otherwise, which for a pull request
   from this repository is the test merge commit and for a push is the pushed
-  commit ([`.github/workflows/integration.yml` § `SHA`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/.github/workflows/integration.yml#L143)).
+  commit ([`.github/workflows/integration.yml` § `SHA`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/.github/workflows/integration.yml#L143)).
 
 Negative:
 
@@ -71,7 +71,7 @@ Negative:
   reviewer, and the environment deploys only from `main`, so a fork's pull
   request against another base branch fails instead of waiting
   ([zcash/zallet#992 (merged, read 2026-12-17)](https://github.com/zcash/zallet/pull/992);
-  [`.github/workflows/integration.yml` § `environment`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/.github/workflows/integration.yml#L100)).
+  [`.github/workflows/integration.yml` § `environment`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/.github/workflows/integration.yml#L100)).
 
 Neutral:
 
@@ -90,12 +90,12 @@ placed its implementation in the integration-tests repository from the start
 
 ## Evidence
 
-- [`AGENTS.md` § `Testing Scope`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/AGENTS.md#L203):
+- [`AGENTS.md` § `Testing Scope`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/AGENTS.md#L203):
   the rule and the quotations above.
 - [Commit `fd3a8f5`](https://github.com/zcash/zallet/commit/fd3a8f53677d81ee903a72502b9764a6c5c482b3):
   `AGENTS: this repository hosts unit tests, not integration tests`.
-- [`.github/workflows/integration.yml` § `ZIT-Revision`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/.github/workflows/integration.yml#L140),
-  [`.github/workflows/integration.yml` § `zallet-interop-request`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/.github/workflows/integration.yml#L157).
+- [`.github/workflows/integration.yml` § `ZIT-Revision`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/.github/workflows/integration.yml#L140),
+  [`.github/workflows/integration.yml` § `zallet-interop-request`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/.github/workflows/integration.yml#L157).
 - [zcash/zallet#379](https://github.com/zcash/zallet/pull/379),
   [zcash/zallet#389](https://github.com/zcash/zallet/pull/389),
   [zcash/zallet#405](https://github.com/zcash/zallet/issues/405),

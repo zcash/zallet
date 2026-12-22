@@ -11,6 +11,7 @@ title A4-5. Partially created transaction round trip: create, prove, sign, extra
 ' evidence: zallet zallet-core/src/components/json_rpc/methods/pczt_sign.rs § `call`
 ' evidence: zallet zallet-core/src/components/json_rpc/methods/pczt_extract.rs § `call`
 ' evidence: zallet zallet-core/src/components/json_rpc/methods/pczt_common.rs § `PROVING_SLOTS`
+' evidence: zallet zallet-core/src/components/json_rpc/utils.rs § `ensure_account_level_derivation`
 ' evidence: zallet zallet-core/src/components/keystore.rs § `decrypt_seed`
 ' evidence: zcash_client_backend-0.26.0 src/data_api/wallet.rs § `create_pczt_from_proposal`
 ' evidence: zcash_client_backend-0.26.0 src/data_api/wallet.rs § `extract_and_store_transaction_from_pczt`
@@ -28,7 +29,11 @@ database "wallet.db" as DB
 C -> R : pczt_create(from, amounts, minconf,\nprivacy_policy, fund_source)
 R -> R : ensure_synced()
 R -> PC : call(...)
-PC -> DB : propose_and_check (read only)
+PC -> PC : recipient count, build_request,\nTEX recipient [-8, -3]
+PC -> DB : resolve the source account [-5, -8, -20]
+PC -> PC : parse_privacy_policy [-8];\nconfirmations_policy_for_minconf [-4]
+PC -> PC : build_pczt: ensure_account_level_derivation\n[legacy Sapling child account: -4]
+PC -> DB : propose_and_check (read only)\n[-8, -4, -1]
 opt change requires a transparent address
   group separate transaction per reservation
     PC -> DB : create_pczt_from_proposal:\nreserve transparent addresses

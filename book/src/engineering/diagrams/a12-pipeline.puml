@@ -2,33 +2,40 @@
 !include ../../../engineering-tools/style.puml
 title migrate-zcashd-wallet: stages, durable writes and transaction scopes
 ' evidence: zallet zallet-core/src/commands/migrate_zcashd_wallet.rs § `run_with` `lock_datadir` `dump_wallet` `collect_records` `check_network` `migrate_zcashd_wallet` `finish_import`
-' evidence: zallet zallet-core/src/commands/migrate_zcashd_wallet.rs § `mint_legacy_mnemonic` `check_reimport` `backfill_mined_heights` `earliest_activity_estimate` `enriched_document` `remove_provisional_mnemonic` `exposure_height`
+' evidence: zallet zallet-core/src/commands/migrate_zcashd_wallet.rs § `mnemonic_fingerprint` `mint_legacy_mnemonic` `check_reimport` `backfill_mined_heights` `earliest_activity_estimate` `enriched_document` `remove_provisional_mnemonic` `exposure_height`
 ' evidence: zallet zallet-core/src/commands/migrate_zcashd_wallet.rs § `register_watch_pubkeys` `mark_addresses_exposed` `expose_spending_key_addresses` `expose_registered_script_addresses` `print_backup_reminder` `check_import_report`
 ' evidence: zallet zallet-core/src/commands.rs § `lock_datadir`
 ' evidence: zallet zallet-core/src/components/database.rs § `open` `ext_zallet_db_version_metadata`
-' evidence: zallet zallet-core/src/components/keystore/zewif.rs § `KeyStoreSecretSink` `store_seed` `store_transparent_key` `store_sapling_key` `store_sprout_key`
+' evidence: zallet zallet-core/src/commands/migrate_zcashd_wallet.rs § `has_seedless_legacy_account`
+' evidence: zallet zallet-core/src/components/database.rs § `git_revision`
+' evidence: zallet zallet-core/src/components/keystore/zewif.rs § `KeyStoreSecretSink` `new` `store_seed` `store_transparent_key` `store_sapling_key` `store_sprout_key`
 ' evidence: zallet zallet-core/src/components/keystore.rs § `encrypt_and_store_mnemonic` `encrypt_and_store_legacy_seed` `store_encrypted_standalone_transparent_keys` `delete_mnemonic`
 ' evidence: zallet zallet-core/src/components/database/connection.rs § `with_mut` `import_standalone_transparent_pubkeys`
 ' evidence: zcash_client_sqlite-0.24.0 src/zewif.rs § `import_wallet` `check_transparent_key` `transactionally` `import_account` `register_transparent_keys` `import_transactions` `mark_addresses_exposed` `update_chain_tip`
-' evidence: zewif-zcashd-0.1.0-rc.8 src/migrate/migrate_to_zewif.rs § `migrate_to_zewif`
+' evidence: zewif-zcashd-0.1.0-rc.9 src/migrate/migrate_to_zewif.rs § `migrate_to_zewif`
 
 start
 :lock_datadir()
-restrict datadir, create .lock; <<#F2E6D0>>
+restrict datadir (Unix), create or truncate .lock; <<#F2E6D0>>
 if (beta acknowledgement flag given?) then (no)
   end
 else (yes)
 endif
 :ChainFactory::build() unless --no-scan
 Database::open(), KeyStore::new()
-file create/restrict, schema migrations,
-ext_zallet_db_version_metadata row if new version; <<#F2E6D0>>
+file create or restrict (Unix), schema migrations,
+ext_zallet_db_version_metadata row if version,
+Git revision or cleanliness differs; <<#F2E6D0>>
 :dump_wallet()
 db_dump, collect_records(), ZcashdParser;
-:check_network(), migrate_to_zewif()
+:check_network();
+:snapshot() and tip() if chain backend
+(an error ends the command);
+:migrate_to_zewif()
 ZeWIF document in memory;
-:normalise secrets in memory
-derive_mnemonic() or mint_legacy_mnemonic();
+:normalise secrets in memory: mnemonic_fingerprint();
+:mint_legacy_mnemonic() if no mnemonic in the store
+and has_seedless_legacy_account();
 if (check_reimport()) then (refused)
   end
 else (allowed)
@@ -41,13 +48,17 @@ else (--no-scan)
   :earliest_activity_estimate();
 endif
 :enriched_document();
+if (KeyStoreSecretSink::new()) then (error)
+  end
+else (Ok)
+endif
 partition "K: keystore, each write committed on its own" {
   :store_seed() per seed (autocommit)
   store_transparent_key() per key (explicit transaction)
   store_sapling_key() per key (autocommit)
   Sprout and unified keys only counted; <<#DDEBF7>>
 }
-if (K returned an error?) then (yes)
+if (a K write returned an error?) then (yes)
   :provisional cleanup if minted_seed
   remove_provisional_mnemonic(), at most one DELETE; <<#DDEBF7>>
   end
@@ -73,7 +84,11 @@ else no-scan estimate, else 0;
 partition "P: finish_import(), each function attempted" {
   :register_watch_pubkeys(), per account with candidates:
   transaction 1: import_standalone_transparent_pubkeys(); <<#DDEBF7>>
-  :transaction 2: mark_addresses_exposed(); <<#DDEBF7>>
+  if (error?) then (yes: skip exposure\nand later accounts)
+  else (no)
+    :transaction 2: mark_addresses_exposed(),
+    an error skips the later accounts; <<#DDEBF7>>
+  endif
   :expose_spending_key_addresses()
   at most 1 transaction; <<#DDEBF7>>
   :expose_registered_script_addresses()
@@ -82,7 +97,7 @@ partition "P: finish_import(), each function attempted" {
 :result = first P error,
 else check_import_report() verdict;
 :print_backup_reminder();
-if (result) then (error: P error, NothingImported or PartialImport)
+if (result) then (error: first P error or PartialImport)
   end
 else (Ok)
 endif
@@ -91,5 +106,7 @@ legend bottom
   Blue action: write of imported wallet data or keystore rows. Beige action: filesystem
   or database-initialisation effect. End marker with a cross: the command fails.
   A failure in transaction 2 of register_watch_pubkeys() leaves transaction 1 committed.
+  check_import_report() also has the verdict NothingImported, which the pinned
+  exporter does not cause: it always emits the Legacy account.
 endlegend
 @enduml

@@ -1,6 +1,6 @@
 # ADR 0008. No Sprout support
 
-Status: Reconstructed. Baseline: Zallet v0.1.0-beta.5 (affd707).
+Status: Reconstructed. Baseline: Zallet 6017537 (v0.1.0-beta.5 plus 4 commits).
 
 Evidence reviewed against source on 2026-12-17.
 
@@ -67,14 +67,14 @@ Negative:
   transparent entries recorded without their public key or [redeem script](../glossary.md#redeem-script). A plaintext Sprout spending key is only counted; an
   encrypted Sprout key (`czkey`) fails the whole import
   ([Importing from zcashd](../architecture/zcashd-migration.md#what-the-parser-reads);
-  [`zallet-core/src/commands/migrate_zcashd_wallet.rs` § `skipped_transparent_keys`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/commands/migrate_zcashd_wallet.rs#L1471)).
+  [`zallet-core/src/commands/migrate_zcashd_wallet.rs` § `skipped_transparent_keys`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/commands/migrate_zcashd_wallet.rs#L1440)).
 - Clients that read `vjoinsplit` from `getrawtransaction` receive no such field.
 
 Neutral:
 
 - The response of `z_getnotescount` retains zcashd's `sprout` field and
   always sets it to 0. The rationale for retaining the field is not recorded
-  ([`zallet-core/src/components/json_rpc/methods/get_notes_count.rs` § `sprout`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/get_notes_count.rs#L96)).
+  ([`zallet-core/src/components/json_rpc/methods/get_notes_count.rs` § `sprout`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/get_notes_count.rs#L96)).
 
 ## Alternatives visible in the record
 
@@ -87,15 +87,15 @@ No alternative that supports Sprout is recorded.
 
 ## Evidence
 
-- [`zallet-core/src/components/json_rpc/payments.rs` § `SproutAddress`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/payments.rs#L169)
+- [`zallet-core/src/components/json_rpc/payments.rs` § `SproutAddress`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/payments.rs#L169)
   and the test `rejects_a_sprout_recipient` in the same file.
 - [`zcashd` `src/wallet/asyncrpcoperation_common.cpp` § `Sprout pool is no longer supported`](https://github.com/zcash/zcash/blob/558f686599586f55def3db86955d74d3be44605e/src/wallet/asyncrpcoperation_common.cpp#L58).
-- [`zallet-core/src/components/json_rpc/methods/get_notes_count.rs` § `sprout`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/get_notes_count.rs#L29).
-- [`zallet-core/src/components/json_rpc/methods/get_raw_transaction.rs` § `zallet_unimplemented`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/get_raw_transaction.rs#L145).
-- [`zallet-core/src/components/keystore/zewif.rs` § `store_sprout_key`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/keystore/zewif.rs#L224);
+- [`zallet-core/src/components/json_rpc/methods/get_notes_count.rs` § `sprout`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/get_notes_count.rs#L29).
+- [`zallet-core/src/components/json_rpc/methods/get_raw_transaction.rs` § `zallet_unimplemented`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/get_raw_transaction.rs#L145).
+- [`zallet-core/src/components/keystore/zewif.rs` § `store_sprout_key`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/keystore/zewif.rs#L224);
   the module documentation states that this "matches the behavior of the
   previous zcashd migration code".
-- [`CHANGELOG.md` § `Sprout recipient`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/CHANGELOG.md#L216):
+- [`CHANGELOG.md` § `Sprout recipient`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/CHANGELOG.md#L246):
   `0.1.0-beta.4`.
 - Operator pages: [Migrating from `zcashd`](../../zcashd/README.md#what-is-not-migrated),
   [JSON-RPC altered semantics](../../zcashd/json_rpc.md#z_getmigrationstatus-and-z_setmigration),

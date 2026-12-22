@@ -15,6 +15,7 @@ entity accounts #DDEBF7 {
   * account_kind
   hd_seed_fingerprint
   hd_account_index
+  * zcashd_legacy_address_index
   ufvk <<unique>>
   * uivk <<unique>>
   * birthday_height

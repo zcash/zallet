@@ -25,10 +25,10 @@ title Wallet assets: what a mnemonic phrase restores, what only a snapshot resto
 node "Host running Zallet" {
   folder "data directory (default paths)" {
     database "wallet.db" as db #F4B728 {
-      rectangle "seed-derived keys and\ndiscoverable chain activity" <<phrase + rescan>> as seeded
+      rectangle "account-level keys of a phrase\nand discoverable chain activity" <<phrase + rescan>> as seeded
       rectangle "account UUIDs, wallet-only history\n(unmined transactions, sent notes, memos)" <<snapshot only>> as local
       rectangle "encrypted mnemonic phrases\n(age ciphertext)" <<snapshot, or import the phrase again>> as phrases
-      rectangle "standalone keys, legacy seeds,\nimported addresses and viewing keys" <<snapshot, or import the original material again>> as imported
+      rectangle "standalone keys, legacy seeds,\nmigrated legacy Sapling accounts,\nimported addresses and viewing keys" <<snapshot, or import the original material again>> as imported
     }
     artifact "encryption identity file" <<not in any backup>> as identity
     artifact "zallet.toml" <<optional; not in any backup>> as config
@@ -49,7 +49,7 @@ node "Backup storage" {
 node "Operator records" {
   artifact "age-encrypted phrase" as encphrase
   artifact "plaintext phrase" as plain
-  artifact "name, seed fingerprint,\nZIP 32 index, birthday" as meta
+  artifact "name, seed fingerprint,\nZIP 32 account index, birthday" as meta
 }
 
 db <-right-> backup : zallet backup (copy_database);\nrestore: operator places a copy\nat database.wallet, then\nDatabase::open initializes it

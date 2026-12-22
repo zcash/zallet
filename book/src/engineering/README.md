@@ -1,6 +1,6 @@
 # Zallet engineering guide
 
-Status: Reviewed. Baseline: Zallet v0.1.0-beta.5 (affd707).
+Status: Reviewed. Baseline: Zallet 6017537 (v0.1.0-beta.5 plus 4 commits).
 
 This guide describes how Zallet works, for an engineer who knows Rust and is
 new to Zallet, and possibly to Zcash. It covers the protocol rules that a
@@ -16,7 +16,7 @@ links to those pages and does not repeat them.
 ## Scope and baseline
 
 Every statement about code describes Zallet at commit
-`affd7070e504a43aea273197450c25617f6f6ed6` (release `v0.1.0-beta.5`), with the
+`60175376b95cbab0cb833b6d3258b236aba390c8` (`main`, four commits after release `v0.1.0-beta.5`), with the
 dependency versions in its two lockfiles. [References](references.md#revisions)
 lists every pinned source. [Conventions](conventions.md) states the rules that
 the pages follow, the citation formats and the diagram notations.
@@ -101,13 +101,13 @@ information, the mempool and transaction submission.
 [The chain interface](architecture/chain-interface.md) describes it.
 
 Sources:
-[`backends/zebra/src/chain.rs` § `ZebraChain::new`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/backends/zebra/src/chain.rs#L73),
-[`zallet-core/src/components/chain.rs` § `Chain`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/chain.rs#L141),
-[`zallet-core/src/components/chain.rs` § `check_consensus_compatibility`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/chain.rs#L517),
-[`zallet-core/src/components/sync/steps.rs` § `scan_block`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync/steps.rs#L238),
+[`backends/zebra/src/chain.rs` § `ZebraChain::new`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/backends/zebra/src/chain.rs#L73),
+[`zallet-core/src/components/chain.rs` § `Chain`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/chain.rs#L141),
+[`zallet-core/src/components/chain.rs` § `check_consensus_compatibility`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/chain.rs#L517),
+[`zallet-core/src/components/sync/steps.rs` § `scan_block`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync/steps.rs#L238),
 [`zcash_client_backend 0.26.0` `src/scanning/full.rs` § `find_transparent_spends`](https://docs.rs/crate/zcash_client_backend/0.26.0/source/src/scanning/full.rs#L545),
-[`zallet-core/src/components/json_rpc/payments.rs` § `broadcast_transactions`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/payments.rs#L1643),
-[`zallet-core/src/config.rs` § `broadcast`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/config.rs#L455).
+[`zallet-core/src/components/json_rpc/payments.rs` § `broadcast_transactions`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/payments.rs#L1661),
+[`zallet-core/src/config.rs` § `broadcast`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/config.rs#L455).
 
 ## Reading order
 
@@ -242,8 +242,8 @@ its own tree; the table name and the key in the response differ. Below,
 `{pool}` stands for `sapling`, `orchard` or `ironwood`.
 
 Sources:
-[`zallet-core/src/config.rs` § `bind`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/config.rs#L802),
-[`zallet-core/src/components/sync/status.rs` § `SyncSignals::status`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync/status.rs#L59),
+[`zallet-core/src/config.rs` § `bind`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/config.rs#L802),
+[`zallet-core/src/components/sync/status.rs` § `SyncSignals::status`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync/status.rs#L59),
 [`zcash_client_backend 0.26.0` `src/scanning.rs` § `ScanningKeyOps`](https://docs.rs/crate/zcash_client_backend/0.26.0/source/src/scanning.rs#L64).
 
 ### From the chain view to the database
@@ -262,14 +262,14 @@ error branch.*
 
 | Step | What happens | Code |
 |---|---|---|
-| 1 | The steady-state task takes a [chain view](glossary.md#chain-view) and reads its tip. The tip differs from the previous one, so the task publishes the new tip height to the status channel. | [`zallet-core/src/components/sync.rs` § `steady_state_iteration`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync.rs#L956) |
-| 2 | The task sends a [block locator](glossary.md#block-locator) to the view. The [fork point](glossary.md#fork-point) equals the previous tip, so nothing is rewound. | [`zallet-core/src/components/sync.rs` § `locate_fork_point`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync.rs#L510) |
-| 3 | The task streams the blocks above the previous tip. It receives block *H*. | [`zallet-core/src/components/sync.rs` § `stream_blocks_to_tip`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync.rs#L1019) |
-| 4 | `scan_block` reads the tree state as of *H* − 1 from the view. This gives the [frontier](glossary.md#frontier) of each tree before block *H*. | [`zallet-core/src/components/sync/steps.rs` § `scan_block`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync/steps.rs#L238) |
+| 1 | The steady-state task takes a [chain view](glossary.md#chain-view) and reads its tip. The tip differs from the previous one, so the task publishes the new tip height to the status channel. | [`zallet-core/src/components/sync.rs` § `steady_state_iteration`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync.rs#L956) |
+| 2 | The task sends a [block locator](glossary.md#block-locator) to the view. The [fork point](glossary.md#fork-point) equals the previous tip, so nothing is rewound. | [`zallet-core/src/components/sync.rs` § `locate_fork_point`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync.rs#L510) |
+| 3 | The task streams the blocks above the previous tip. It receives block *H*. | [`zallet-core/src/components/sync.rs` § `stream_blocks_to_tip`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync.rs#L1019) |
+| 4 | `scan_block` reads the tree state as of *H* − 1 from the view. This gives the [frontier](glossary.md#frontier) of each tree before block *H*. | [`zallet-core/src/components/sync/steps.rs` § `scan_block`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync/steps.rs#L238) |
 | 5 | `scan_block` queues the block on the [batch decryptor](glossary.md#batch-decryptor), which performs trial decryption with the account's [scanning keys](glossary.md#scanning-keys). One output decrypts. | [`zcash_client_backend 0.26.0` `src/sync/decryptor.rs` § `queue_block`](https://docs.rs/crate/zcash_client_backend/0.26.0/source/src/sync/decryptor.rs#L167) |
 | 6 | `full::scan_block` builds a `ScannedBlock`: the note, its [note position](glossary.md#note-position) in the tree, its [nullifier](glossary.md#nullifier), and the [note commitments](glossary.md#note-commitment) of the block. | [`zcash_client_backend 0.26.0` `src/scanning/full.rs` § `scan_block`](https://docs.rs/crate/zcash_client_backend/0.26.0/source/src/scanning/full.rs#L399) |
 | 7 | `put_blocks` writes the result in one SQLite transaction; see below. | [`zcash_client_sqlite 0.24.0` `src/lib.rs` § `put_blocks`](https://docs.rs/crate/zcash_client_sqlite/0.24.0/source/src/lib.rs#L2290) |
-| 8 | The task records *H* as the wallet's chain tip, then publishes the [fully scanned height](glossary.md#fully-scanned-height), marks the tip as reached and clears any recovery state. | [`zallet-core/src/components/sync.rs` § `update_chain_tip`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync.rs#L1045), [`zallet-core/src/components/sync.rs` § `set_fully_synced`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync.rs#L1068) |
+| 8 | The task records *H* as the wallet's chain tip, then publishes the [fully scanned height](glossary.md#fully-scanned-height), marks the tip as reached and clears any recovery state. | [`zallet-core/src/components/sync.rs` § `update_chain_tip`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync.rs#L1045), [`zallet-core/src/components/sync.rs` § `set_fully_synced`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync.rs#L1068) |
 
 Step 7 records the mined note. The transaction contains these writes, in this
 order:
@@ -289,7 +289,7 @@ in a transaction of its own. That write fills the memo on the same note row and
 does not count the note a second time. A transaction the node does not know
 completes the request with a status update; an `InvalidData` chain error ends
 the task; other chain errors leave the request for a later wake.
-Source: [`zallet-core/src/components/sync.rs` § `data_requests`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync.rs#L1347).
+Source: [`zallet-core/src/components/sync.rs` § `data_requests`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync.rs#L1347).
 
 [The sync engine](architecture/sync-engine.md) describes steps 1 to 8 with
 their error branches. [Data model](architecture/data-model.md) describes the
@@ -320,12 +320,12 @@ steps.
    The handler maps them to the response.
 
 Sources:
-[`zallet-core/src/components/json_rpc/methods.rs` § `get_balances`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods.rs#L1308),
-[`zallet-core/src/components/sync/status.rs` § `ensure_available`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync/status.rs#L131),
-[`zallet-core/src/components/sync/status.rs` § `SyncSignals::status`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync/status.rs#L59),
-[`zallet-core/src/config.rs` § `lock_threshold`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/config.rs#L921),
-[`zallet-core/src/components/json_rpc/methods/get_balances.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/get_balances.rs#L156),
-[`zallet-core/src/components/json_rpc/server/error.rs` § `LegacyCode`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/server/error.rs#L13),
+[`zallet-core/src/components/json_rpc/methods.rs` § `get_balances`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods.rs#L1308),
+[`zallet-core/src/components/sync/status.rs` § `ensure_available`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync/status.rs#L131),
+[`zallet-core/src/components/sync/status.rs` § `SyncSignals::status`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync/status.rs#L59),
+[`zallet-core/src/config.rs` § `lock_threshold`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/config.rs#L921),
+[`zallet-core/src/components/json_rpc/methods/get_balances.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/get_balances.rs#L156),
+[`zallet-core/src/components/json_rpc/server/error.rs` § `LegacyCode`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/server/error.rs#L13),
 [`zcash_client_sqlite 0.24.0` `src/wallet.rs` § `get_wallet_summary`](https://docs.rs/crate/zcash_client_sqlite/0.24.0/source/src/wallet.rs#L3349).
 
 | Value in the summary (`Balance`) | Field of `accounts[i].{pool}` in `z_getbalances` |
@@ -339,8 +339,8 @@ The same three values are added into `accounts[i].total`. The pool object is
 omitted when all three are zero.
 
 Sources:
-[`zallet-core/src/components/json_rpc/methods/get_balances.rs` § `opt_balance_from`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/get_balances.rs#L260),
-[`zallet-core/src/components/json_rpc/methods/get_balances.rs` § `opt_balance`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/get_balances.rs#L280),
+[`zallet-core/src/components/json_rpc/methods/get_balances.rs` § `opt_balance_from`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/get_balances.rs#L260),
+[`zallet-core/src/components/json_rpc/methods/get_balances.rs` § `opt_balance`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/get_balances.rs#L280),
 [`zcash_client_backend 0.26.0` `src/data_api.rs` § `Balance`](https://docs.rs/crate/zcash_client_backend/0.26.0/source/src/data_api.rs#L245).
 
 ### The rules that decide the field
@@ -386,7 +386,7 @@ Three remarks apply to the rules.
   `z_gettotalbalance` includes it in `private` for shielded notes. No call in
   `zallet-core` requests a lock at the baseline: a search for `LockRequest`
   and `lock_outputs(` finds only the delegation in
-  [`zallet-core/src/components/database/connection.rs` § `lock_outputs`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/database/connection.rs#L1034).
+  [`zallet-core/src/components/database/connection.rs` § `lock_outputs`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/database/connection.rs#L1034).
   The rule therefore affects only a database in which another program set a
   lock. This is derived from the source.
 - **`minconf` of zero.** `z_getbalances` maps `minconf` = 0 to the same
@@ -406,9 +406,9 @@ Three remarks apply to the rules.
 Sources:
 [`zcash_client_sqlite 0.24.0` `src/wallet/locking.rs` § `is_locked_at`](https://docs.rs/crate/zcash_client_sqlite/0.24.0/source/src/wallet/locking.rs#L242),
 [`zcash_client_backend 0.26.0` `src/data_api.rs` § `Balance::total`](https://docs.rs/crate/zcash_client_backend/0.26.0/source/src/data_api.rs#L343),
-[`zallet-core/src/components/json_rpc/methods/z_get_balance_for_account.rs` § `response_for_balance`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/z_get_balance_for_account.rs#L113),
-[`zallet-core/src/components/json_rpc/methods/z_get_total_balance.rs` § `call`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/z_get_total_balance.rs#L37),
-[`zallet-core/src/components/json_rpc/methods/z_get_total_balance.rs` § `total_balance`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/z_get_total_balance.rs#L71),
+[`zallet-core/src/components/json_rpc/methods/z_get_balance_for_account.rs` § `response_for_balance`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/z_get_balance_for_account.rs#L113),
+[`zallet-core/src/components/json_rpc/methods/z_get_total_balance.rs` § `call`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/z_get_total_balance.rs#L37),
+[`zallet-core/src/components/json_rpc/methods/z_get_total_balance.rs` § `total_balance`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/z_get_total_balance.rs#L71),
 [`zcash_client_sqlite 0.24.0` `src/wallet.rs` § `is_spendable`](https://docs.rs/crate/zcash_client_sqlite/0.24.0/source/src/wallet.rs#L3169).
 
 [Fees and wallet policy](protocol/fees-and-policy.md) states the confirmations

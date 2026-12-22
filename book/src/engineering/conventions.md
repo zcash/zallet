@@ -11,7 +11,7 @@ they appear in all capitals.
 ## Baseline
 
 Every statement about code describes Zallet at commit
-`affd7070e504a43aea273197450c25617f6f6ed6` (release `v0.1.0-beta.5`), with the
+`60175376b95cbab0cb833b6d3258b236aba390c8` (`main`, four commits after release `v0.1.0-beta.5`), with the
 dependency versions in its lockfiles. The comparison baseline for `zcashd` is
 commit `558f686599586f55def3db86955d74d3be44605e`. [References](references.md)
 lists every pinned source.
@@ -28,7 +28,7 @@ structure.
 ```text
 # Title
 
-Status: Draft | Reviewed | Verified. Baseline: Zallet v0.1.0-beta.5 (affd707).
+Status: Draft | Reviewed | Verified. Baseline: Zallet 6017537 (v0.1.0-beta.5 plus 4 commits).
 
 ## Abstract
 ## Terminology

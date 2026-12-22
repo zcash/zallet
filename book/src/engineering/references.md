@@ -9,7 +9,7 @@ given in [Conventions](conventions.md#citations).
 
 | Source | Revision |
 |---|---|
-| Zallet | [`affd7070e504a43aea273197450c25617f6f6ed6`](https://github.com/zcash/zallet/tree/affd7070e504a43aea273197450c25617f6f6ed6) (release `v0.1.0-beta.5`) |
+| Zallet | [`60175376b95cbab0cb833b6d3258b236aba390c8`](https://github.com/zcash/zallet/tree/60175376b95cbab0cb833b6d3258b236aba390c8) (`main`, four commits after release `v0.1.0-beta.5`) |
 | `zcashd` | [`558f686599586f55def3db86955d74d3be44605e`](https://github.com/zcash/zcash/tree/558f686599586f55def3db86955d74d3be44605e) |
 | ZIPs and protocol specification | [`zcash/zips`](https://github.com/zcash/zips) at `6778cba`, read on 2026-12-17 |
 | Integration tests | [`zcash/integration-tests`](https://github.com/zcash/integration-tests) at `91b3dca71` |
@@ -143,7 +143,7 @@ Zebra backend lockfiles differ, both are shown.
 | <a id="shardtree"></a>[`shardtree`](https://docs.rs/crate/shardtree/0.8.2) | 0.8.2 | Sharded incremental Merkle tree with checkpoints. |
 | <a id="incrementalmerkletree"></a>[`incrementalmerkletree`](https://docs.rs/crate/incrementalmerkletree/0.9.2) | 0.9.2 | Incremental Merkle tree primitives. |
 | <a id="zewif"></a>[`zewif`](https://docs.rs/crate/zewif/1.0.0-rc.3) | 1.0.0-rc.3 | The Zcash wallet interchange format. |
-| <a id="zewif-zcashd"></a>[`zewif-zcashd`](https://docs.rs/crate/zewif-zcashd/0.1.0-rc.8) | 0.1.0-rc.8 | Parser for the zcashd wallet.dat format, producing the interchange format. |
+| <a id="zewif-zcashd"></a>[`zewif-zcashd`](https://docs.rs/crate/zewif-zcashd/0.1.0-rc.9) | 0.1.0-rc.9 | Parser for the zcashd wallet.dat format, producing the interchange format; also reconstructs the mnemonic phrase of a wallet from before zcashd 4.7.0 and decides which accounts the document holds. |
 | <a id="zebra-chain"></a>[`zebra-chain`](https://docs.rs/crate/zebra-chain/20.0.0) | 20.0.0 (Zebra backend lockfile only) | Zebra's chain data types and network parameters. |
 | <a id="zebra-state"></a>[`zebra-state`](https://docs.rs/crate/zebra-state/22.0.0) | 22.0.0 (Zebra backend lockfile only) | Zebra's state service; Zallet reads it as a secondary. |
 | <a id="zebra-rpc"></a>[`zebra-rpc`](https://docs.rs/crate/zebra-rpc/25.0.0) | 25.0.0 (Zebra backend lockfile only) | Zebra's JSON-RPC types and indexer interface. |

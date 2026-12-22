@@ -1,6 +1,6 @@
 # ADR 0004. Two-region sync and the sync gate
 
-Status: Reconstructed. Baseline: Zallet v0.1.0-beta.5 (affd707).
+Status: Reconstructed. Baseline: Zallet 6017537 (v0.1.0-beta.5 plus 4 commits).
 
 Evidence reviewed against source on 2026-12-17.
 
@@ -42,7 +42,7 @@ analogues.
    recomputes the candidate boundary from each tip it reads. From the end of
    that phase the boundary shared by the two tasks never decreases while the
    process runs
-   ([`zallet-core/src/components/sync.rs` § `initialize`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync.rs#L328);
+   ([`zallet-core/src/components/sync.rs` § `initialize`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync.rs#L328);
    [The sync engine](../architecture/sync-engine.md#initialization)).
 2. **One status, derived from published signals.** The engine publishes raw
    signals (tip, [fully scanned height](../glossary.md#fully-scanned-height), whether steady state has reached the
@@ -55,7 +55,7 @@ analogues.
    trails the latest tip by at most the
    [lock threshold](../glossary.md#lock-threshold) (`sync.lock_threshold`,
    default 100)
-   ([`zallet-core/src/components/sync/status.rs` § `status`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync/status.rs#L59)).
+   ([`zallet-core/src/components/sync/status.rs` § `status`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync/status.rs#L59)).
 3. **A gate on balance and spend methods.** Nine wallet methods call the
    [sync gate](../glossary.md#sync-gate) before any other work and fail with
    -10 while catching up and -2 while recovering. The gate is an admission
@@ -80,7 +80,7 @@ Positive:
   scanned height of 900 at tip 1000). The pull request notes that "a lagging
   wallet would otherwise fail during [input
   selection](../glossary.md#input-selection) and report 'insufficient funds'"
-  ([`zallet-core/src/components/sync/status.rs` § `synced_at_exact_tolerance_boundary_but_not_one_past`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync/status.rs#L245)).
+  ([`zallet-core/src/components/sync/status.rs` § `synced_at_exact_tolerance_boundary_but_not_one_past`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync/status.rs#L245)).
 - The gate is a non-blocking read of the channel; it adds no call to the node.
 - A gated call distinguishes catching up (-10) from recovery (-2) by error
   code. `getwalletstatus.locked` is true for both, so it reports only that the
@@ -88,7 +88,7 @@ Positive:
   [reorganization](../glossary.md#reorganization) or a repair of a wallet
   [note commitment tree](../glossary.md#note-commitment-tree) that diverges
   from the chain's, which need not involve a reorganization
-  ([`zallet-core/src/components/json_rpc/methods/get_wallet_status.rs` § `locked`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods/get_wallet_status.rs#L116);
+  ([`zallet-core/src/components/json_rpc/methods/get_wallet_status.rs` § `locked`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods/get_wallet_status.rs#L116);
   [The sync engine](../architecture/sync-engine.md#tree-divergence-and-the-recovery-ladder)).
 
 Negative:
@@ -154,14 +154,14 @@ the "Deferred, with rationale" section of
 
 ## Evidence
 
-- [`zallet-core/src/components/sync.rs` § `steady_state`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync.rs#L15):
+- [`zallet-core/src/components/sync.rs` § `steady_state`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync.rs#L15):
   the design section of the module documentation.
-- [`zallet-core/src/components/sync.rs` § `update_boundary`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync.rs#L282),
-  [`zallet-core/src/components/sync.rs` § `recover_history`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync.rs#L1126).
-- [`zallet-core/src/components/sync/status.rs` § `SyncStatus`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync/status.rs#L28),
-  [`zallet-core/src/components/sync/status.rs` § `ensure_available`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/sync/status.rs#L131),
-  [`zallet-core/src/components/json_rpc/methods.rs` § `ensure_synced`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/zallet-core/src/components/json_rpc/methods.rs#L1047).
-- [`CHANGELOG.md` § `global sync lock`](https://github.com/zcash/zallet/blob/affd7070e504a43aea273197450c25617f6f6ed6/CHANGELOG.md#L323):
+- [`zallet-core/src/components/sync.rs` § `update_boundary`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync.rs#L282),
+  [`zallet-core/src/components/sync.rs` § `recover_history`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync.rs#L1126).
+- [`zallet-core/src/components/sync/status.rs` § `SyncStatus`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync/status.rs#L28),
+  [`zallet-core/src/components/sync/status.rs` § `ensure_available`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/sync/status.rs#L131),
+  [`zallet-core/src/components/json_rpc/methods.rs` § `ensure_synced`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/zallet-core/src/components/json_rpc/methods.rs#L1047).
+- [`CHANGELOG.md` § `global sync lock`](https://github.com/zcash/zallet/blob/60175376b95cbab0cb833b6d3258b236aba390c8/CHANGELOG.md#L353):
   `0.1.0-beta.3`.
 - [zcash/zallet#180 (closed, read 2026-12-17)](https://github.com/zcash/zallet/issues/180)
   and [zcash/zallet#675 (merged, read 2026-12-17)](https://github.com/zcash/zallet/pull/675).
