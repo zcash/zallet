@@ -1,0 +1,52 @@
+@startuml
+!include ../../../engineering-tools/style.puml
+title A4-3. A transaction seen in the mempool, then mined
+' evidence: zallet zallet-core/src/components/sync.rs § `steady_state_iteration`
+' evidence: zallet zallet-core/src/components/sync.rs § `data_requests`
+' evidence: zallet backends/zebra/src/chain.rs § `get_mempool_stream`
+' evidence: zallet backends/zebra/src/chain/rpc.rs § `get_raw_mempool`
+' evidence: zallet backends/zebra/src/chain/rpc.rs § `get_raw_transaction`
+' evidence: zallet zallet-core/src/components/sync/steps.rs § `scan_block`
+' evidence: zcash_client_backend-0.26.0 src/data_api/wallet.rs § `decrypt_and_store_transaction`
+' evidence: zcash_client_backend-0.26.0 src/data_api/ll/wallet.rs § `store_decrypted_tx`
+' evidence: zcash_client_sqlite-0.24.0 src/lib.rs § `store_decrypted_tx`
+' evidence: zcash_client_sqlite-0.24.0 src/lib.rs § `put_blocks`
+
+participant "steady_state_iteration" as S #F4B728
+participant "ZebraChainView\n(mempool stream)" as V #E8E8E8
+participant "zebrad state reader" as SR #E8E8E8
+participant "zebrad RPC" as N #E8E8E8
+participant "decrypt_and_store_transaction\n(zcash_client_backend)" as DS #E8E8E8
+database "wallet.db" as DB
+participant "data_requests" as DR
+
+S -> S : block loop done, below shutdown height;\nset_fully_synced, mark_tip_reached, end_recovery
+S -> V : get_mempool_stream()
+V -> SR : tip() [read error: returned]
+alt reader tip missing or differs from the view tip
+  V --> S : None
+  S -> S : sleep 500 ms, iterate again
+else reader tip equals the view tip
+  V --> S : Some(stream)
+  loop until the stream ends
+    V -> V : yield transactions buffered from the last poll
+    V -> SR : on the 1 s tick: tip()
+    V -> N : getrawmempool [failure: retried next tick]
+    V -> N : for each txid not in the seen set:\nadd to the set, then getrawtransaction(txid, 0)
+    V -> V : Transaction::read(bytes, branch of tip + 1)\n[fetch or parse failure: logged, not retried]
+    V --> S : Transaction
+    S -> DS : decrypt_and_store_transaction(tx, None)
+    DS -> DB : get_unified_full_viewing_keys
+    group one database transaction
+      DS -> DB : store_decrypted_tx\n(wallet transaction, no known mined height:\nrow with mined_height NULL, received notes;\nunrelated: no row)
+    end
+    S -> DR : notify_one()
+  end
+  V --> S : stream ends\n(reader tip changed, missing or unreadable)
+end
+== next iteration: the block containing the transaction ==
+S -> S : scan_block(block H)
+group one database transaction
+  S -> DB : put_blocks: put_tx_meta sets mined_height = H
+end
+@enduml

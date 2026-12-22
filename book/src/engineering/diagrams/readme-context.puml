@@ -1,0 +1,23 @@
+@startuml
+' evidence: none (context diagram)
+!include <C4/C4_Context>
+!include ../../../engineering-tools/style.puml
+UpdateElementStyle("system", $bgColor=$ACCENT, $fontColor="#1A1A1A", $borderColor="#333333")
+UpdateElementStyle("person", $bgColor=$EXTERNAL, $fontColor="#1A1A1A", $borderColor="#333333")
+UpdateElementStyle("external_system", $bgColor=$EXTERNAL, $fontColor="#1A1A1A", $borderColor="#333333")
+UpdateRelStyle($textColor="#1A1A1A", $lineColor="#333333")
+title Zallet: system context
+
+Person(operator, "Operator", "Installs, configures and runs the wallet")
+System_Ext(client, "JSON-RPC client", "Exchange, merchant or script that integrates the wallet")
+System(zallet, "Zallet", "Full-node wallet: keys, wallet database, scanning, transaction construction")
+System_Ext(zebrad, "zebrad", "Full node on the same host: validates and stores the chain")
+System_Ext(network, "Zcash network", "Peer nodes")
+System_Ext(zcashd, "zcashd files", "zcash.conf and wallet.dat of a retired zcashd wallet")
+
+Rel(operator, zallet, "zallet commands, zallet.toml")
+Rel(client, zallet, "JSON-RPC over HTTP [rpc.bind set]", "HTTP Basic, configured or cookie-file credentials")
+Rel(zallet, zebrad, "Reads the state database (read-only); follows the tip (indexer gRPC); mempool, node information and submission (JSON-RPC)")
+Rel(zebrad, network, "Blocks and transactions", "peer-to-peer protocol")
+Rel(zallet, zcashd, "Reads when an import command runs", "migrate-zcash-conf, migrate-zcashd-wallet")
+@enduml

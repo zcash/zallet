@@ -1,0 +1,40 @@
+@startuml
+!include ../../../engineering-tools/style.puml
+title SyncStatus, derived from the latest SyncSignals when a reader samples them
+' evidence: zallet zallet-core/src/components/sync/status.rs § `SyncStatusReader::status` `SyncStatus` `SyncSignals::status` `set_tip` `set_fully_synced` `mark_tip_reached` `begin_recovery` `end_recovery` `channel` `ensure_available`
+' evidence: zallet zallet-core/src/components/sync.rs § `steady_state` `steady_state_iteration` `recover_history` `initialize`
+' evidence: zallet zallet-core/src/components/json_rpc/server/error.rs § `ClientInInitialDownload` `ForbiddenBySafeMode`
+
+skinparam linetype polyline
+skinparam nodesep 80
+skinparam ranksep 80
+
+state "CatchingUp { fully_synced, tip }" as CatchingUp
+CatchingUp : wallet-build ensure_available → −10\n(ClientInInitialDownload)
+state "Synced" as Synced #F4B728
+Synced : wallet-build ensure_available → Ok
+state "Recovering { rolled_back_to }" as Recovering
+Recovering : wallet-build ensure_available → −2\n(ForbiddenBySafeMode)
+
+[*] --> CatchingUp : status::channel(lock_threshold)\n[tip = 0, fully_synced = None,\ntip_reached = false, recovering = None]
+
+CatchingUp --> Synced : set_tip / set_fully_synced /\nmark_tip_reached\n[recovering = None ∧ tip_reached ∧\nfully_synced ≠ None ∧\ntip − fully_synced ≤ lock_threshold]
+Synced --> CatchingUp : set_tip / set_fully_synced\n[fully_synced = None ∨\ntip − fully_synced > lock_threshold]
+
+CatchingUp --> Recovering : begin_recovery(h)
+Synced --> Recovering : begin_recovery(h)
+Recovering --> Recovering : begin_recovery(h)\n[another rewind]
+
+Recovering --> Synced : end_recovery\n[tip_reached ∧ fully_synced ≠ None ∧\ntip − fully_synced ≤ lock_threshold]
+Recovering --> CatchingUp : end_recovery\n[otherwise]
+
+note bottom of Recovering
+  Arrows: changes a reader can observe.
+  No writer resets tip_reached.
+  end_recovery runs when the block
+  loop falls through and the shutdown
+  check passes, before mempool work.
+  A block stream that ends early
+  also reaches it.
+end note
+@enduml

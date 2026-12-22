@@ -1,0 +1,73 @@
+@startuml
+!include ../../../engineering-tools/style.puml
+title Upstream schema, group 4: transparent outputs and spend tracking
+' evidence: zcash_client_sqlite-0.24.0 src/wallet/db.rs § `TABLE_TRANSPARENT_RECEIVED_OUTPUTS`
+' evidence: zcash_client_sqlite-0.24.0 src/wallet/db.rs § `TABLE_TRANSPARENT_RECEIVED_OUTPUT_SPENDS`
+' evidence: zcash_client_sqlite-0.24.0 src/wallet/db.rs § `TABLE_TRANSPARENT_SPEND_MAP`
+' evidence: zcash_client_sqlite-0.24.0 src/wallet/db.rs § `TABLE_TRANSPARENT_SPEND_SEARCH_QUEUE`
+' evidence: zcash_client_sqlite-0.24.0 src/wallet/db.rs § `TABLE_TRANSPARENT_SPEND_LOCATOR_MAP`
+' evidence: zcash_client_sqlite-0.24.0 src/wallet/db.rs § `TABLE_TRANSPARENT_TX_ADDRESS_OBSERVATIONS`
+hide circle
+skinparam linetype polyline
+left to right direction
+
+entity accounts #E8E8E8 {
+  * id <<PK>>
+}
+entity addresses #E8E8E8 {
+  * id <<PK>>
+}
+entity transactions #E8E8E8 {
+  * id_tx <<PK>>
+}
+entity tx_locator_map #E8E8E8 {
+  * (block_height, tx_index) <<PK>>
+}
+
+entity transparent_received_outputs #DDEBF7 {
+  * id <<PK>>
+  --
+  * transaction_id <<FK>>
+  * output_index
+  * account_id <<FK>>
+  * address_id <<FK>>
+  * value_zat
+  max_observed_unspent_height
+  lock_expiry_height, lock_owner
+  * coin_kind
+}
+entity transparent_received_output_spends #DDEBF7 {
+  * transparent_received_output_id <<FK>>
+  * transaction_id <<FK>>
+}
+entity transparent_spend_map #DDEBF7 {
+  * spending_transaction_id <<FK>>
+  * prevout_txid
+  * prevout_output_index
+}
+entity transparent_spend_search_queue #DDEBF7 {
+  * address
+  * transaction_id <<FK>>
+  * output_index
+}
+entity transparent_spend_locator_map #DDEBF7 {
+  * prevout_txid, prevout_output_index <<unique>>
+  * block_height, tx_index <<FK>>
+}
+entity transparent_tx_address_observations #DDEBF7 {
+  * (transaction_id, involvement, item_index) <<PK>>
+  --
+  * address
+  value_zat
+}
+
+accounts ||--o{ transparent_received_outputs : account_id
+addresses ||--o{ transparent_received_outputs : "address_id (NOT NULL)"
+transactions ||--o{ transparent_received_outputs : transaction_id
+transparent_received_outputs ||--o{ transparent_received_output_spends : transparent_received_output_id
+transactions ||--o{ transparent_received_output_spends : "transaction_id (spending)"
+transactions ||--o{ transparent_spend_map : spending_transaction_id
+transactions ||--o{ transparent_spend_search_queue : transaction_id
+transactions ||--o{ transparent_tx_address_observations : transaction_id
+tx_locator_map ||--o{ transparent_spend_locator_map : "(block_height, tx_index)"
+@enduml

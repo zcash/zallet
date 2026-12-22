@@ -1,0 +1,49 @@
+@startuml
+!include ../../../engineering-tools/style.puml
+title check_consensus_compatibility
+' evidence: zallet zallet-core/src/components/chain.rs § `check_consensus_compatibility` `detect_incompatibilities` `branch_incompatibility` `scheduled_activation_height` `classify` `Decision` `Diverged` `Pending`
+' evidence: zallet backends/zebra/src/chain.rs § `reported_upgrades` `get_blockchain_info` `snapshot`
+' evidence: zallet zallet-core/src/components/chain/error.rs § `From<ChainError> for crate::error::Error`
+' evidence: zallet zallet-core/src/commands/start.rs § `check_consensus_compatibility` `shutdown_height`
+
+start
+:chain.reported_upgrades()
+(Zebra: getblockchaininfo upgrades);
+if (did reported_upgrades() fail?
+(client setup, RPC call or decoding,
+invalid branch ID key)) then (yes)
+  :return Err;
+  stop
+endif
+:detect_incompatibilities(chain.params(), upgrades)
+union of reported branch IDs and NETWORK_UPGRADES;
+repeat
+  :branch_incompatibility(branch_id)
+  node = reported height if Active or Pending
+  recognized: expected = scheduled_activation_height(branch)
+  unknown: flagged only if node schedules it;
+repeat while (more branch IDs?) is (yes) not (no)
+if (any incompatibility?) then (no)
+  :info!("... compatible with this Zallet build");
+  :return Ok(None);
+  stop
+else (yes)
+endif
+:tip = chain.snapshot()?.tip()?.height;
+if (snapshot or tip read failed?) then (yes)
+  :return Err(ErrorKind::Chain);
+  stop
+endif
+:classify(incompatibilities, tip);
+if (any divergence height <= tip?) then (yes: Decision::Diverged)
+  :error! and return Err(ErrorKind::Init,
+  err-init-incompatible-consensus);
+  note right: StartCmd fails, exit status 1
+  stop
+else (no: Decision::Pending)
+  :warn-init-pending-incompatible-consensus;
+  :return Ok(Some(earliest divergence height));
+  note right: passed to WalletSync::spawn as shutdown_height
+  stop
+endif
+@enduml

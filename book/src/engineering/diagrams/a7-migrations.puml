@@ -1,0 +1,38 @@
+@startuml
+!include ../../../engineering-tools/style.puml
+title Zallet-owned schema migrations and their upstream attachment points
+' evidence: zallet zallet-core/src/components/database/ext/migrations/initial_setup.rs § `MIGRATION_ID`
+' evidence: zallet zallet-core/src/components/database/ext/migrations/initial_setup.rs § `V_0_15_0`
+' evidence: zallet zallet-core/src/components/keystore/db/migrations/initial_setup.rs § `MIGRATION_ID`
+' evidence: zallet zallet-core/src/components/keystore/db/migrations/initial_setup.rs § `V_0_15_0`
+' evidence: zallet zallet-core/src/components/keystore/db/migrations/mnemonic_backup_confirmation.rs § `initial_setup::MIGRATION_ID`
+' evidence: zallet zallet-core/src/components/database.rs § `all_external_migrations`
+' evidence: zcash_client_sqlite-0.24.0 src/wallet/init/migrations.rs § `V_0_15_0`
+' evidence: zcash_client_sqlite-0.24.0 src/wallet/init/migrations/fix_bad_change_flagging.rs § `MIGRATION_ID`
+' evidence: zcash_client_sqlite-0.24.0 src/wallet/init/migrations/v_transactions_additional_totals.rs § `MIGRATION_ID`
+' evidence: zcash_client_sqlite-0.24.0 src/wallet/init/migrations/fix_transparent_received_outputs.rs § `DEPENDENCIES`
+hide circle
+hide empty members
+skinparam linetype polyline
+top to bottom direction
+
+rectangle "zcash_client_sqlite 0.24.0 (88 migrations, one graph)" as upstream #E8E8E8 {
+  rectangle "fix_bad_change_flagging\n6d36656d-533b-4b65-ae91-dcb95c4ad289" as fbcf #E8E8E8
+  rectangle "v_transactions_additional_totals\n7f2fd1b3-1872-4b90-88ba-7d02b470090f" as vtat #E8E8E8
+  rectangle "fix_transparent_received_outputs\nb951587c-34fd-4f02-a313-05ff7adb6268\n(then further migrations to the leaves\nv_transactions_pq and pq_spending_keys)" as later #E8E8E8
+}
+
+rectangle "database/ext/migrations\ninitial_setup\na2b3f7ed-b2ec-4b92-a390-3f9bed3f0324\n[every build]" as ext_init #F4B728
+rectangle "keystore/db/migrations\ninitial_setup\nadfd5ac7-927f-4288-9cca-55520c4b45d1\n[wallet build]" as ks_init #F4B728
+rectangle "keystore/db/migrations\nmnemonic_backup_confirmation\nf22680bc-a601-466f-b0d2-9328fe7c7298\n[wallet build]" as ks_backup #F4B728
+
+fbcf -[hidden]right- vtat
+later -up-> fbcf : DEPENDENCIES
+later -up-> vtat : DEPENDENCIES
+
+ext_init -up-> fbcf : "dependencies() = V_0_15_0"
+ext_init -up-> vtat : "dependencies() = V_0_15_0"
+ks_init -up-> fbcf : "dependencies() = V_0_15_0"
+ks_init -up-> vtat : "dependencies() = V_0_15_0"
+ks_backup -up-> ks_init : "dependencies() = initial_setup::MIGRATION_ID"
+@enduml

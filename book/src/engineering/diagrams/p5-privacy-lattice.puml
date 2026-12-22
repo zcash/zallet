@@ -1,0 +1,67 @@
+@startuml
+!include ../../../engineering-tools/style.puml
+title Privacy policy lattice (Hasse diagram of PrivacyPolicy::meet)
+
+' evidence: zallet zallet-core/src/components/json_rpc/payments.rs § `PrivacyPolicy`
+' evidence: zallet zallet-core/src/components/json_rpc/payments.rs § `PrivacyPolicy::meet`
+' evidence: zallet zallet-core/src/components/json_rpc/payments.rs § `PrivacyPolicy::is_compatible_with`
+' evidence: zallet zallet-core/src/components/json_rpc/payments.rs § `step_privacy_requirement`
+' evidence: zallet zallet-core/src/components/json_rpc/payments.rs § `required_privacy_policy`
+' evidence: zallet zallet-core/src/components/json_rpc/payments.rs § `shielded_pool_crossed_into`
+' evidence: zcash_client_backend-0.26.0 src/proposal.rs § `input_in_pool`
+
+skinparam linetype polyline
+skinparam wrapWidth 420
+top to bottom direction
+
+object FullPrivacy #F4B728 {
+  one shielded pool only
+}
+object AllowRevealedAmounts {
+  inputs and outputs in
+  different shielded pools
+}
+object AllowRevealedRecipients {
+  transparent recipient
+  or transparent change
+}
+object AllowRevealedSenders {
+  direct transparent inputs
+  received at one address
+}
+object AllowFullyTransparent {
+  direct transparent inputs (one address)
+  and transparent payment or change
+}
+object AllowLinkingAccountAddresses {
+  direct transparent inputs received
+  at several addresses
+}
+object NoPrivacy {
+  several input addresses and
+  transparent payment or change
+}
+
+FullPrivacy --> AllowRevealedAmounts : covers
+AllowRevealedAmounts --> AllowRevealedRecipients : covers
+AllowRevealedAmounts --> AllowRevealedSenders : covers
+AllowRevealedRecipients --> AllowFullyTransparent : covers
+AllowRevealedSenders --> AllowFullyTransparent : covers
+AllowRevealedSenders --> AllowLinkingAccountAddresses : covers
+AllowFullyTransparent --> NoPrivacy : covers
+AllowLinkingAccountAddresses --> NoPrivacy : covers
+
+note as N
+  Strictest at the top.
+  A covers B: B.meet(A) == B, with no policy between them,
+  so B.is_compatible_with(A) is true.
+  The meet of two policies is their nearest common
+  descendant. Each box is the effective minimum policy
+  for the steps it describes. step_privacy_requirement
+  returns None when nothing is revealed;
+  required_privacy_policy then keeps FullPrivacy.
+  A prior-step (TEX) input is not a direct
+  transparent input. The amounts box tests the
+  presence of pools, not a net amount.
+end note
+@enduml

@@ -1,0 +1,90 @@
+@startuml
+!include ../../../engineering-tools/style.puml
+title zcashd: delivery of one connected block to the wallet
+
+' evidence: zcashd src/validationinterface.cpp § `ThreadNotifyWallets`
+' evidence: zcashd src/validationinterface.cpp § `DrainRecentlyAdded`
+' evidence: zcashd src/validationinterface.cpp § `TakeRecentlyConflicted`
+' evidence: zcashd src/validationinterface.cpp § `AddTxToBatches`
+' evidence: zcashd src/validationinterface.cpp § `FlushBatches`
+' evidence: zcashd src/validationinterface.cpp § `SyncWithWallets`
+' evidence: zcashd src/validationinterface.cpp § `hashPrevBestCoinBase`
+' evidence: zcashd src/validationinterface.h § `CMainSignals`
+' evidence: zcashd src/wallet/wallet.cpp § `CWallet::GetBatchScanner`
+' evidence: zcashd src/wallet/wallet.cpp § `WalletBatchScanner::SyncTransaction`
+' evidence: zcashd src/wallet/wallet.cpp § `collect_results`
+' evidence: zcashd src/wallet/wallet.cpp § `CWallet::AddToWalletIfInvolvingMe`
+' evidence: zcashd src/wallet/wallet.cpp § `AddNotesIfInvolvingMe`
+' evidence: zcashd src/wallet/wallet.cpp § `CWallet::AddToWallet`
+' evidence: zcashd src/wallet/wallet.cpp § `MarkAffectedTransactionsDirty`
+' evidence: zcashd src/wallet/wallet.cpp § `CWallet::ChainTip`
+' evidence: zcashd src/wallet/wallet.cpp § `CWallet::ChainTipAdded`
+' evidence: zcashd src/wallet/wallet.cpp § `WITNESS_WRITE_UPDATES`
+' evidence: zcashd src/wallet/wallet.cpp § `CWallet::IncrementNoteWitnesses`
+' evidence: zcashd src/wallet/wallet.h § `SetBestChainINTERNAL`
+' evidence: zcashd src/wallet/wallet.h § `TxnAbort`
+' evidence: zcashd src/wallet/wallet.h § `TxnBegin`
+' evidence: zcashd src/wallet/wallet.h § `TxnCommit`
+' evidence: zcashd src/wallet/walletdb.cpp § `CWalletDB::WriteTx`
+' evidence: zcashd src/wallet/walletdb.cpp § `CWalletDB::WriteBestBlock`
+' evidence: zcashd src/wallet/walletdb.cpp § `WriteOrchardWitnesses`
+' evidence: zcashd src/wallet/walletdb.cpp § `WriteWitnessCacheSize`
+' evidence: zcashd src/wallet/wallet.cpp § `CWallet::UpdatedTransaction`
+
+participant ThreadNotifyWallets
+participant CMainSignals
+participant WalletBatchScanner
+participant CWallet #F4B728
+participant OrchardWallet
+participant CWalletDB
+
+group shared notification cycle
+  note over ThreadNotifyWallets
+    Under cs_main: the fork point;
+    at most WALLET_NOTIFY_MAX_BLOCKS = 1000
+    connected blocks, each with its
+    start-of-block frontiers (pcoinsTip)
+    and the transactions it conflicted;
+    mempool.DrainRecentlyAdded() only if a
+    chain notification sequence is available
+  end note
+  ThreadNotifyWallets -> CMainSignals : GetBatchScanner()
+  CMainSignals -> CWallet : GetBatchScanner()
+  CWallet -> WalletBatchScanner : delete old;\nnew WalletBatchScanner(this)
+  ThreadNotifyWallets -> WalletBatchScanner : AddTxToBatches -> AddTransaction(tx, bytes, blockTag, h)
+  ThreadNotifyWallets -> WalletBatchScanner : FlushBatches -> Flush()
+end
+loop each tx of the block
+  ThreadNotifyWallets -> WalletBatchScanner : SyncWithWallets -> SyncTransaction(tx, &block, h)
+  WalletBatchScanner -> WalletBatchScanner : collect_results (Sapling)
+  WalletBatchScanner -> CWallet : AddToWalletIfInvolvingMe(consensus, tx, &block, h,\ndecryptedNotes, fUpdate=true)
+  CWallet -> OrchardWallet : AddNotesIfInvolvingMe(tx)  [NU5 active at h]
+  opt known, IsMine, IsFromMe or has decrypted notes
+    CWallet -> CWallet : AddToWallet(wtx, &walletdb)
+    CWallet -> CWalletDB : WriteTx(wtx)  [new or changed]
+  end
+  opt AddToWalletIfInvolvingMe returned true
+    WalletBatchScanner -> CWallet : MarkAffectedTransactionsDirty(tx)
+  end
+end
+ThreadNotifyWallets -> CMainSignals : ChainTip(pindex, &block, oldTrees)
+CMainSignals -> CWallet : ChainTip  [no shutdown requested]
+CWallet -> CWallet : ChainTipAdded -> IncrementNoteWitnesses
+CWallet -> OrchardWallet : CheckpointNoteCommitmentTree(h)\nAppendNoteCommitments  [NU5 active]
+opt ++nSetChainUpdates >= WITNESS_WRITE_UPDATES (10000),\nor more than WITNESS_WRITE_INTERVAL (600 s) since last attempt,\nor regtest with -regtestwalletsetbestchaineveryblock
+  CWallet -> CWalletDB : TxnBegin
+  alt success path: one Berkeley DB transaction (SetBestChainINTERNAL)
+    CWallet -> CWalletDB : WriteTx (each wallet tx with\nSprout or Sapling note data)
+    CWallet -> CWalletDB : WriteOrchardWitnesses
+    CWallet -> CWalletDB : WriteWitnessCacheSize
+    CWallet -> CWalletDB : WriteBestBlock
+    CWallet -> CWalletDB : TxnCommit (failure only logged)
+  else TxnBegin fails
+    CWallet -> CWallet : log, return
+  else a checked write fails
+    CWallet -> CWalletDB : TxnAbort, return
+  end
+end
+ThreadNotifyWallets -> CMainSignals : UpdatedTransaction(hashPrevBestCoinBase:\nlast notified connected coinbase, initially zero)
+CMainSignals -> CWallet : UpdatedTransaction
+@enduml

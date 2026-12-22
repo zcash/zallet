@@ -1,0 +1,94 @@
+@startuml
+!include ../../../engineering-tools/style.puml
+title Upstream schema, group 3: received shielded notes and their spends
+' evidence: zcash_client_sqlite-0.24.0 src/wallet/db.rs § `TABLE_SAPLING_RECEIVED_NOTES`
+' evidence: zcash_client_sqlite-0.24.0 src/wallet/db.rs § `TABLE_SAPLING_RECEIVED_NOTE_SPENDS`
+' evidence: zcash_client_sqlite-0.24.0 src/wallet/db.rs § `TABLE_ORCHARD_RECEIVED_NOTES`
+' evidence: zcash_client_sqlite-0.24.0 src/wallet/db.rs § `TABLE_ORCHARD_RECEIVED_NOTE_SPENDS`
+' evidence: zcash_client_sqlite-0.24.0 src/wallet/db.rs § `TABLE_IRONWOOD_RECEIVED_NOTES`
+' evidence: zcash_client_sqlite-0.24.0 src/wallet/db.rs § `TABLE_IRONWOOD_RECEIVED_NOTE_SPENDS`
+hide circle
+skinparam linetype polyline
+left to right direction
+
+entity transactions #E8E8E8 {
+  * id_tx : INTEGER <<PK>>
+}
+entity accounts #E8E8E8 {
+  * id : INTEGER <<PK>>
+}
+entity addresses #E8E8E8 {
+  * id : INTEGER <<PK>>
+}
+
+entity sapling_received_notes #DDEBF7 {
+  * id : INTEGER <<PK>>
+  --
+  * transaction_id <<FK>>
+  * output_index
+  * account_id <<FK>>
+  address_id <<FK>>
+  * value
+  nf <<unique>>
+  * is_change
+  commitment_tree_position
+  recipient_key_scope
+  lock_expiry_height, lock_owner
+  witness_settled_height
+}
+entity orchard_received_notes #DDEBF7 {
+  * id : INTEGER <<PK>>
+  --
+  * transaction_id <<FK>>
+  * action_index
+  * account_id <<FK>>
+  address_id <<FK>>
+  (value, spend-tracking, scope,
+   lock and witness fields as Sapling;
+   rho, rseed, note_version
+   in place of Sapling's rcm)
+}
+entity ironwood_received_notes #DDEBF7 {
+  * id : INTEGER <<PK>>
+  --
+  * transaction_id <<FK>>
+  * action_index
+  * account_id <<FK>>
+  address_id <<FK>>
+  (other columns as Orchard)
+}
+
+entity "transactions" as spending_tx #E8E8E8 {
+  * id_tx : INTEGER <<PK>>
+  (spending transaction)
+}
+
+entity sapling_received_note_spends #DDEBF7 {
+  * sapling_received_note_id <<FK>>
+  * transaction_id <<FK>>
+}
+entity orchard_received_note_spends #DDEBF7 {
+  * orchard_received_note_id <<FK>>
+  * transaction_id <<FK>>
+}
+entity ironwood_received_note_spends #DDEBF7 {
+  * ironwood_received_note_id <<FK>>
+  * transaction_id <<FK>>
+}
+
+transactions ||--o{ sapling_received_notes : transaction_id
+transactions ||--o{ orchard_received_notes : transaction_id
+transactions ||--o{ ironwood_received_notes : transaction_id
+accounts ||--o{ sapling_received_notes : account_id
+accounts ||--o{ orchard_received_notes : account_id
+accounts ||--o{ ironwood_received_notes : account_id
+addresses |o--o{ sapling_received_notes : address_id
+addresses |o--o{ orchard_received_notes : address_id
+addresses |o--o{ ironwood_received_notes : address_id
+sapling_received_notes ||--o{ sapling_received_note_spends : sapling_received_note_id
+orchard_received_notes ||--o{ orchard_received_note_spends : orchard_received_note_id
+ironwood_received_notes ||--o{ ironwood_received_note_spends : ironwood_received_note_id
+sapling_received_note_spends }o--|| spending_tx : transaction_id
+orchard_received_note_spends }o--|| spending_tx : transaction_id
+ironwood_received_note_spends }o--|| spending_tx : transaction_id
+@enduml

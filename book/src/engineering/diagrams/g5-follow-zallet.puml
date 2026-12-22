@@ -1,0 +1,82 @@
+@startuml
+!include ../../../engineering-tools/style.puml
+title Zallet: one steady-state iteration follows the chain
+' evidence: zallet zallet-core/src/components/sync.rs § `steady_state_iteration`
+' evidence: zallet zallet-core/src/components/sync.rs § `snapshot`
+' evidence: zallet zallet-core/src/components/sync.rs § `update_boundary`
+' evidence: zallet zallet-core/src/components/sync.rs § `locate_fork_point`
+' evidence: zallet zallet-core/src/components/sync.rs § `step_back_to_best_chain`
+' evidence: zallet zallet-core/src/components/sync.rs § `truncate_to_wallet_checkpoint`
+' evidence: zallet zallet-core/src/components/sync.rs § `shutdown_height`
+' evidence: zallet zallet-core/src/components/sync.rs § `decrypt_and_store_transaction`
+' evidence: zallet zallet-core/src/components/sync/locator.rs § `build_block_locator`
+' evidence: zallet zallet-core/src/components/sync/steps.rs § `scan_block`
+' evidence: zallet zallet-core/src/components/sync/steps.rs § `queue_block`
+' evidence: zallet zallet-core/src/components/sync/steps.rs § `SpendIdentifiers::unspent`
+' evidence: zallet zallet-core/src/components/sync/steps.rs § `get_transparent_receiver_accounts`
+' evidence: zallet zallet-core/src/components/sync/steps.rs § `full::scan_block`
+' evidence: zallet zallet-core/src/components/sync/steps.rs § `put_blocks`
+' evidence: zallet zallet-core/src/components/sync/status.rs § `SyncStatusWriter`
+' evidence: zallet zallet-core/src/components/chain.rs § `ChainView`
+' evidence: zallet backends/zebra/src/chain.rs § `get_mempool_stream`
+' evidence: zcash_client_sqlite-0.24.0 src/lib.rs § `put_blocks`
+' evidence: zcash_client_sqlite-0.24.0 src/lib.rs § `truncate_to_height`
+' evidence: zcash_client_backend-0.26.0 src/data_api/ll/wallet.rs § `store_decrypted_tx`
+
+participant "steady_state_iteration" as SS
+participant "Chain" as CH
+participant "ChainView" as CV
+participant "WalletDecryptorHandle" as DEC
+database "DbConnection\n(wallet.db)" as DB
+participant "SyncStatusWriter" as ST
+participant "Notify\n(data_request_signal)" as NT
+
+SS -> CH : snapshot()
+CH --> SS : chain view
+SS -> CV : tip()
+alt tip changed
+  SS -> ST : set_tip(tip)
+  SS -> CV : find_fork_point(build_block_locator)\n(locate_fork_point)
+  alt a sampled block is on the best chain
+    CV --> SS : common block
+  else empty locator (fresh wallet)
+    SS -> SS : keep prev_tip
+  else no sampled block on the best chain
+    SS -> CV : step_back_to_best_chain\n(stepping back from the old wallet tip)
+  end
+  opt fork point below prev_tip (reorganization)
+    SS -> DB : truncate_to_wallet_checkpoint\n(truncate_to_height)
+    DB --> SS : actual resume point
+    SS -> ST : begin_recovery(resume height)
+  end
+  loop each block from stream_blocks_to_tip(resume height + 1)
+    opt block height >= shutdown_height
+      SS -> SS : stop before scanning;\nblock not recorded
+    end
+    SS -> CV : tree_state_as_of(h - 1)
+    SS -> DEC : queue_block(block)
+    SS -> DB : SpendIdentifiers::unspent;\nget_transparent_receiver_accounts
+    DEC --> SS : (scanning keys, header, decrypted outputs)
+    SS -> SS : full::scan_block\n(error ends the iteration)
+    group one SQLite transaction
+      SS -> DB : put_blocks(from_state, [scanned])
+    end
+    SS -> DB : update_chain_tip(h) (separate write)
+  end
+  SS -> NT : notify_one()
+end
+opt observed tip height >= shutdown_height
+  SS -> SS : stop; no status update, no mempool stream
+end
+SS -> ST : set_fully_synced; mark_tip_reached; end_recovery
+SS -> CV : get_mempool_stream()
+alt tip already moved past the view
+  CV --> SS : None (iterate again)
+else stream opened
+  loop until a tip read fails or the tip changes
+    CV --> SS : next newly seen, successfully fetched transaction\n(getrawmempool poll, 1 s; buffered ones drained first)
+    SS -> DB : decrypt_and_store_transaction(tx, None)\n(stored only if relevant to the wallet)
+    SS -> NT : notify_one()
+  end
+end
+@enduml

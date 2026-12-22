@@ -1,0 +1,68 @@
+' Shared style for the Zallet engineering guide diagrams.
+' Include with: !include ../../../engineering-tools/style.puml
+' White background so that the SVG is legible in dark mdBook themes.
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam defaultFontName Helvetica
+skinparam defaultFontSize 13
+skinparam defaultFontColor #1A1A1A
+skinparam ArrowColor #333333
+skinparam ArrowFontSize 12
+skinparam roundCorner 6
+skinparam linetype ortho
+skinparam wrapWidth 220
+skinparam maxMessageSize 220
+skinparam sequenceMessageAlign left
+skinparam noteBackgroundColor #FFF8DC
+skinparam noteBorderColor #B8A04A
+skinparam titleFontSize 15
+skinparam titleFontStyle bold
+!$ACCENT = "#F4B728"
+!$EXTERNAL = "#E8E8E8"
+!$STORE = "#DDEBF7"
+skinparam class {
+  BackgroundColor #FFFFFF
+  BorderColor #333333
+  ArrowColor #333333
+}
+skinparam component {
+  BackgroundColor #FFFFFF
+  BorderColor #333333
+}
+skinparam interface {
+  BackgroundColor $ACCENT
+  BorderColor #333333
+}
+skinparam state {
+  BackgroundColor #FFFFFF
+  BorderColor #333333
+}
+skinparam activity {
+  BackgroundColor #FFFFFF
+  BorderColor #333333
+  DiamondBackgroundColor #FFFFFF
+  DiamondBorderColor #333333
+}
+skinparam sequence {
+  ParticipantBackgroundColor #FFFFFF
+  ParticipantBorderColor #333333
+  LifeLineBorderColor #666666
+  GroupBackgroundColor #F2F2F2
+}
+skinparam database {
+  BackgroundColor $STORE
+  BorderColor #333333
+}
+skinparam node {
+  BackgroundColor #FAFAFA
+  BorderColor #333333
+}
+skinparam artifact {
+  BackgroundColor #FFFFFF
+  BorderColor #333333
+}
+skinparam package {
+  BackgroundColor #FAFAFA
+  BorderColor #666666
+}
+hide empty members

@@ -1,0 +1,71 @@
+@startuml
+!include ../../../engineering-tools/style.puml
+title Error handling in steady_state: retry, reorganization and tree recovery
+' evidence: zallet zallet-core/src/components/sync.rs § `steady_state` `is_retryable` `REORG_RETRY_BACKOFF` `BlockConflict` `locate_fork_point` `step_back_to_best_chain` `rewind_step` `FORK_SEARCH_STEP` `truncate_to_wallet_checkpoint` `RequestedRewindInvalid` `resume_point` `is_tree_divergence` `recover_from_tree_divergence` `next_depth` `tree_recovery_target` `TREE_RECOVERY_LADDER` `WalletTreeDiverged` `WalletDivergedBelowBirthday`
+' evidence: zallet zallet-core/src/components/sync/locator.rs § `build_block_locator` `MAX_LOCATOR_DEPTH`
+' evidence: zallet zallet-core/src/components/sync/status.rs § `begin_recovery`
+
+start
+floating note right
+  In both handlers, an error
+  returned by a helper ends the task:
+  get_block_hash, snapshot,
+  locate_fork_point,
+  truncate_to_wallet_checkpoint,
+  recover_from_tree_divergence.
+  This includes ViewExpired
+  from the fork search.
+end note
+:steady_state_iteration returns Err(e);
+if (is_retryable(e)\nUnavailable or ViewExpired) then (yes)
+  :sleep REORG_RETRY_BACKOFF (200 ms);
+elseif (e = Other(BlockConflict(h))) then (yes)
+  if (wallet hash at h − 1?) then (none)
+    :Err(WalletDivergedBelowBirthday);
+    stop
+  endif
+  :chain.snapshot() (error is fatal);
+  partition "locate_fork_point(view, db, candidate = h − 1)" {
+    :build_block_locator (depth 1000)\nview.find_fork_point(locator);
+    if (fork point found?) then (yes)
+    elseif (locator empty\n(generic branch; here the locator\nnormally holds the candidate)) then (yes)
+      :fork = candidate;
+    else (no)
+      :probe = candidate.height;
+      repeat
+        :probe = max(probe − FORK_SEARCH_STEP, birthday);
+        :match = wallet hash at probe is Some(w)\n∧ view header hash at probe = Some(w);
+      repeat while (¬match ∧ probe > birthday) is (yes)
+      if (match?) then (no)
+        :Err(WalletDivergedBelowBirthday);
+        stop
+      endif
+    endif
+  }
+  :truncate_to_wallet_checkpoint(fork) → resume;
+  :status.begin_recovery(resume); prev_tip = resume;
+elseif (is_tree_divergence(e)) then (yes)
+  :next_depth(prev_tip):\nhigh_water = prev_tip if unset;
+  if (TREE_RECOVERY_LADDER[attempts]\n(1, 100, 288, 1152, 4608, 18432)?) then (None)
+    :Err(WalletTreeDiverged);
+    stop
+  endif
+  :attempts += 1;\ntarget = max(prev_tip − depth, birthday);
+  if (target ≥ prev_tip) then (yes)
+    :Err(WalletTreeDiverged);
+    stop
+  endif
+  :truncate_to_wallet_checkpoint(target) → resume;
+  if (resume ≥ prev_tip) then (yes)
+    :Err(WalletTreeDiverged);
+    stop
+  endif
+  :status.begin_recovery(resume); prev_tip = resume;
+else (other)
+  :return Err(e): task ends,
+  Zallet shuts down;
+  stop
+endif
+:next iteration;
+stop
+@enduml

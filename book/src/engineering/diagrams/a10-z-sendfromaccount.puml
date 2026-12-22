@@ -1,0 +1,85 @@
+@startuml
+!include ../../../engineering-tools/style.puml
+title A10-2. z_sendfromaccount: the whole pipeline inside one request
+' evidence: zallet zallet-core/src/components/json_rpc/methods.rs § `WalletRpcServer`
+' evidence: zallet zallet-core/src/components/json_rpc/methods/z_send_from_account.rs § `call`
+' evidence: zallet zallet-core/src/components/json_rpc/payments.rs § `build_request`
+' evidence: zallet zallet-core/src/components/json_rpc/utils.rs § `parse_account_parameter`
+' evidence: zallet zallet-core/src/components/json_rpc/fund_source.rs § `FundSource::parse`
+' evidence: zallet zallet-core/src/components/json_rpc/methods/pczt_create.rs § `build_pczt`
+' evidence: zallet zallet-core/src/components/json_rpc/methods/pczt_prove.rs § `call`
+' evidence: zallet zallet-core/src/components/json_rpc/methods/pczt_sign.rs § `call`
+' evidence: zallet zallet-core/src/components/json_rpc/methods/pczt_extract.rs § `call`
+' evidence: zallet zallet-core/src/components/json_rpc/payments.rs § `verify_transactions`
+' evidence: zallet zallet-core/src/components/json_rpc/payments.rs § `broadcast_transactions`
+' evidence: zallet zallet-core/src/components/keystore.rs § `decrypt_seed`
+' evidence: zcash_client_backend-0.26.0 src/data_api/wallet.rs § `create_pczt_from_proposal`
+' evidence: zcash_client_backend-0.26.0 src/data_api/wallet.rs § `extract_and_store_transaction_from_pczt`
+' evidence: zallet backends/zebra/src/chain.rs § `broadcast_transaction`
+' evidence: zallet backends/zebra/src/chain/rpc.rs § `send_raw_transaction`
+' evidence: zallet zallet-core/src/components/json_rpc/methods/pczt_extract.rs § `serialize_transaction`
+' evidence: zallet zallet-core/src/components/json_rpc/methods/pczt_common.rs § `PROVING_SLOTS`
+' evidence: zallet zallet-core/src/components/json_rpc/utils.rs § `ensure_account_level_derivation`
+' evidence: zallet zallet-core/src/error.rs § `fmt`
+
+participant "Client" as C #E8E8E8
+participant "WalletRpcImpl" as R
+participant "z_send_from_account::call" as Z #F4B728
+participant "pczt_create::build_pczt" as PC
+participant "KeyStore" as K
+participant "pczt_prove::call" as PP
+participant "pczt_sign::call" as PS
+participant "pczt_extract::call" as PE
+database "wallet.db" as DB
+participant "ZebraChain" as ZC
+participant "zebrad" as N #E8E8E8
+
+C -> R : z_sendfromaccount(account, fund_source,\nrecipients, minconf, privacy_policy)
+note over R : No sync gate, no operation queue.
+R -> Z : call(...)
+Z -> Z : build_request(recipients) [-8, -3]
+Z -> DB : parse_account_parameter\n[-8; numeric form: -4, -20]
+Z -> DB : get_account [not found: -8; database: -20]
+Z -> Z : FundSource::parse, parse_privacy_policy(Some),\nconfirmations_policy_for_minconf [-8, -4]
+Z -> PC : build_pczt(spend_policy, request, policy)
+PC -> PC : ensure_account_level_derivation\n[legacy Sapling child account: -4]
+PC -> DB : propose_and_check (read only)
+PC -> PC : [steps > 1: -8]
+PC -> DB : create_pczt_from_proposal\n(account ID, stored UFVK)
+opt transparent change needed
+  group separate transaction per call
+    PC -> DB : reserve transparent change addresses
+  end
+end
+PC --> Z : (Pczt, required policy, Proposal)
+Z -> Z : key_derivation() [none: -5]
+Z -> K : decrypt_seed; derive UFVK\n[legacy seed, locked keystore\nat this baseline, or other: -20]
+Z -> PP : call(base64)
+PP -> PP : decode; then PROVING_SLOTS.acquire()
+PP --> Z : proved PCZT
+Z -> PS : call(policy, strict = true)
+PS -> K : decrypt_seed(hinted fingerprint)
+PS -> PS : no usable key (relock included):\nsign nothing
+PS --> Z : signed PCZT\n[strict: -25 if reported inputs unsigned]
+Z -> PE : call(base64)
+PE -> PE : decode; verifying keys;\nthen PROVING_SLOTS.acquire()
+group one database transaction
+  PE -> DB : extract_and_store_transaction_from_pczt [-25]
+end
+note right of DB : Database commit: transaction stored,\ninputs counted as spent while unexpired.
+PE -> DB : get_transaction; serialize_transaction\n[-20, -22; transaction stays stored]
+PE --> Z : {hex, txid, stored: true}
+Z -> DB : verify_transactions(ufvk from seed)\n[-4, -20; transaction stays stored]
+opt external.broadcast
+  Z -> ZC : broadcast_transaction(tx)
+  ZC -> N : sendrawtransaction(hex)
+  alt reply received
+    N --> ZC : txid, or rejection [-4]
+  else transport failure
+    ZC -> ZC : no reply [-4]; node status\nunknown to Zallet
+  end
+end
+Z --> R : SendResult {txid, txids, broadcast}
+R --> C : SendResult
+note over C, R #FFF8DC : The caller has a result only now: after the commit,\nverification and any enabled broadcast.
+@enduml

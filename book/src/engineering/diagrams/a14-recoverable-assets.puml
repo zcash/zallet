@@ -1,0 +1,80 @@
+@startuml
+!include ../../../engineering-tools/style.puml
+skinparam wrapWidth 260
+skinparam linetype polyline
+title Wallet assets: what a mnemonic phrase restores, what only a snapshot restores, what is lost
+
+' evidence: zallet zallet-core/src/commands/backup.rs § `copy_database`
+' evidence: zallet zallet-core/src/commands/backup.rs § `resolve_destination`
+' evidence: zallet zallet-core/src/commands/backup.rs § `cmd-backup-identity-reminder`
+' evidence: zallet zallet-core/src/commands/export_mnemonic.rs § `ExportMnemonicCmd`
+' evidence: zallet zallet-core/src/commands/import_mnemonic.rs § `ImportMnemonicCmd`
+' evidence: zallet zallet-core/src/components/json_rpc/methods/recover_accounts.rs § `zip32_account_index`
+' evidence: zallet zallet-core/src/components/json_rpc/methods/recover_accounts.rs § `import_account_hd`
+' evidence: zallet zallet-core/src/components/json_rpc/methods/recover_accounts.rs § `fetch_account_birthday`
+' evidence: zallet zallet-core/src/components/keystore.rs § `KeyStore::new`
+' evidence: zallet zallet-core/src/commands/generate_encryption_identity.rs § `Identity::generate`
+' evidence: zallet zallet-core/src/components/json_rpc/server/cookie.rs § `generate_cookie`
+' evidence: zallet zallet-core/src/commands.rs § `lock_datadir`
+' evidence: zallet zallet-core/src/components/database.rs § `Database::open`
+' evidence: zallet zallet-core/i18n/en-US/zallet_core.ftl § `cmd-confirm-backup-not-complete-backup`
+' evidence: zallet backends/zebra/src/read_state.rs § `init_read_state_service`
+' evidence: zcash_client_sqlite-0.24.0 src/wallet.rs § `account_uuid`
+' evidence: zcash_client_sqlite-0.24.0 src/wallet.rs § `Do not delete sent notes`
+
+node "Host running Zallet" {
+  folder "data directory (default paths)" {
+    database "wallet.db" as db #F4B728 {
+      rectangle "account-level keys of a phrase\nand discoverable chain activity" <<phrase + rescan>> as seeded
+      rectangle "account UUIDs, wallet-only history\n(unmined transactions, sent notes, memos)" <<snapshot only>> as local
+      rectangle "encrypted mnemonic phrases\n(age ciphertext)" <<snapshot, or import the phrase again>> as phrases
+      rectangle "standalone keys, legacy seeds,\nmigrated legacy Sapling accounts,\nimported addresses and viewing keys" <<snapshot, or import the original material again>> as imported
+    }
+    artifact "encryption identity file" <<not in any backup>> as identity
+    artifact "zallet.toml" <<optional; not in any backup>> as config
+    artifact ".lock" <<persists>> as lockfile
+    artifact ".cookie" <<written when the RPC server starts>> as cookie
+  }
+}
+
+node "zebrad deployment" #E8E8E8 {
+  database "finalized state\n(readable filesystem path)" as zstate #E8E8E8
+  component "gRPC indexer\n(non-finalized state)" as grpc #E8E8E8
+}
+
+node "Backup storage" {
+  artifact "operator-chosen file, or\nzallet-wallet-backup-<UTC datetime>.db\nin a given directory" as backup
+}
+
+node "Operator records" {
+  artifact "age-encrypted phrase" as encphrase
+  artifact "plaintext phrase" as plain
+  artifact "name, seed fingerprint,\nZIP 32 account index, birthday" as meta
+}
+
+db <-right-> backup : zallet backup (copy_database);\nrestore: operator places a copy\nat database.wallet, then\nDatabase::open initializes it
+phrases -right-> encphrase : export-mnemonic
+encphrase -down-> plain : decrypt with a\nmatching identity
+plain -left-> phrases : import-mnemonic
+meta -left-> seeded : z_recoveraccounts\n(import_account_hd)
+phrases -up-> seeded : decrypt_seed
+zstate -up-> seeded : birthday lookup,\nscanning (read-state service)
+grpc -up-> seeded : non-finalized blocks
+seeded -[hidden]down- local
+local -[hidden]down- phrases
+phrases -[hidden]down- imported
+identity -[hidden]down- config
+config -[hidden]down- lockfile
+lockfile -[hidden]down- cookie
+meta -[hidden]down- encphrase
+encphrase -[hidden]down- plain
+
+note bottom of identity
+  Spending material decrypts only
+  with an identity matching one of
+  its recipients (and its passphrase,
+  if protected). A new identity cannot
+  decrypt an old snapshot. start
+  refuses to run without the file.
+end note
+@enduml

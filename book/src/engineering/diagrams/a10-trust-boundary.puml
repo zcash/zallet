@@ -1,0 +1,61 @@
+@startuml
+!include ../../../engineering-tools/style.puml
+title A10-4. Spending trust boundary: which data reaches a destination, and who decides
+' evidence: zallet zallet-core/src/components/json_rpc/payments.rs § `build_request`
+' evidence: zallet zallet-core/src/components/json_rpc/payments.rs § `parse_privacy_policy`
+' evidence: zallet zallet-core/src/components/json_rpc/fund_source.rs § `FundSource::parse`
+' evidence: zallet zallet-core/src/components/json_rpc/payments.rs § `get_account_for_address`
+' evidence: zallet zallet-core/src/components/json_rpc/payments.rs § `propose_and_check`
+' evidence: zallet zallet-core/src/components/json_rpc/payments.rs § `enforce_privacy_policy`
+' evidence: zallet zallet-core/src/components/json_rpc/payments.rs § `verify_transactions`
+' evidence: zallet zallet-core/src/components/json_rpc/payments.rs § `check_transparent_outputs`
+' evidence: zallet zallet-core/src/components/keystore.rs § `decrypt_mnemonic`
+' evidence: zallet zallet-core/src/components/json_rpc/methods/pczt_sign.rs § `check_privacy_policy`
+' evidence: zallet zallet-core/src/components/json_rpc/methods/pczt_common.rs § `read_signing_hints`
+' evidence: zallet zallet-core/src/components/json_rpc/methods/pczt_extract.rs § `TransactionExtractor`
+' evidence: zallet zallet-core/src/components/json_rpc/methods/pczt_extract.rs § `SpendFinalizer`
+' evidence: zallet zallet-core/src/components/json_rpc/methods/pczt_create.rs § `create_pczt_from_proposal`
+' evidence: zallet zallet-core/src/components/json_rpc/payments.rs § `broadcast_transactions`
+' evidence: pczt-0.11.0 src/roles/signer/mod.rs § `check_user_addresses`
+' evidence: zallet backends/zebra/src/chain.rs § `broadcast_transaction`
+' evidence: zcash_client_backend-0.26.0 src/data_api/wallet.rs § `create_proposed_transactions`
+
+skinparam linetype polyline
+left to right direction
+
+rectangle "Untrusted: RPC caller" as caller #E8E8E8 {
+  card "amounts, fromaddress,\naccount, fund_source,\nprivacy_policy" as req
+  card "PCZT from outside\n(zallet.v1.* fields, proofs,\nsignatures)" as ext
+}
+rectangle "Not integrity-protected: wallet.db" as dbz {
+  database "accounts, addresses,\nnotes, UTXOs" as rows #DDEBF7
+  database "transparent address metadata\n(scope, index)" as meta #DDEBF7
+  database "ext_zallet_keystore_mnemonics\n(age ciphertext)" as mn #DDEBF7
+}
+rectangle "Zallet process" as proc {
+  card "TransactionRequest,\nSpendPolicy, PrivacyPolicy" as tr
+  card "account ID" as acct
+  card "Proposal" as prop
+  card "seed, USK, UFVK" as keys
+  card "PCZT" as pczt
+  card "stored transaction" as stx #F4B728
+  card "extracted hex,\nnot stored" as hex
+}
+node "zebrad" as node #E8E8E8
+
+req --> tr : T1 build_request,\nFundSource::parse,\nparse_privacy_policy
+rows --> acct : T2 get_account_for_address /\nget_account (exact match or\nviewing-key recognition)
+rows --> prop : T3 propose_transfer\nunder SpendPolicy
+acct --> prop : account_id
+tr --> prop : T5 enforce_privacy_policy,\ncheck_sapling_pool_deposit,\ncheck_shielded_action_limits
+mn --> keys : T4 decrypt_mnemonic\n(identities loaded;\nfingerprint re-check)
+prop --> stx : create_proposed_transactions\n(builder path; account by USK's UFVK)
+prop --> pczt : create_pczt_from_proposal\n(account ID, stored UFVK)
+ext --> pczt : PCZT from outside
+keys --> pczt : T8 read_signing_hints\n(seed must decrypt here)
+pczt --> stx : pczt_sign: T7 check_privacy_policy (advisory),\nT11 Signer::new (network, user_address);\npczt_extract with proposal_info:\nT9 SpendFinalizer, TransactionExtractor
+pczt --> hex : pczt_extract without proposal_info:\nT9; returned to the caller, no broadcast
+meta --> stx : change and ephemeral\naddresses (unchecked here)
+keys --> stx : T6 verify_transactions /\ncheck_transparent_outputs\n(one-shot sends only)
+stx --> node : T10 sendrawtransaction if external.broadcast\n(one-shot sends only; submit and await\nmempool result; unknown if no reply)
+@enduml

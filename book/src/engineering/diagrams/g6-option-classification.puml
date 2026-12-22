@@ -1,0 +1,87 @@
+@startuml
+!include ../../../engineering-tools/style.puml
+skinparam wrapWidth 300
+title How migrate-zcash-conf classifies a zcash.conf option (MigrateZcashConfCmd::run)
+
+' evidence: zallet zallet-core/src/commands/migrate_zcash_conf.rs § `next_line`
+' evidence: zallet zallet-core/src/commands/migrate_zcash_conf.rs § `split_zcashd_conf_line`
+' evidence: zallet zallet-core/src/commands/migrate_zcash_conf.rs § `build_actions`
+' evidence: zallet zallet-core/src/commands/migrate_zcash_conf.rs § `MapTo`
+' evidence: zallet zallet-core/src/commands/migrate_zcash_conf.rs § `map_related`
+' evidence: zallet zallet-core/src/commands/migrate_zcash_conf.rs § `MapMulti`
+' evidence: zallet zallet-core/src/commands/migrate_zcash_conf.rs § `invalid_option_value`
+' evidence: zallet zallet-core/src/commands/migrate_zcash_conf.rs § `CollectRpcCredential`
+' evidence: zallet zallet-core/src/commands/migrate_zcash_conf.rs § `Ignore`
+' evidence: zallet zallet-core/src/commands/migrate_zcash_conf.rs § `Warn`
+' evidence: zallet zallet-core/src/commands/migrate_zcash_conf.rs § `resolve_rpc_credential`
+' evidence: zallet zallet-core/src/commands/migrate_zcash_conf.rs § `COOKIE_USER`
+' evidence: zallet zallet-core/src/commands/migrate_zcash_conf.rs § `allow_warnings`
+' evidence: zallet zallet-core/src/commands/migrate_zcash_conf.rs § `resolve_output_target`
+' evidence: zallet zallet-core/src/commands.rs § `write_config_output`
+
+start
+while (next line?\n(a read error stops the command)) is (line)
+  :split_zcashd_conf_line
+  (cut at '#', trim, split at first '=');
+  if (line blank or comment only?) then (yes)
+    :continue;
+  elseif (no '='?) then (yes)
+    :err-migrate-invalid-line;
+    stop
+  else (option, value)
+    switch (actions.get(option))
+    case (MapTo)
+      if (option seen, or related\ntarget already claimed?) then (yes)
+        :duplicate or\nmultiple-related error;
+        stop
+      endif
+      :claim option and related target;
+      if (value parses?) then (no)
+        :err-migrate-invalid-zcashd-option;
+        stop
+      endif
+      :set ZalletConfig field
+      (related network option:
+      set only for the value 1); <<#F4B728>>
+    case (MapMulti)
+      if (value parses?) then (no)
+        :err-migrate-invalid-zcashd-option;
+        stop
+      endif
+      :push to ZalletConfig list;
+    case (CollectRpcCredential)
+      if (option seen?) then (yes)
+        :duplicate error;
+        stop
+      endif
+      :record in RpcCredential;
+    case (Ignore)
+      :no change;
+    case (Warn)
+      :push warning if the\nvalue triggers one;
+    case (None)
+      :err-migrate-unknown-zcashd-option;
+      stop
+    endswitch
+  endif
+endwhile (end of file)
+:drop rpcauth entries for COOKIE_USER (warn);
+:resolve_rpc_credential(rpcuser, rpcpassword);
+if (warnings and not --allow-warnings?) then (yes)
+  :err-migrate-allow-warnings;
+  stop
+endif
+if (beta flag missing?) then (yes)
+  :migrate-beta-code;
+  stop
+endif
+:serialize ZalletConfig to TOML;
+if (output target?) then (-o -)
+  :print TOML to stdout;
+else (file)
+  :write_config_output under the
+  overwrite policy (can fail on create,
+  existing file, or write_all);
+endif
+stop
+@enduml

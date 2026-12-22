@@ -1,0 +1,61 @@
+@startuml
+!include ../../../engineering-tools/style.puml
+title A4-2. Reorganization, then a restart before the rescan finishes
+' evidence: zallet zallet-core/src/components/sync.rs § `steady_state_iteration`
+' evidence: zallet zallet-core/src/components/sync.rs § `locate_fork_point`
+' evidence: zallet zallet-core/src/components/sync.rs § `truncate_to_wallet_checkpoint`
+' evidence: zallet zallet-core/src/components/sync.rs § `initialize`
+' evidence: zallet zallet-core/src/components/sync.rs § `select_initial_scan_range`
+' evidence: zallet zallet-core/src/components/sync/status.rs § `begin_recovery`
+' evidence: zallet zallet-core/src/components/sync/status.rs § `SyncSignals`
+' evidence: zallet zallet-core/src/components/json_rpc/asyncop.rs § `OperationQueue`
+' evidence: zallet zallet-core/src/components/json_rpc/methods/get_operation.rs § `status`
+' evidence: zallet backends/zebra/src/chain.rs § `ZebraChain`
+' evidence: zcash_client_sqlite-0.24.0 src/wallet.rs § `select_truncation_height`
+' evidence: zcash_client_sqlite-0.24.0 src/wallet.rs § `truncate_to_height_internal`
+' evidence: zcash_client_sqlite-0.24.0 src/wallet.rs § `trim_scan_queue_to`
+' evidence: zcash_client_sqlite-0.24.0 src/lib.rs § `update_chain_tip`
+' evidence: zcash_client_sqlite-0.24.0 src/lib.rs § `put_blocks`
+
+participant "ZebraChain /\nZebraChainView" as V #E8E8E8
+participant "steady_state_iteration" as S #F4B728
+participant "initialize" as I #F4B728
+database "wallet.db" as DB
+participant "SyncStatusWriter" as ST
+participant "WalletRpcImpl" as R
+participant "OperationQueue" as Q
+participant "Client" as C #E8E8E8
+
+== before: wallet tip H, T mined at H, O finished with success ==
+S -> V : snapshot(); tip() = new tip H+1 on another chain
+S -> ST : set_tip(H+1)
+S -> V : find_fork_point(locator) = F\n(sampled common block, F < H)
+group one database transaction
+  S -> DB : truncate_to_height(F)
+end
+opt RequestedRewindInvalid with Some(safe)
+  group second database transaction
+    S -> DB : truncate_to_height(safe) (safe > F)
+  end
+end
+note right of DB : lands at c, the height returned:\nscan queue trimmed to c;\nif c < H, T un-mined (row kept);\nper pool: tree truncated to checkpoint c,\nunchanged, or reset to subtree roots;\nblocks above c deleted
+S -> ST : begin_recovery(c)
+note over C, ST : gated RPCs return -2
+== process exits before the first replayed block commits ==
+note over S, Q : In-memory state lost:\nSyncSignals, prev_tip, OperationQueue.
+== process starts ==
+I -> V : snapshot(); tip() = H+1
+I -> DB : update_chain_tip(H+1)\n(range c+1 .. H+2, end exclusive;\npriority chosen upstream)
+I -> ST : set_tip(H+1)
+I -> DB : suggest_scan_ranges()
+I -> I : select_initial_scan_range\n(end capped at tip + 1; assume range selected)
+group one database transaction per batch reaching put_blocks
+  I -> DB : scan_blocks(c+1 ..= H+1): put_blocks
+  note right of DB : T re-mined at its new height\nif the new chain contains it
+end
+I -> ST : set_fully_synced(...)
+note over C, ST : CatchingUp, gated RPCs return -10, until steady state\nhas reached the tip and the fully scanned height\nis within lock_threshold of it
+C -> R : z_getoperationstatus([O])
+R -> Q : read operations; filter by ID
+R --> C : [] (O is unknown after restart)
+@enduml

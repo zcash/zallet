@@ -1,0 +1,47 @@
+@startuml
+!include ../../../engineering-tools/style.puml
+title Servicing an address request without spend-index
+
+' evidence: zallet zallet-core/src/components/sync.rs § `data_requests`
+' evidence: zallet zallet-core/src/components/sync.rs § `service_address_request`
+' evidence: zallet zallet-core/src/components/sync.rs § `address_request_bounds`
+' evidence: zallet zallet-core/src/components/chain.rs § `ChainView::get_address_unspent_outpoints`
+' evidence: zallet zallet-core/src/components/chain.rs § `ChainView::get_address_tx_ids`
+' evidence: zcash_client_backend-0.26.0 src/data_api.rs § `TransactionsInvolvingAddress`
+' evidence: zcash_client_backend-0.26.0 src/data_api/wallet.rs § `decrypt_and_store_transaction`
+' evidence: zcash_client_sqlite-0.24.0 src/wallet/transparent.rs § `transaction_data_requests`
+' evidence: zcash_client_sqlite-0.24.0 src/wallet/transparent.rs § `get_spendable_transparent_outputs_for_addresses`
+' evidence: zcash_client_sqlite-0.24.0 src/wallet/transparent.rs § `notify_address_checked`
+' evidence: zcash_client_sqlite-0.24.0 src/wallet/transparent.rs § `update_observed_unspent_heights`
+
+start
+:TransactionsInvolvingAddress(address, range)\none per qualifying output (addresses can repeat),\nand one per ephemeral address;
+:address_request_bounds:\nend clamped to view tip + 1, at least start;
+:ChainView::get_address_unspent_outpoints(address);
+:get_spendable_transparent_outputs(address)\nConfirmationsPolicy::MIN, Shielding, LockFilter::Unfiltered\n(still filters value, maturity, intermediate ephemeral\nand address-only imports);
+if (is any selected output absent\nfrom the chain's unspent set?) then (yes)
+  :ChainView::get_address_tx_ids(address, range);
+  repeat :ChainView::get_transaction(txid);
+    if (returned?) then (Some(tx))
+      :decrypt_and_store_transaction\n(its own database transaction);
+    else (None)
+      :skip;
+    endif
+  repeat while (more IDs?) is (yes)
+  ->no;
+else (no)
+endif
+:notify_address_checked(request, end - 1);
+if (request has an explicit end\nthat the clamp shortened?) then (yes)
+  :NotificationMismatch;
+else (no)
+  :advance max_observed_unspent_height of every\noutput at the address with no spend row,\ncapped at the wallet chain tip;
+endif
+note right
+  Any error: data_requests logs a warning.
+  Transactions stored earlier remain;
+  the request is generated again
+  on the next wake.
+end note
+stop
+@enduml

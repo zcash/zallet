@@ -1,0 +1,73 @@
+@startuml
+!include ../../../engineering-tools/style.puml
+title Lifecycle of a zallet start process
+' evidence: abscissa_core-0.9.0 src/application.rs § `Application::run` `init` `shutdown` `shutdown_with_exitcode`
+' evidence: abscissa_core-0.9.0 src/command.rs § `parse_args`
+' evidence: abscissa_core-0.9.0 src/application/exit.rs § `fatal_error`
+' evidence: abscissa_tokio-0.9.0 src/lib.rs § `run` `take_runtime` `shutdown_timeout`
+' evidence: zallet zallet-core/src/commands.rs § `run_on_runtime` `shutdown` `lock_datadir`
+' evidence: zallet zallet-core/src/commands/start.rs § `StartCmd::run_with` `run_with_config` `supervise_zallet_tasks` `StartupTaskOwner`
+' evidence: zallet zallet-core/src/components/chain.rs § `check_consensus_compatibility`
+' evidence: zallet zallet-core/src/components/sync.rs § `steady_state` `WalletSync::spawn`
+' evidence: zallet zallet-core/src/application.rs § `TOKIO_SHUTDOWN_TIMEOUT`
+
+skinparam linetype polyline
+skinparam nodesep 40
+skinparam ranksep 45
+
+state "Cmd::parse_args" as Parse
+state "ZalletApp::init" as Init
+state "StartCmd::run_with" as RunWith {
+  state "lock_datadir" as Lock
+  state "ChainFactory::build" as Build
+  state "check_consensus_compatibility" as Check
+  state "Database::open\nKeyStore::new [wallet build]" as Open
+  state "JsonRpc::spawn" as Rpc
+  state "WalletSync::spawn" as Sync
+  Sync : may wait without limit for a pooled\nconnection while RPC is already bound
+  state "supervise_zallet_tasks" as Supervise #F4B728
+  Supervise : waits on 6 TaskHandles (select!)
+}
+state "command-future cleanup" as Cleanup
+Cleanup : drop StartupTaskOwner if created (abort);\ndrop _lock if acquired (unlock)
+state "runtime.shutdown_timeout" as ShuttingDown
+ShuttingDown : after block_on returns:\nwait ≤ TOKIO_SHUTDOWN_TIMEOUT (20 s)
+state "exit 0" as Exit0
+state "exit 1" as Exit1
+state "exit 2" as Exit2
+state "panic\n(exit 101 if unwinding completes)" as Panicked
+
+[*] --> Parse : Application::run
+Parse --> Exit2 : [usage error]\nerr.exit()
+Parse --> Exit0 : [~--help or ~--version]\nerr.exit()
+Parse --> Init : [parsed]
+Init --> Exit1 : [register, load_config,\nprocess_config or after_config returns Err]\nfatal_error
+Init --> Panicked : [tracing or runtime construction\nfails, or (start) signal listener\nregistration fails]
+Init --> Exit1 : [command = start;\ntake_runtime fails]\neprintln!; Forced, 1
+Init --> Lock : [command = start]\nrun_on_runtime: block_on
+
+Lock --> Build : [lock acquired]\nwarn unused options
+Lock --> Cleanup : [Err: Init]\nresult = Err
+Build --> Check : [Ok((chain, task))]\nStartupTaskOwner::new
+Build --> Cleanup : [Err]\nresult = Err
+Check --> Open : [Ok(None) or Ok(Some(height))]
+Check --> Cleanup : [Diverged or error]\nresult = Err
+Open --> Rpc : [Ok]\nbuild_decryptor; status::channel
+Open --> Cleanup : [Err]\nresult = Err
+Rpc --> Sync : [Ok] include(rpc)
+Rpc --> Cleanup : [Err: Init]\nresult = Err
+Sync --> Supervise : [Ok] include × 4
+Sync --> Cleanup : [Err]\nresult = Err
+Supervise --> Cleanup : [inner Ok(()) selected]\nresult = Ok
+Supervise --> Cleanup : [inner Err(e) selected]\nresult = Err
+Supervise --> Panicked : [JoinError selected]\nexpect(...)
+
+RunWith --> Cleanup : [registered signal branch selected:\nUnix SIGINT/SIGTERM, else Ctrl-C]\nresult = Ok
+
+Cleanup --> ShuttingDown : block_on returns
+ShuttingDown --> Exit0 : [result = Ok]\nshutdown(Graceful)
+ShuttingDown --> Exit1 : [result = Err]\neprintln!; shutdown_with_exitcode(Forced, 1)
+Exit0 --> [*]
+Exit1 --> [*]
+Exit2 --> [*]
+@enduml

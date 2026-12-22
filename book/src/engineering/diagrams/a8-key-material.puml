@@ -1,0 +1,95 @@
+@startuml
+!include ../../../engineering-tools/style.puml
+title KeyStore, its types and the tables that hold key material
+' evidence: zallet zallet-core/src/components/keystore.rs § `KeyStore` `BackupStatus` `SeedSelectionError` `Encryptor` `EncryptedStandaloneSaplingKey` `EncryptedStandaloneTransparentKey` `encryptor` `with_db` `encrypt_and_store_mnemonic` `decrypt_mnemonic` `encrypt_and_store_legacy_seed` `decrypt_legacy_seed` `store_standalone_sapling_key` `encrypt_and_store_standalone_sapling_key` `decrypt_standalone_sapling_key` `store_encrypted_standalone_transparent_keys` `decrypt_standalone_transparent_keys` `initialize_recipients` `maybe_encryptor` `select_seed` `encrypt_standalone_sapling_key` `encrypt_standalone_transparent_key` `insert` `RelockTask`
+' evidence: zallet zallet-core/src/components/keystore/error.rs § `KeystoreError` `RecipientIndirection`
+' evidence: zallet zallet-core/src/components/keystore/zewif.rs § `KeyStoreSecretSink` `store_seed` `store_transparent_key` `store_sapling_key` `encryptor`
+' evidence: zallet zallet-core/src/components/keystore/db.rs § `TABLE_AGE_RECIPIENTS` `TABLE_MNEMONICS` `TABLE_LEGACY_SEEDS` `TABLE_STANDALONE_SAPLING_KEYS` `TABLE_STANDALONE_TRANSPARENT_KEYS`
+' evidence: zallet zallet-core/src/components/database.rs § `Database`
+' evidence: zcash_client_sqlite-0.24.0 src/lib.rs § `ExtensionTransaction`
+left to right direction
+skinparam linetype polyline
+skinparam wrapWidth 460
+skinparam ranksep 110
+hide empty methods
+
+class KeyStore #F4B728 {
+  db : Database
+  encrypted_identities : Option<Vec<u8>>
+  identities : Arc<RwLock<Vec<Box<dyn age::Identity + Send + Sync>>>>
+  relock_task : Arc<Mutex<Option<RelockTask>>>
+  require_backup : bool
+}
+class Database
+class Encryptor {
+  recipient_strings : Vec<String>
+  recipients : Vec<Box<dyn age::Recipient + Send>>
+}
+enum BackupStatus {
+  Confirmed
+  Unconfirmed
+}
+enum SeedSelectionError {
+  Database(Error)
+  NoSeeds
+  Ambiguous
+  Unknown
+}
+enum KeystoreError {
+  MissingRecipients
+  EmptyRecipients
+  RecipientIndirection(String)
+  IncorrectPassphrase
+  TimeoutTooLarge
+}
+class EncryptedStandaloneSaplingKey {
+  dfvk : DiversifiableFullViewingKey
+  encrypted_sapling_extsk : Vec<u8>
+}
+class EncryptedStandaloneTransparentKey <<zcashd-import>> {
+  pubkey : secp256k1::PublicKey
+  encrypted_key_bytes : Vec<u8>
+}
+class KeyStoreSecretSink <<zcashd-import>> {
+  encryptor : Encryptor
+}
+
+class ext_zallet_keystore_age_recipients <<table>> #DDEBF7 {
+  recipient
+  added
+}
+class ext_zallet_keystore_mnemonics <<table>> #DDEBF7 {
+  hd_seed_fingerprint
+  encrypted_mnemonic
+  backup_confirmed
+}
+class ext_zallet_keystore_legacy_seeds <<table>> #DDEBF7 {
+  hd_seed_fingerprint
+  encrypted_legacy_seed
+}
+class ext_zallet_keystore_standalone_sapling_keys <<table>> #DDEBF7 {
+  dfvk
+  encrypted_sapling_extsk
+}
+class ext_zallet_keystore_standalone_transparent_keys <<table>> #DDEBF7 {
+  pubkey
+  encrypted_transparent_privkey
+}
+
+KeyStore --> Database : with_db(), with_db_mut()
+KeyStore --> Encryptor : encryptor()
+KeyStore ..> BackupStatus : encrypt_and_store_mnemonic()
+KeyStore ..> SeedSelectionError : select_seed()
+KeyStore ..> KeystoreError : unlock()
+KeyStoreSecretSink --> KeyStore : encrypt_and_store_mnemonic()\nencrypt_and_store_legacy_seed()\nencrypt_and_store_standalone_sapling_key()\nstore_encrypted_standalone_transparent_keys()
+KeyStoreSecretSink --> Encryptor : encryptor() once, in new();\nencrypt_standalone_transparent_key()
+Encryptor ..> EncryptedStandaloneTransparentKey : encrypt_standalone_transparent_key()\n[zcashd-import]
+KeyStore ..> EncryptedStandaloneSaplingKey : encrypt_standalone_sapling_key()
+
+KeyStore --> ext_zallet_keystore_age_recipients : initialize_recipients()\nmaybe_encryptor()
+KeyStore --> ext_zallet_keystore_mnemonics : encrypt_and_store_mnemonic()\ndecrypt_mnemonic()
+KeyStore --> ext_zallet_keystore_legacy_seeds : encrypt_and_store_legacy_seed() [zcashd-import]\ndecrypt_legacy_seed()
+EncryptedStandaloneSaplingKey --> ext_zallet_keystore_standalone_sapling_keys : insert(ExtensionTransaction)
+KeyStore --> ext_zallet_keystore_standalone_sapling_keys : store_standalone_sapling_key() [zcashd-import]\ndecrypt_standalone_sapling_key()
+KeyStore --> ext_zallet_keystore_standalone_transparent_keys : store_encrypted_standalone_transparent_keys() [zcashd-import]\ndecrypt_standalone_transparent_keys() [transparent-key-import]
+@enduml

@@ -1,0 +1,56 @@
+@startuml
+!include ../../../engineering-tools/style.puml
+title A read through a Zebra chain view across a tip change
+' evidence: zallet backends/zebra/src/chain.rs § `snapshot` `MAX_REORG_DEPTH` `finalized_floor` `resolve` `get_block` `stream_blocks_inner` `stream_blocks_to_tip` `view_expired`
+' evidence: zallet backends/zebra/src/chain/reader.rs § `tip` `block_header_by_hash` `raw_block_by_hash` `block_to_bytes`
+' evidence: zallet backends/zebra/src/chain/convert.rs § `block`
+' evidence: zallet zallet-core/src/components/sync.rs § `steady_state` `steady_state_iteration` `is_retryable` `REORG_RETRY_BACKOFF`
+' evidence: zebra-rpc-25.0.0 src/sync.rs § `TrustedChainSync` `commit` `update_channels` `non_finalized_state_sender`
+' evidence: zebra-state-22.0.0 src/service.rs § `ReadRequest::Tip` `ReadRequest::BlockHeader` `ReadRequest::AnyChainBlock`
+' evidence: zebra-state-22.0.0 src/response.rs § `ReadResponse`
+
+autonumber
+participant "steady_state_iteration" as Caller
+participant "ZebraChain" as Chain
+participant "ZebraChainView" as View #F4B728
+participant "ReadStateChainReader" as Reader
+participant "ReadStateService" as RSS
+participant "TrustedChainSync" as Sync
+participant "zebrad" as Zebrad #E8E8E8
+
+Caller -> Chain : snapshot()
+Chain -> Reader : tip()
+Reader -> RSS : ReadRequest::Tip
+RSS --> Reader : Tip(Some((H, hash_H)))
+Reader --> Chain : Some(ChainBlock)
+Chain --> Caller : view {tip: H, finalized_floor: max(0, H − 1000),\ncache: {H: hash_H}}
+
+note over Zebrad, Sync : Example: zebrad reorganizes; blocks above fork point F are replaced.
+Zebrad -> Sync : non_finalized_state_change:\none or more BlockAndHash items
+Sync -> Sync : commit each block
+Sync -> RSS : non_finalized_state_sender.send\n(clone of the whole NonFinalizedState)
+
+Caller -> View : stream_blocks_to_tip(start)
+View -> View : stream_blocks_inner → get_block(h),\nfloor < h < H, h not cached
+View -> View : resolve(h): start at lowest cached\nheight above h (H)
+View -> Reader : block_header_by_hash(hash_H)
+Reader -> RSS : ReadRequest::BlockHeader(Hash(hash_H))
+alt hash_H still on the best chain (F ≥ H)
+  RSS --> Reader : header: previous_block_hash
+  Reader --> View : Some(HeaderInfo)
+  View -> View : cache[H − 1] = previous_block_hash\n… repeat down to h
+  View -> Reader : raw_block_by_hash(hash_h)
+  Reader -> RSS : ReadRequest::AnyChainBlock(Hash(hash_h))
+  RSS --> Reader : ReadResponse::Block(Some(block))
+  Reader -> Reader : serialize (failure: Backend)
+  Reader --> View : Some(bytes)
+  View -> View : convert::block (failure: InvalidData)
+  View --> Caller : stream item Ok(block)\n(assumes fetch and decode succeed)
+else hash_H left the best chain (F < H)
+  RSS --> Reader : Err (unknown on best chain)
+  Reader --> View : None (any error maps to None)
+  View --> Caller : stream item Err(ChainError::ViewExpired(\n"pinned block reorged away during resolve"))
+  Caller -> Caller : error propagates to steady_state:\nis_retryable → true,\nsleep(REORG_RETRY_BACKOFF = 200 ms)
+  Caller -> Chain : snapshot()  (new tip H')
+end
+@enduml

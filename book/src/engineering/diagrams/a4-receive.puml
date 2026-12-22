@@ -1,0 +1,71 @@
+@startuml
+!include ../../../engineering-tools/style.puml
+title A4-1. Receive: a block with a note for the wallet, to the balance
+' evidence: zallet zallet-core/src/components/sync.rs § `steady_state_iteration`
+' evidence: zallet zallet-core/src/components/sync/status.rs § `ensure_available`
+' evidence: zallet zallet-core/src/components/sync.rs § `locate_fork_point`
+' evidence: zallet zallet-core/src/components/sync.rs § `data_requests`
+' evidence: zallet zallet-core/src/components/sync/steps.rs § `scan_block`
+' evidence: zallet zallet-core/src/components/sync/status.rs § `set_fully_synced`
+' evidence: zallet zallet-core/src/components/sync/status.rs § `mark_tip_reached`
+' evidence: zallet zallet-core/src/components/json_rpc/methods/get_balances.rs § `call`
+' evidence: zallet backends/zebra/src/chain.rs § `ZebraChain`
+' evidence: zallet backends/zebra/src/chain.rs § `ZebraChainView`
+' evidence: zcash_client_backend-0.26.0 src/sync/decryptor.rs § `queue_block`
+' evidence: zcash_client_backend-0.26.0 src/scanning/full.rs § `scan_block`
+' evidence: zcash_client_backend-0.26.0 src/data_api/wallet.rs § `decrypt_and_store_transaction`
+' evidence: zcash_client_sqlite-0.24.0 src/lib.rs § `put_blocks`
+' evidence: zcash_client_sqlite-0.24.0 src/wallet.rs § `queue_tx_retrieval`
+' evidence: zcash_client_sqlite-0.24.0 src/lib.rs § `update_chain_tip`
+' evidence: zcash_client_sqlite-0.24.0 src/lib.rs § `get_wallet_summary`
+
+participant "ZebraChain" as CH #E8E8E8
+participant "ZebraChainView" as V #E8E8E8
+participant "steady_state_iteration" as S #F4B728
+participant "steps::scan_block" as SB
+participant "WalletDecryptorHandle\n/ Engine" as D #E8E8E8
+participant "full::scan_block\n(zcash_client_backend)" as FS #E8E8E8
+database "wallet.db" as DB
+participant "SyncStatusWriter /\nSyncStatusReader" as ST
+participant "data_requests" as DR
+participant "WalletRpcImpl" as R
+participant "Client" as C #E8E8E8
+
+S -> CH : snapshot()
+CH --> S : view
+S -> V : tip() = H
+S -> S : raise sync boundary
+S -> ST : set_tip(H)
+S -> V : find_fork_point(locator) = H-1 (no reorg)
+S -> V : stream_blocks_to_tip(H)
+V --> S : block H
+S -> SB : scan_block(block H)
+SB -> V : tree_state_as_of(H-1)
+SB -> D : queue_block(block H)
+SB -> DB : SpendIdentifiers::unspent,\nget_transparent_receiver_accounts
+D --> SB : (scanning keys, header, decrypted outputs)
+SB -> FS : scan_block(...) = ScannedBlock
+group one database transaction
+  SB -> DB : put_blocks(from_state, [ScannedBlock])
+  note right of DB : blocks(H), transactions row,\nreceived note upsert (known memo kept),\ntree leaves and checkpoint at H,\nscan range Scanned;\nEnhancement request only if\nraw bytes not stored
+end
+S -> DB : update_chain_tip(H)
+S -> DR : notify_one()
+S -> ST : set_fully_synced, mark_tip_reached,\nend_recovery (loop fall-through)
+par client query, independent of enhancement
+  C -> R : z_getbalances
+  R -> ST : ensure_synced(): ensure_available() [Synced]
+  R -> DB : get_wallet_summary(policy)
+  R --> C : economic unspent note: spendable or pending;\nuneconomic: dust
+else on a later data_requests wake
+  DR -> CH : snapshot()
+  DR -> DB : transaction_data_requests()
+  opt Enhancement(txid) present
+    DR -> V : get_transaction(txid)
+    V --> DR : tx with mined_height()
+    group one database transaction
+      DR -> DB : decrypt_and_store_transaction(tx, tx.mined_height())\n(raw transaction, memo; request deleted)
+    end
+  end
+end
+@enduml

@@ -1,0 +1,84 @@
+@startuml
+!include ../../../engineering-tools/style.puml
+title zallet start: StartCmd::run_with and run_with_config, with failure branches
+' evidence: zallet zallet-core/src/commands.rs § `run_on_runtime` `shutdown` `lock_datadir`
+' evidence: zallet zallet-core/src/config.rs § `ZalletConfig::lock_datadir`
+' evidence: zallet zallet-core/src/commands/start.rs § `StartCmd::run_with` `run_with_config` `StartupTaskOwner` `include` `supervise_zallet_tasks` `build` `check_consensus_compatibility` `Database::open` `KeyStore::new` `build_decryptor` `channel` `JsonRpc::spawn` `WalletSync::spawn`
+' evidence: zallet zallet-core/src/components/chain.rs § `check_consensus_compatibility` `run_start`
+' evidence: zallet zallet-core/src/components/sync.rs § `WalletSync::spawn` `build_decryptor` `PendingWalletSyncTasks`
+' evidence: zallet zallet-core/src/components/json_rpc.rs § `JsonRpc::spawn`
+' evidence: zallet zallet-core/src/components/json_rpc/server.rs § `spawn` `spawn_proving_cache_warmer` `generate_cookie`
+' evidence: zallet zallet-core/src/components/json_rpc/server/cookie.rs § `CookieGuard`
+' evidence: abscissa_tokio-0.9.0 src/lib.rs § `run` `shutdown_timeout`
+
+skinparam maxMessageSize 260
+autonumber
+
+participant "AsyncRunnable::\nrun_on_runtime" as ROR
+participant "StartCmd" as SC
+participant "ChainFactory\n(ZebraBackend)" as CF
+participant "StartupTaskOwner" as TO
+participant "check_consensus_\ncompatibility" as CC
+participant "Database /\nKeyStore" as DB
+participant "JsonRpc" as RPC
+participant "WalletSync" as WS
+participant "supervise_\nzallet_tasks" as SUP
+
+ROR -> SC : select!{biased; shutdown(), run()}\n→ chain_runtime().run_start()\n→ StartCmd::run_with(&ZebraBackend)
+SC -> SC : config.lock_datadir()
+break Err (Init: permissions, lockfile, already running)
+  SC --> ROR : Err  (no supervised handle exists)
+end
+SC -> SC : run_with_config: warn unused options
+SC -> CF : build(config)
+break Err (Zebra: Init)
+  CF --> SC : Err
+  SC --> ROR : Err  (no supervised handle returned;\ndatabase not opened)
+end
+CF --> SC : (chain, chain_indexer_task_handle)
+SC -> TO : StartupTaskOwner::new(&chain task)
+SC -> CC : check_consensus_compatibility(&chain)
+break Err (Init: diverged; Chain; reported_upgrades error)
+  CC --> SC : Err
+  SC -> TO : drop → abort chain task
+  SC --> ROR : Err  (database not opened)
+end
+CC --> SC : shutdown_height: Option<BlockHeight>
+SC -> DB : Database::open(config)\nKeyStore::new(config, db) [wallet build]
+break Err
+  DB --> SC : Err
+  SC -> TO : drop → abort chain task
+  SC --> ROR : Err
+end
+SC -> WS : build_decryptor()
+SC -> SC : status::channel(lock_threshold)
+SC -> RPC : spawn(config, db, keystore [wallet build], chain,\ndecryptor [wallet build], status reader)
+note right of RPC : enabled endpoint: starts a detached\nproving-cache warmer (no abort owner),\nreplaces <datadir>/.cookie, then binds;\nCookieGuard removes .cookie on a later\nsetup failure or when the task ends
+break Err (Init: several binds, refused bind, reserved cookie user,\ninvalid auth, bind or server error)
+  RPC --> SC : Err
+  SC -> TO : drop → abort chain task
+  SC --> ROR : Err
+end
+RPC --> SC : rpc task (enabled: listener bound, wrapper spawned)
+SC -> TO : include(rpc)
+SC -> WS : spawn(config, db, chain, shutdown_height,\ndecryptor, engine, status writer)
+note right of WS : acquires 4 pooled connections and\nruns the initial scan here; may wait\nwithout limit for a connection;\nPendingWalletSyncTasks aborts\nits own tasks on failure
+break Err
+  WS --> SC : Err
+  SC -> TO : drop → abort chain and RPC tasks
+  SC --> ROR : Err
+end
+WS --> SC : 4 sync tasks (no await before return)
+SC -> TO : include × 4
+SC -> SUP : supervise_zallet_tasks(task_owner, 6 handles)
+SUP -> SUP : select! on 6 JoinHandles
+alt selected inner Ok(()) or Err(e)
+  SUP -> TO : drop → abort the other 5
+  SUP --> ROR : inner result
+else selected JoinError
+  SUP -> SUP : expect(...) panics;\ntask_owner dropped while unwinding
+  note over ROR : panic leaves block_on: no timed shutdown,\nexit status 101 if unwinding completes
+end
+note over ROR, SC : At any suspension point after registration, the biased select!\nmay pick shutdown() instead: the command future is dropped,\nwhich drops task_owner (if any) and then _lock; result = Ok(())
+note over ROR : block_on returns → runtime.shutdown_timeout (≤ 20 s)\nthen Ok → Shutting down Zallet, exit 0\nErr → eprintln!, shutdown_with_exitcode(Forced, 1)
+@enduml

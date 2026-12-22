@@ -1,0 +1,103 @@
+@startuml
+!include ../../../engineering-tools/style.puml
+title zcashd z_sendmany: send path by swimlane
+' evidence: zcashd src/rpc/server.cpp § `PreCommand`
+' evidence: zcashd src/init.cpp § `OnRPCPreCommand`
+' evidence: zcashd src/wallet/rpcwallet.cpp § `OnWalletRPCPreCommand`
+' evidence: zcashd src/wallet/rpcwallet.cpp § `z_sendmany`
+' evidence: zcashd src/wallet/rpcwallet.cpp § `ThrowIfInitialBlockDownload`
+' evidence: zcashd src/wallet/rpcwallet.cpp § `ResolveTransactionStrategy`
+' evidence: zcashd src/wallet/rpcwallet.cpp § `parseMinconf`
+' evidence: zcashd src/wallet/rpcwallet.cpp § `addOperation`
+' evidence: zcashd src/asyncrpcqueue.cpp § `AsyncRPCQueue::run`
+' evidence: zcashd src/wallet/asyncrpcoperation_sendmany.cpp § `AsyncRPCOperation_sendmany::main`
+' evidence: zcashd src/wallet/asyncrpcoperation_sendmany.cpp § `GenerateBitcoins`
+' evidence: zcashd src/wallet/wallet_tx_builder.cpp § `WalletTxBuilder::FindAllSpendableInputs`
+' evidence: zcashd src/wallet/wallet_tx_builder.cpp § `WalletTxBuilder::PrepareTransaction`
+' evidence: zcashd src/wallet/wallet_tx_builder.cpp § `WalletTxBuilder::IterateLimit`
+' evidence: zcashd src/wallet/wallet_tx_builder.cpp § `AbsurdFeeError`
+' evidence: zcashd src/wallet/wallet_tx_builder.cpp § `TransactionEffects::LockSpendable`
+' evidence: zcashd src/wallet/wallet_tx_builder.cpp § `WalletTxBuilder::ApproveAndBuild`
+' evidence: zcashd src/wallet/wallet_tx_builder.cpp § `GetRequiredPrivacyPolicy`
+' evidence: zcashd src/wallet/wallet_tx_builder.cpp § `ShutdownRequested`
+' evidence: zcashd src/wallet/asyncrpcoperation_common.h § `SendTransaction`
+' evidence: zcashd src/wallet/asyncrpcoperation_common.h § `SaveRecipientMappings`
+' evidence: zcashd src/wallet/wallet.cpp § `CWallet::CommitTransaction`
+' evidence: zcashd src/wallet/wallet.cpp § `fBroadcastTransactions`
+' evidence: zcashd src/wallet/wallet.cpp § `AcceptToMemoryPool`
+' evidence: zcashd src/wallet/wallet.cpp § `CWalletTx::RelayWalletTransaction`
+' evidence: zcashd src/wallet/asyncrpcoperation_sendmany.cpp § `UnlockSpendable`
+
+|Request handling|
+start
+:RPC dispatcher;
+if (in warm-up?) then (yes)
+  :RPC_IN_WARMUP (-28);
+  stop
+endif
+:pre-command hooks;
+if (safe mode, or wallet method\nduring IBD or reindex?) then (yes)
+  :refused before the handler\n(wallet hook: RPC_IN_WARMUP -28);
+  stop
+endif
+:z_sendmany (RPC thread, LOCK2(cs_main, cs_wallet));
+if (ThrowIfInitialBlockDownload:\nIBD now?) then (yes)
+  :RPC_CLIENT_IN_INITIAL_DOWNLOAD (-10);
+  stop
+endif
+:decode recipients, ResolveTransactionStrategy,\nZTXOSelectorForAddress, parseMinconf(10);
+:q->addOperation(AsyncRPCOperation_sendmany);
+fork
+  :return opid to caller;
+  stop
+fork again
+  :worker zc-asyncrpc-1 runs\nAsyncRPCOperation_sendmany::main;
+  :GenerateBitcoins(false) [ENABLE_MINING];
+  |Selection|
+  :FindAllSpendableInputs\n(CWallet::FindSpendableInputs);
+  if (caller supplied a fee?) then (yes)
+    :use that fee; refuse it above -maxtxfee\nor above 4x the conventional fee;
+  else (no)
+    :IterateLimit\n(LimitToAmount, GetChangeAddress, ZIP 317 fee);
+  endif
+  if (selection or fee error?) then (yes)
+    :operation FAILED;
+  else (no)
+    :TransactionEffects::LockSpendable\n(UTXO, Sprout, Sapling; not Orchard);
+    |Build and prove|
+    :ApproveAndBuild:\nGetRequiredPrivacyPolicy, IsCompatibleWith;
+    if (policy compatible?) then (no)
+      :UnlockSpendable; operation FAILED;
+    else (yes)
+      if (shutting down, or\nwitnesses unavailable?) then (yes)
+        :UnlockSpendable; operation FAILED;
+      else (no)
+        :anchors and witnesses;\nbuilder.Build() (proving);
+        |Store|
+        :SendTransaction: SaveRecipientMappings;
+        if (mapping saved?) then (no)
+          :UnlockSpendable; operation FAILED;
+        else (yes)
+          :CommitTransaction: AddToWallet\n(attempted wallet.dat write;\nresult not checked);
+          |Broadcast|
+          if (fBroadcastTransactions?) then (yes)
+            :AcceptToMemoryPool;
+            if (accepted?) then (no)
+              :"Transaction commit failed";\ntransaction stays in wallet;
+              :UnlockSpendable; operation FAILED;
+            else (yes)
+              :RelayWalletTransaction;
+              :UnlockSpendable; operation SUCCESS {txid};
+            endif
+          else (no)
+            :UnlockSpendable; operation SUCCESS {txid};
+          endif
+        endif
+      endif
+    endif
+  endif
+  |Request handling|
+  :GenerateBitcoins(-gen) [ENABLE_MINING]\nbefore either terminal state is published;
+  stop
+end fork
+@enduml

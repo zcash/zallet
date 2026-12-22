@@ -1,0 +1,52 @@
+@startuml
+!include ../../../engineering-tools/style.puml
+title Lifecycle of a transparent output in the wallet database
+
+' evidence: zcash_client_backend-0.26.0 src/data_api/ll/wallet.rs § `detect_wallet_transparent_outputs`
+' evidence: zcash_client_backend-0.26.0 src/data_api/ll/wallet.rs § `put_blocks_rows`
+' evidence: zcash_client_backend-0.26.0 src/data_api/ll/wallet.rs § `mark_notes_spent`
+' evidence: zcash_client_backend-0.26.0 src/data_api/wallet.rs § `decrypt_and_store_transaction`
+' evidence: zcash_client_backend-0.26.0 src/scanning.rs § `find_transparent_spends`
+' evidence: zcash_client_sqlite-0.24.0 src/wallet/transparent.rs § `transparent_confirmations_condition`
+' evidence: zcash_client_sqlite-0.24.0 src/wallet/transparent.rs § `excluding_immature_coinbase_outputs`
+' evidence: zcash_client_sqlite-0.24.0 src/wallet/transparent.rs § `spent_utxos_clause`
+' evidence: zcash_client_sqlite-0.24.0 src/wallet/transparent.rs § `put_transparent_output`
+' evidence: zcash_client_sqlite-0.24.0 src/wallet/transparent.rs § `mark_transparent_utxo_spent`
+' evidence: zcash_client_sqlite-0.24.0 src/wallet/common.rs § `tx_unexpired_condition`
+' evidence: zcash_client_sqlite-0.24.0 src/wallet.rs § `set_transaction_status`
+' evidence: zcash_client_sqlite-0.24.0 src/wallet.rs § `truncate_to_height_internal`
+' evidence: zcash_client_backend-0.26.0 src/data_api.rs § `store_transactions_to_be_sent`
+' evidence: zallet zallet-core/src/components/sync.rs § `data_requests`
+
+hide empty description
+skinparam linetype polyline
+skinparam nodesep 90
+skinparam ranksep 80
+
+state "Unmined receipt" as Unmined : transaction has no mined_height;\nselectable only for shielding with\nrequired depth 0, while unexpired
+state "Mined receipt, no recorded spender" as Mined {
+  state "evaluate at target height" as Eval <<choice>>
+  state "Confirming" as Confirming : depth below the policy requirement
+  state "Immature coinbase" as Immature : tx_index = 0,\ntarget height - mined_height < 100
+  state "Eligible for selection" as Eligible $ACCENT : depth, maturity and\nthe other selection predicates hold
+  Eval --> Confirming : [depth < required]
+  Eval --> Immature : [coinbase, depth < 100]
+  Eval --> Eligible : [all conditions hold]
+  Confirming --> Eligible : [depth reaches the requirement]
+  Immature --> Eligible : [depth >= 100 and\npolicy depth met]
+}
+state "Spend pending" as Pending : spending transaction unmined\nand unexpired at target height
+state "Spent" as Spent : a spending transaction is mined
+
+[*] --> Unmined : decrypt_and_store_transaction\n[pays a wallet address,\nnot mined]
+[*] --> Eval : put_blocks or\ndecrypt_and_store_transaction\n[pays a wallet address, mined]
+[*] --> Spent : put_transparent_output\n[mined spender already\nin the spend map]
+Unmined --> Eval : put_blocks or\nset_transaction_status\n[transaction mined]
+Eligible --> Pending : store_transactions_to_be_sent\n[wallet creates the spend]
+Mined --> Pending : decrypt_and_store_transaction\n[external unmined spender,\nfor example from the mempool]
+Pending --> Eval : [spender expires unmined,\nno other spender]
+Pending --> Spent : put_blocks or\nset_transaction_status\n[spender mined]
+Mined --> Spent : find_transparent_spends in put_blocks,\nor a fetched spender stored with\nits mined height
+Spent --> Pending : truncate_to_height_internal\n[spender above the\ntruncation height]
+Mined --> Unmined : truncate_to_height_internal\n[receipt above the\ntruncation height]
+@enduml

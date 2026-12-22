@@ -1,0 +1,47 @@
+@startuml
+!include ../../../engineering-tools/style.puml
+title Lifecycle of a received shielded note in the wallet database
+' evidence: zcash_client_backend-0.26.0 src/data_api/wallet.rs § `decrypt_and_store_transaction`
+' evidence: zcash_client_backend-0.26.0 src/data_api/ll.rs § `ReceivedShieldedOutput` `DecryptedOutput` `WalletSaplingOutput` `nullifier` `note_commitment_tree_position`
+' evidence: zcash_client_backend-0.26.0 src/data_api/ll/wallet.rs § `put_blocks_rows` `put_blocks` `mark_notes_spent` `store_decrypted_tx`
+' evidence: zcash_client_sqlite-0.24.0 src/wallet.rs § `set_transaction_status` `store_transaction_to_be_sent` `InternalShielded` `truncate_to_height_internal` `select_truncation_height`
+' evidence: zcash_client_sqlite-0.24.0 src/wallet/scanning.rs § `scan_complete` `mark_stabilized_notes` `NOTE_SCANNED_ABOVE_CONDITION` `first_time_stabilize`
+' evidence: zcash_client_sqlite-0.24.0 src/wallet/common.rs § `select_spendable_notes` `note_spendable_at_anchor_condition` `spent_notes_clause` `tx_unexpired_condition`
+' evidence: zcash_client_sqlite-0.24.0 src/wallet/locking.rs § `output_eligible_condition`
+' evidence: zcash_client_backend-0.26.0 src/data_api/wallet.rs § `confirmations_until_spendable`
+
+skinparam linetype polyline
+skinparam nodesep 80
+skinparam ranksep 70
+
+state "Unscanned" as Unscanned
+Unscanned : transactions.block IS NULL;\nmined_height set if reported;\nno position or nullifier unless\nan earlier scan stored them
+state "Scanned" as Scanned
+Scanned : block, position and\nnullifier set
+state "Settled" as Settled
+Settled : witness_settled_height set
+state "Eligible" as Eligible #F4B728
+Eligible : selected for one request\nat target height T (not stored)
+state "Spend pending" as Pending
+Pending : spend recorded in an\nunmined, unexpired transaction
+state "Spent" as Spent
+Spent : spend recorded in a\nmined transaction
+
+[*] --> Unscanned : decrypt_and_store_transaction\n[mempool or enhancement]
+[*] --> Unscanned : store_transaction_to_be_sent\n[own internal shielded output]
+[*] --> Scanned : put_blocks\n[trial decryption in a scanned block]
+[*] --> Spent : put_blocks\n[receipt found; spend already\nin the nullifier map]
+Unscanned --> Scanned : put_blocks\n[block containing the\ntransaction scanned]
+Scanned --> Settled : scan_complete →\nmark_stabilized_notes\n[scanned after the note's block\nthrough the recorded shard end,\nor the known tip if none]
+Settled --> Eligible : [anchor checks, confirmations,\nvalue > marginal fee, no live spend,\ncaller exclusions, lock policy pass at T]
+Eligible --> Settled : [a condition fails at T]
+Eligible --> Pending : store_transaction_to_be_sent\n[spends the note]
+Pending --> Settled : [spending transaction expired\nunmined; re-evaluate at T]
+Scanned --> Spent : put_blocks\n[spend in a scanned block]
+Settled --> Spent : put_blocks\n[spend in a scanned block]
+Pending --> Spent : put_blocks\n[spend in a scanned block]
+Scanned --> Unscanned : truncate_to_height\n[note's block > h]
+Settled --> Unscanned : truncate_to_height\n[note's block > h]
+Settled --> Scanned : truncate_to_height\n[note's block ≤ h <\nwitness_settled_height]
+Spent --> Pending : truncate_to_height\n[spend's block > h ∧\nspending transaction unexpired]
+@enduml

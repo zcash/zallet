@@ -1,0 +1,97 @@
+@startuml a15-layers
+!include ../../../engineering-tools/style.puml
+title Dependency layers: from the Zallet packages down to protocol and Zebra crates
+
+' evidence: zallet zallet/Cargo.toml § `home`
+' evidence: zallet backends/zebra/Cargo.toml § `zallet-core`
+' evidence: zallet backends/zebra/Cargo.toml § `zebra-state`
+' evidence: zallet backends/zebra/Cargo.toml § `zebra-rpc`
+' evidence: zallet backends/zebra/Cargo.toml § `zebra-chain`
+' evidence: zallet zallet-core/Cargo.toml § `zcash_client_sqlite`
+' evidence: zallet zallet-core/Cargo.toml § `zcash_client_backend`
+' evidence: zallet zallet-core/Cargo.toml § `zcash_keys`
+' evidence: zallet zallet-core/Cargo.toml § `pczt`
+' evidence: zallet zallet-core/Cargo.toml § `jsonrpsee`
+' evidence: zallet zallet-core/Cargo.toml § `abscissa_core`
+' evidence: zallet zallet-core/Cargo.toml § `age`
+' evidence: zallet zallet-core/Cargo.toml § `zewif`
+' evidence: zallet Cargo.toml § `orchard`
+' evidence: zallet Cargo.toml § `zcash_primitives`
+' evidence: zallet Cargo.toml § `zcash_protocol`
+' evidence: zallet utils/check-lockstep.sh § `WALLET_CRATES`
+' evidence: zcash_client_sqlite-0.24.0 Cargo.toml § `dependencies.zcash_client_backend`
+' evidence: zcash_client_sqlite-0.24.0 Cargo.toml § `dependencies.rusqlite`
+' evidence: zcash_client_backend-0.26.0 Cargo.toml § `dependencies.zcash_keys`
+' evidence: zcash_client_backend-0.26.0 Cargo.toml § `dependencies.zip321`
+' evidence: zcash_keys-0.18.1 Cargo.toml § `dependencies.zcash_protocol`
+' evidence: pczt-0.11.0 Cargo.toml § `dependencies.orchard`
+' evidence: zcash_primitives-0.32.1 Cargo.toml § `dependencies.orchard`
+' evidence: zcash_primitives-0.32.1 Cargo.toml § `dependencies.sapling`
+' evidence: zcash_primitives-0.32.1 Cargo.toml § `dependencies.transparent`
+' evidence: zebra-chain-20.0.0 Cargo.toml § `dependencies.zcash_primitives`
+' evidence: zebra-state-22.0.0 Cargo.toml § `zebra-chain`
+' evidence: zebra-rpc-25.0.0 Cargo.toml § `zebra-state`
+
+skinparam linetype polyline
+skinparam packageStyle rectangle
+
+package "Zallet packages" {
+  [zallet] as launcher
+  [zallet-zebra] as backend #F4B728
+  [zallet-core] as core #F4B728
+}
+
+package "Wallet engine (lockstep)" as engine {
+  [zcash_client_sqlite] as sqlite
+  [zcash_client_backend] as zcb
+}
+
+package "Keys, addresses, payments (lockstep)" as keys {
+  [zcash_keys] as zk
+  [pczt] as pczt
+  [zip321] as zip321
+}
+
+package "Protocol (lockstep)" as proto {
+  [zcash_primitives] as zp
+  [orchard] as orchard
+  [sapling-crypto] as sapling
+  [zcash_transparent] as zt
+  [zcash_protocol] as zproto
+}
+
+package "Zebra (backends/zebra/Cargo.lock only)" as zebra #E8E8E8 {
+  [zebra-state] as zstate
+  [zebra-rpc] as zrpc
+  [zebra-chain] as zchain
+}
+
+package "Infrastructure" as infra {
+  [abscissa_core] as abscissa
+  [jsonrpsee] as jsonrpsee
+  [age] as age
+  [rusqlite] as rusqlite
+}
+
+backend --> core : path dependency
+backend --> zstate
+backend --> zrpc
+backend --> zchain
+core --> sqlite
+core --> zcb
+core --> zk
+core --> pczt
+core --> zp
+core --> infra
+sqlite --> zcb
+sqlite --> rusqlite
+zcb --> zk
+zcb --> zip321
+zk --> zproto
+pczt --> orchard
+zp --> orchard
+zp --> sapling
+zp --> zt
+zchain --> zp
+
+@enduml

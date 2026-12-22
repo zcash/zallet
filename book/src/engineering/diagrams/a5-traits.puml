@@ -1,0 +1,121 @@
+@startuml
+!include ../../../engineering-tools/style.puml
+title Chain interface: traits, Zebra implementations and returned types
+' evidence: zallet zallet-core/src/components/chain.rs § `ChainFactory` `ChainRuntime` `Chain` `ChainView` `NAME` `build` `backend_name` `run_start` `run_migrate_zcashd_wallet` `run_import_address`
+' evidence: zallet zallet-core/src/components/chain.rs § `params` `reported_upgrades` `broadcast_transaction` `get_sapling_subtree_roots` `get_orchard_subtree_roots` `get_ironwood_subtree_roots` `snapshot`
+' evidence: zallet zallet-core/src/components/chain.rs § `tip` `find_fork_point` `tree_state_as_of` `get_block_header` `get_block` `stream_blocks_to_tip` `stream_blocks` `get_mempool_stream` `get_transaction` `get_transaction_status` `outpoint_spend_status` `get_address_unspent_outpoints` `get_address_tx_ids` `block_height`
+' evidence: zallet zallet-core/src/components/chain.rs § `ChainBlock` `BlockLocator` `ChainTx` `SpendStatus` `ReportedUpgrade` `UpgradeStatus`
+' evidence: zallet zallet-core/src/components/chain/error.rs § `ChainError` `Unavailable` `ViewExpired` `InvalidData` `Backend`
+' evidence: zallet backends/zebra/src/chain.rs § `ZebraBackend` `ZebraChain` `ZebraChainView` `ReadStateChainReader` `resolve` `finalized_floor` `cache`
+' evidence: zallet backends/zebra/src/chain/reader.rs § `ChainReader` `ReadStateChainReader`
+' evidence: zallet zallet-core/src/error.rs § `Error`
+
+skinparam linetype polyline
+skinparam nodesep 35
+skinparam ranksep 55
+
+interface ChainRuntime <<interface>> {
+  backend_name()
+  run_start()
+  run_migrate_zcashd_wallet(cmd)  [wallet, zcashd-import]
+  run_import_address(cmd)  [wallet, transparent-key-import]
+}
+interface ChainFactory <<interface>> {
+  type Chain: Chain
+  const NAME
+  build(&ZalletConfig) -> future: (Chain, TaskHandle)
+}
+interface Chain <<interface>> {
+  type View: ChainView
+  params() -> &Network
+  reported_upgrades() -> future: Vec<ReportedUpgrade>
+  broadcast_transaction(&Transaction)
+  get_{sapling,orchard,ironwood}_subtree_roots()
+  snapshot() -> View
+}
+interface ChainView <<interface>> {
+  tip() -> ChainBlock
+  find_fork_point(&BlockLocator) -> Option<ChainBlock>
+  tree_state_as_of(height) -> Option<ChainState>
+  get_block_header(height) / get_block(height)
+  stream_blocks_to_tip(start) / stream_blocks(range) -> BoxStream
+  get_mempool_stream()
+  get_transaction(TxId) -> Option<ChainTx>
+  get_transaction_status(TxId)
+  outpoint_spend_status(&OutPoint) -> SpendStatus  [spend-index]
+  get_address_unspent_outpoints(address)  [not spend-index]
+  get_address_tx_ids(address, range)  [not spend-index]
+  block_height(&BlockHash)  [wallet, zcashd-import]
+}
+
+class ZebraBackend {
+  NAME = "zebra"
+}
+class ZebraChain {
+  read_state_service
+  validator_rpc
+  params
+  _syncer: Arc<AbortOnDrop>
+}
+class "ZebraChainView<R>" as ZebraChainView {
+  tip: ChainBlock
+  finalized_floor: BlockHeight
+  cache: Arc<Mutex<BTreeMap<BlockHeight, BlockHash>>>
+  resolve(height)
+}
+interface ChainReader <<interface>> {
+  .. collapsed: one method per ReadRequest ..
+}
+class ReadStateChainReader
+
+class ChainBlock
+class BlockLocator
+class ChainTx
+enum SpendStatus {
+  Unspent
+  SpentBy(TxId)
+  SpentSpenderUnknown
+}
+class ReportedUpgrade
+enum UpgradeStatus {
+  Active
+  Pending
+  Disabled
+}
+class Error
+enum ChainError {
+  Unavailable
+  ViewExpired
+  InvalidData
+  Backend
+}
+
+ChainFactory ..|> ChainRuntime : blanket impl<F: ChainFactory>
+ChainFactory --> Chain : type Chain
+Chain --> ChainView : type View\nsnapshot()
+
+ZebraBackend ..|> ChainFactory
+ZebraChain ..|> Chain
+ZebraChainView ..|> ChainView
+ReadStateChainReader ..|> ChainReader
+ZebraBackend ..> ZebraChain : build() → ZebraChain::new
+ZebraChain ..> ZebraChainView : snapshot()
+ZebraChainView o-- ChainReader : reader: R
+
+ChainView ..> ChainBlock
+ChainView ..> BlockLocator
+ChainView ..> ChainTx
+ChainView ..> SpendStatus
+Chain ..> ReportedUpgrade : reported_upgrades()
+ReportedUpgrade *-- UpgradeStatus : status
+ChainView ..> ChainError : Err, stream items
+Chain ..> ChainError : Err (broadcast, subtree roots, snapshot)
+Chain ..> Error : Err (reported_upgrades)
+ChainFactory ..> Error : Err (build)
+
+legend bottom
+  Return types are success values; futures and Result are elided.
+  Error edges name the error type of each fallible method.
+  [..] = build condition.
+endlegend
+@enduml

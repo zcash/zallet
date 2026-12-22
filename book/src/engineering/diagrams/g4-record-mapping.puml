@@ -1,0 +1,86 @@
+@startuml
+!include ../../../engineering-tools/style.puml
+title wallet.dat record groups to Zallet storage (migrate-zcashd-wallet)
+left to right direction
+skinparam linetype polyline
+
+' evidence: zcashd src/wallet/walletdb.cpp § `ReadKeyValue`
+' evidence: zcashd src/wallet/wallet.h § `CWalletKey`
+' evidence: zewif-zcashd-0.1.0-rc.9 src/zcashd_parser.rs § `parse_wallet_keys`
+' evidence: zewif-zcashd-0.1.0-rc.9 src/zcashd_parser.rs § `parse_sapling_extended_full_viewing_keys`
+' evidence: zewif-zcashd-0.1.0-rc.9 src/zcashd_parser.rs § `parse_sprout_keys`
+' evidence: zewif-zcashd-0.1.0-rc.9 src/zcashd_parser.rs § `parse_unified_accounts`
+' evidence: zewif-zcashd-0.1.0-rc.9 src/zcashd_parser.rs § `parse_hdseed`
+' evidence: zewif-zcashd-0.1.0-rc.9 src/migrate/secrets.rs § `build_secret_store`
+' evidence: zewif-zcashd-0.1.0-rc.9 src/migrate/secrets.rs § `fallback_mnemonic_seed`
+' evidence: zewif-zcashd-0.1.0-rc.9 src/migrate/accounts.rs § `build_accounts`
+' evidence: zewif-zcashd-0.1.0-rc.9 src/migrate/accounts.rs § `uncovered_sapling_keys`
+' evidence: zewif-zcashd-0.1.0-rc.9 src/migrate/accounts.rs § `ZCASHD_ORPHANED_UFVK_PROVENANCE`
+' evidence: zewif-zcashd-0.1.0-rc.9 src/migrate/accounts.rs § `sapling_key_source`
+' evidence: zewif-zcashd-0.1.0-rc.9 src/migrate/transactions.rs § `collect_tx_heights`
+' evidence: zallet zallet-core/src/commands/migrate_zcashd_wallet.rs § `_unparsed_keys`
+' evidence: zallet zallet-core/src/commands/migrate_zcashd_wallet.rs § `finish_import`
+' evidence: zallet zallet-core/src/commands/migrate_zcashd_wallet.rs § `register_watch_pubkeys`
+' evidence: zallet zallet-core/src/commands/migrate_zcashd_wallet.rs § `account_watch_pubkeys`
+' evidence: zallet zallet-core/src/components/keystore/zewif.rs § `store_seed`
+' evidence: zallet zallet-core/src/components/keystore/zewif.rs § `store_transparent_key`
+' evidence: zallet zallet-core/src/components/keystore/zewif.rs § `store_sapling_key`
+' evidence: zallet zallet-core/src/components/keystore/db.rs § `ext_zallet_keystore_mnemonics`
+' evidence: zallet zallet-core/src/components/keystore/db.rs § `ext_zallet_keystore_legacy_seeds`
+' evidence: zallet zallet-core/src/components/keystore/db.rs § `ext_zallet_keystore_standalone_transparent_keys`
+' evidence: zallet zallet-core/src/components/keystore/db.rs § `ext_zallet_keystore_standalone_sapling_keys`
+' evidence: zcash_client_sqlite-0.24.0 src/zewif.rs § `import_account`
+' evidence: zcash_client_sqlite-0.24.0 src/zewif.rs § `SaplingExtFvk`
+' evidence: zcash_client_sqlite-0.24.0 src/zewif.rs § `account_purpose`
+' evidence: zcash_client_sqlite-0.24.0 src/zewif.rs § `verify_hd_derivation`
+' evidence: zcash_client_sqlite-0.24.0 src/zewif.rs § `register_transparent_keys`
+' evidence: zcash_client_sqlite-0.24.0 src/zewif.rs § `import_transactions`
+' evidence: zcash_client_sqlite-0.24.0 src/zewif.rs § `TxidMismatch`
+' evidence: zcash_client_sqlite-0.24.0 src/wallet.rs § `import_standalone_transparent_pubkey`
+' evidence: zcash_client_sqlite-0.24.0 src/wallet.rs § `import_standalone_transparent_script`
+' evidence: zcash_client_backend-0.26.0 src/data_api/wallet.rs § `decrypt_and_store_transaction`
+
+package "wallet.dat" {
+  rectangle "mnemonicphrase\ncmnemonicphrase" as mn
+  rectangle "hdseed  chdseed" as chd
+  rectangle "key  ckey  wkey" as tk
+  rectangle "cscript  watchs" as ws
+  rectangle "sapzkey  csapzkey" as sk
+  rectangle "unifiedaccount  unifiedfvk" as ua
+  rectangle "sapextfvk" as sv
+  rectangle "tx" as tx
+  rectangle "czkey" as bad
+  rectangle "zkey  zkeymeta  vkey\nsapzaddr  unifiedaddrmeta\nname  purpose  destdata  recipientmapping\nkeymeta  sapzkeymeta  pool  defaultkey\norderposnext  witnesscachesize\nbestblock  bestblock_nomerkle\norchard_note_commitment_tree\nmnemonichdchain  mkey  networkinfo\nversion  minversion" as rest
+}
+
+package "wallet.db" {
+  database ext_zallet_keystore_mnemonics
+  database ext_zallet_keystore_legacy_seeds
+  database ext_zallet_keystore_standalone_transparent_keys
+  database ext_zallet_keystore_standalone_sapling_keys
+  database accounts
+  database addresses
+  database transactions
+}
+rectangle "migration stops\n(parse error)" as stop $EXTERNAL
+rectangle "import transaction\naborts" as abort $EXTERNAL
+rectangle "not imported as records" as none $EXTERNAL
+
+mn --> ext_zallet_keystore_mnemonics : store_seed
+chd --> ext_zallet_keystore_legacy_seeds : store_seed
+chd --> ext_zallet_keystore_mnemonics : reconstructed mnemonic,\nno recorded mnemonic; HD-chain\nfingerprint absent or matching
+tk --> ext_zallet_keystore_standalone_transparent_keys : decoded and verified:\nstore_transparent_key
+tk --> addresses : compressed, address owned by\nan imported account:\nregister_transparent_keys
+ws --> addresses : cscript, standard multisig within\nthe P2SH size limit:\nregister_transparent_keys\n(import transaction)
+ws --> addresses : watchs, eligible compressed watch-only\nP2PK: register or upgrade P2PKH\n(register_watch_pubkeys, after commit);\nderived or other-account receivers kept
+sk --> ext_zallet_keystore_standalone_sapling_keys : store_sapling_key
+sk --> accounts : each uncovered key,\nspending purpose: import_account_ufvk
+sv --> accounts : each uncovered key,\nview-only: import_account_ufvk
+ua --> accounts : matching seed, consistent\ncomponents: import_account_hd
+ua --> accounts : claimed account, source seed absent:\nimport_account_ufvk, spending purpose,\nrecorded derivation
+ua --> accounts : unclaimed unifiedfvk:\nimport_account_ufvk, view-only account
+tx --> transactions : decodable raw transaction,\nmatching txid, known or inferred tip, wallet relevance:\ndecrypt_and_store_transaction
+tx --> abort : decode error or\ntxid mismatch
+bad --> stop : parse_sprout_keys
+rest --> none : original records not copied;\nselected derivation and mined-height\nfields survive in accounts and transaction data
+@enduml

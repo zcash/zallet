@@ -1,0 +1,58 @@
+@startuml
+' evidence: zallet zallet-core/src/commands/start.rs § `StartCmd`, `run_with_config`, `supervise_zallet_tasks`
+' evidence: zallet zallet-core/src/components/chain.rs § `ChainFactory`, `build`, `Chain`, `snapshot`, `broadcast_transaction`, `ChainView`
+' evidence: zallet zallet-core/src/components/database.rs § `Database`, `open`, `handle`, `DbHandle`
+' evidence: zallet zallet-core/src/components/keystore.rs § `KeyStore`, `new`, `decrypt_seed`, `unlock`
+' evidence: zallet zallet-core/src/components/sync.rs § `WalletSync`, `build_decryptor`, `spawn`
+' evidence: zallet zallet-core/src/components/sync/status.rs § `channel`, `SyncStatusWriter`, `SyncStatusReader`, `set_tip`, `ensure_available`
+' evidence: zallet zallet-core/src/components/json_rpc.rs § `JsonRpc`, `spawn`
+' evidence: zallet zallet-core/src/components/json_rpc/server.rs § `merge`
+' evidence: zallet zallet-core/src/components/json_rpc/payments.rs § `broadcast_transactions`
+' evidence: zallet zallet-core/src/components/json_rpc/methods.rs § `Rpc`, `WalletRpc`, `ensure_synced`
+' evidence: zallet zallet-core/src/components/json_rpc/methods/get_new_account.rs § `reload_keys`
+' evidence: zallet backends/zebra/src/chain.rs § `ZebraBackend`, `ZebraChain`, `ZebraChainView`
+!include ../../../engineering-tools/style.puml
+skinparam linetype polyline
+title zallet-core: components started by StartCmd, with provided and required interfaces
+
+component "zallet-zebra:\nZebraBackend, ZebraChain,\nZebraChainView" as zb #E8E8E8
+interface "ChainFactory" as IFactory
+interface "Chain, ChainView" as IChain
+zb -up- IFactory
+zb -up- IChain
+
+package "zallet-core" {
+  component "StartCmd" as start #F4B728
+  component "Database" as db
+  component "KeyStore\n[wallet build]" as ks
+  component "status::channel" as chan
+  component "WalletSync" as sync
+  component "JsonRpc" as rpc
+
+  interface "SyncStatusWriter" as IWriter
+  interface "SyncStatusReader" as IReader
+  interface "WalletDecryptorHandle" as IDec
+  chan -- IWriter
+  chan -- IReader
+  sync -- IDec
+}
+interface "Rpc; WalletRpc [wallet build]\n(JSON-RPC over HTTP, [rpc.bind set])" as IRpc
+rpc -up- IRpc
+
+start ..> IFactory : build(config)
+start ..> db : Database::open(config)
+start ..> ks : KeyStore::new(config, db)
+start ..> chan : channel(lock_threshold)
+start ..> sync : build_decryptor(), spawn(...)
+start ..> rpc : JsonRpc::spawn(...)
+
+ks ..> db : handle() → DbHandle
+sync ..> db : handle() → DbHandle, x 4
+sync ..> IWriter : set_tip(), set_fully_synced()
+sync ..> IChain : snapshot(), subtree roots
+rpc ..> db : handle() → DbHandle
+rpc ..> ks : decrypt_seed(),\nunlock(), lock()\n[wallet build]
+rpc ..> IDec : reload_keys()\n[wallet build]
+rpc ..> IReader : ensure_available()
+rpc ..> IChain : snapshot(),\nbroadcast_transaction() [external.broadcast]
+@enduml

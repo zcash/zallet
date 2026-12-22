@@ -1,0 +1,64 @@
+@startuml
+!include ../../../engineering-tools/style.puml
+title Launcher dispatch: how zallet chooses and runs a backend binary
+' evidence: zallet zallet/src/main.rs § `main` `select_backend` `scan_locator_args` `resolve_config_path` `backend_from_config` `parse_backend_name` `DEFAULT_BACKEND` `CONFIG_FILE`
+' evidence: zallet zallet/src/main.rs § `locate_backend_binary` `backend_binary_name` `EXE_SUFFIX` `dispatch` `report_spawn_error` `discover_sibling_backends`
+
+skinparam linetype polyline
+
+start
+:args = env::args_os().skip(1);
+:scan_locator_args(&args)
+~--datadir / -d, ~--config / -c
+(stops at an unconsumed ~--,
+a flag awaiting a value consumes the next token);
+:resolve_config_path(&locator, home_dir)
+datadir = ~--datadir or home_dir()/.zallet
+file = ~--config or CONFIG_FILE, joined to datadir if relative;
+if (path resolved?) then (None)
+  :backend = DEFAULT_BACKEND ("zebra");
+elseif (std::fs::read_to_string(path)) then (Err)
+  :backend = DEFAULT_BACKEND ("zebra");
+else (Ok)
+  :backend_from_config(&contents);
+  if (contents) then (not a TOML table,\nnon-string backend,\nor parse_backend_name fails)
+    :eprintln!("error: {path}: {msg}")
+    exit code 1 (ExitCode::FAILURE);
+    end
+  else (no backend key: DEFAULT_BACKEND\nstring: parse_backend_name)
+  endif
+endif
+:locate_backend_binary(&backend)
+name = backend_binary_name(backend) + EXE_SUFFIX;
+if (current_exe() Ok,\nits parent() Some,\nand parent/name exists?) then (yes)
+  :binary = sibling path;
+else (no)
+  :binary = bare name,
+  resolved through PATH;
+endif
+if (cfg(unix)?) then (yes)
+  :Command::new(binary).args(&args).exec();
+  if (exec) then (succeeds)
+    :process image replaced by zallet-<backend>
+    (same arguments, signals, stdio, exit code);
+    end
+  else (returns an error)
+    :eprintln!("error: {report_spawn_error}")
+    appends discovered zallet-* names, if any
+    exit code 1 (ExitCode::FAILURE);
+    end
+  endif
+else (no)
+  :Command::new(binary).args(&args).status();
+  if (status()) then (starting or waiting\nfor the child fails)
+    :eprintln!("error: {report_spawn_error}")
+    appends discovered zallet-* names, if any
+    exit code 1 (ExitCode::FAILURE);
+    end
+  else (child exits)
+    :exit with child's code clamped to 0..=255,
+    or 1 if the child has no code;
+    end
+  endif
+endif
+@enduml

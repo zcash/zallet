@@ -1,0 +1,37 @@
+@startuml
+!include ../../../engineering-tools/style.puml
+title Lock state of KeyStore: normal lifecycle, identity file with at least one identity
+' evidence: zallet zallet-core/src/components/keystore.rs § `KeyStore::new` `is_locked` `uses_encrypted_identities` `unlocked_until` `unlock` `unlock_on_terminal` `lock` `relock_task`
+' evidence: zallet zallet-core/src/components/json_rpc/methods/unlock_wallet.rs § `call`
+' evidence: zallet zallet-core/src/components/json_rpc/methods/lock_wallet.rs § `call`
+
+skinparam linetype polyline
+skinparam nodesep 90
+skinparam ranksep 70
+
+state "Plain identities" as Plain : encrypted_identities = None
+Plain : identities loaded
+Plain : is_locked() = false
+state "Locked" as Locked #F4B728 : encrypted_identities = Some
+Locked : identities empty
+Locked : is_locked() = true
+state "Unlocked until deadline" as Timed : identities loaded
+Timed : relock_task = Some((deadline, task))
+Timed : unlocked_until() = Some(deadline)\nwhile the task is unfinished
+state "Unlocked for the process" as Proc : identities loaded
+Proc : fresh one-shot keystore,\nno relock task
+
+[*] --> Plain : KeyStore::new\n[plain identity file]
+[*] --> Locked : KeyStore::new\n[passphrase-encrypted file]
+
+Plain --> Plain : lock() [no effect]\nwalletpassphrase:\nWalletWrongEncState,\nunlock() not called
+
+Locked --> Timed : unlock(passphrase, timeout)\n[now + timeout fits SystemTime and\npassphrase decrypts the file]
+Locked --> Locked : unlock()\n[overflow, then wrong passphrase:\nerror, no change]
+Timed --> Timed : unlock(passphrase, timeout)\n[ok: old task aborted, new deadline]\n[error: no change]
+Timed --> Locked : relock task\n[sleep(timeout) completes and the task\nacquires the identities write lock]
+Timed --> Locked : lock()
+Locked --> Proc : unlock_on_terminal()\n[fresh one-shot keystore;\nterminal passphrase decrypts the file]
+Proc --> Locked : lock()
+Proc --> [*] : process exits
+@enduml

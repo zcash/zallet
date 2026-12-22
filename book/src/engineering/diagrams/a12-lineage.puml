@@ -1,0 +1,108 @@
+@startuml
+!include ../../../engineering-tools/style.puml
+title wallet.dat record lineage: zcashd records, ZeWIF document, Zallet stores
+' evidence: zewif-zcashd-0.1.0-rc.9 src/zcashd_parser.rs § `parse` `parse_hdseed` `parse_mnemonic_phrase` `parse_wallet_keys` `parse_unified_accounts`
+' evidence: zewif-zcashd-0.1.0-rc.9 src/migrate/migrate_to_zewif.rs § `migrate_to_zewif` `set_account_birthdays` `best_block_hash`
+' evidence: zewif-zcashd-0.1.0-rc.9 src/migrate/accounts.rs § `build_accounts` `uncovered_sapling_keys` `transparent_key_route`
+' evidence: zewif-zcashd-0.1.0-rc.9 src/migrate/addresses.rs § `record_transparent_key` `attach_transparent_addresses` `attach_sapling_addresses` `attach_sprout_addresses` `attach_unified_addresses`
+' evidence: zewif-zcashd-0.1.0-rc.9 src/migrate/secrets.rs § `build_secret_store` `fallback_mnemonic_seed` `transparent_key_entry`
+' evidence: zewif-zcashd-0.1.0-rc.9 src/migrate/transactions.rs § `convert_transaction` `collect_tx_heights`
+' evidence: zewif-zcashd-0.1.0-rc.9 src/migrate/address_book.rs § `build_address_book`
+' evidence: zallet zallet-core/src/components/keystore/zewif.rs § `store_seed` `store_transparent_key` `store_sapling_key` `store_sprout_key` `store_unified_key`
+' evidence: zallet zallet-core/src/components/keystore.rs § `ext_zallet_keystore_mnemonics` `ext_zallet_keystore_legacy_seeds` `ext_zallet_keystore_standalone_transparent_keys` `ext_zallet_keystore_standalone_sapling_keys`
+' evidence: zallet zallet-core/src/commands/migrate_zcashd_wallet.rs § `mint_legacy_mnemonic` `enriched_document` `backfill_mined_heights` `register_watch_pubkeys` `log_import_report`
+' evidence: zcashd src/wallet/walletdb.cpp § `WriteBestBlock`
+' evidence: zcash_client_sqlite-0.24.0 src/zewif.rs § `import_wallet` `import_account` `register_transparent_keys` `import_transactions`
+' evidence: zcash_client_sqlite-0.24.0 src/wallet.rs § `import_standalone_transparent_pubkey_inner` `StandaloneImportConflict` `cached_transparent_receiver_address`
+left to right direction
+skinparam linetype polyline
+skinparam ranksep 90
+skinparam nodesep 14
+skinparam rectangle {
+  BackgroundColor #FFFFFF
+  BorderColor #333333
+}
+
+package "wallet.dat records" as WD {
+  rectangle "mnemonicphrase,\ncmnemonicphrase" as r_mn
+  rectangle "hdseed, chdseed" as r_hd
+  rectangle "key, ckey, wkey" as r_key
+  rectangle "watchs, cscript" as r_watch
+  rectangle "sapzkey, csapzkey" as r_sapk
+  rectangle "sapextfvk" as r_sapv
+  rectangle "sapzaddr,\nunifiedaddrmeta" as r_sapa
+  rectangle "zkey" as r_zkey
+  rectangle "unifiedaccount, unifiedfvk" as r_ua
+  rectangle "tx" as r_tx
+  rectangle "name, purpose,\nrecipientmapping" as r_ab
+}
+
+rectangle "minted 24-word mnemonic\nadded in memory: no mnemonic in\nthe store, and Legacy is an underived\nTransparentAddressSet" as minted #FFF4D6
+
+package "ZeWIF document" as ZD {
+  rectangle "seeds" as z_seeds
+  rectangle "transparent_keys" as z_tk
+  rectangle "sapling_keys" as z_sk
+  rectangle "sprout_keys" as z_spk
+  rectangle "Ufvk accounts\n(Account #N,\nUnified key)" as z_ufvk
+  rectangle "SaplingExtFvk accounts\n(one per uncovered key)" as z_sfvk
+  rectangle "Legacy account:\naddresses" as z_leg
+  rectangle "transactions" as z_tx
+  rectangle "address_book" as z_ab
+}
+
+package "Keystore tables" as KT {
+  database "ext_zallet_keystore_mnemonics" as k_mn
+  database "ext_zallet_keystore_legacy_seeds" as k_ls
+  database "ext_zallet_keystore_standalone_transparent_keys" as k_tk
+  database "ext_zallet_keystore_standalone_sapling_keys" as k_sk
+}
+
+package "Wallet tables (zcash_client_sqlite)" as WT {
+  database "accounts" as w_acc
+  database "addresses\n(derived rows, and Foreign rows for\nstandalone public keys and scripts)" as w_rcv
+  database "transactions" as w_tx
+}
+
+rectangle "discarded" as gone #E8E8E8
+
+r_mn --> z_seeds : Bip39Mnemonic\nkeyed by its fingerprint
+r_hd --> z_seeds : LegacySeed always; if no phrase,\nalso reconstructed mnemonic unless\nmnemonichdchain names another
+r_hd ..> minted : reconstruction withheld
+minted -right-> z_seeds
+r_key --> z_tk : WIF secret; omitted if\nprivate key conversion fails
+r_key --> z_leg : P2PKH address and pubkey if not\nrouted to a unified account;\ninvalid pubkey: export fails
+r_key --> z_ufvk : key or ckey address if metadata\nnames the account and\nthe pubkey matches
+r_watch --> z_leg : pubkey, script or bare address,\nunless a key record routed it;\nother scripts dropped
+r_sapk --> z_sk : spending key
+r_sapk --> z_sfvk : viewing key if not covered,\npurpose Spending
+r_sapv --> z_sfvk : viewing key if not covered,\npurpose ViewOnly
+r_sapa --> gone : address records of the viewing\naccount, else Legacy; not stored
+r_zkey --> z_spk : spending key
+r_zkey --> z_leg : Sprout address
+r_ua --> z_ufvk : Derived(fp, N); no source\nif the FVK is unclaimed
+r_tx --> z_tx : raw bytes, Orchard height, expiry;\nblock hash if non-zero and index >= 0
+r_ab --> z_ab : merged by address
+
+z_seeds --> k_mn : new row unconfirmed;\nprior confirmation kept
+z_seeds --> k_ls
+z_tk --> k_tk : under compressed\npubkey
+z_sk --> k_sk
+z_spk --> gone : counted
+z_ufvk --> w_acc : HD import if seed present,\nelse UFVK import
+z_ufvk --> w_rcv : as for Legacy
+z_sfvk --> w_acc : UFVK import,\nSapling only
+z_leg --> w_acc : anchored at 0x7FFFFFFF\n(minted seed if none)
+z_leg --> w_rcv : public key for the address owner,\nunless any account has a row;\nscripts if representable
+z_leg --> gone : Sprout addresses
+z_tx --> w_tx : verified, tried once against\ncurrent wallet state
+z_ab --> gone : entries counted,\ncontents not stored
+
+legend bottom
+  Edge label: the transformation and its condition. Grey "discarded": not stored in Zallet.
+  Sent-output metadata is ignored by the importer. Raw records not drawn (keymeta, bestblock,
+  Orchard note positions, Sapling witnesses, pool, vkey, destdata) are not stored; selected fields
+  give key scope and derivation, mined heights and note positions. The export block hash is the first
+  hash in bestblock, or zero; zcashd at the baseline writes an empty bestblock.
+endlegend
+@enduml

@@ -1,0 +1,80 @@
+@startuml
+!include ../../../engineering-tools/style.puml
+title zcashd: block connection reaches the wallet
+' evidence: zcashd src/main.cpp § `ActivateBestChain`
+' evidence: zcashd src/main.cpp § `NotifyBlockTip`
+' evidence: zcashd src/init.cpp § `BlockNotifyCallback`
+' evidence: zcashd src/validationinterface.cpp § `ThreadNotifyWallets`
+' evidence: zcashd src/validationinterface.cpp § `WALLET_NOTIFY_MAX_BLOCKS`
+' evidence: zcashd src/validationinterface.cpp § `DrainRecentlyAdded`
+' evidence: zcashd src/validationinterface.cpp § `GetBatchScanner`
+' evidence: zcashd src/validationinterface.cpp § `SyncWithWallets`
+' evidence: zcashd src/wallet/wallet.cpp § `CWallet::GetBatchScanner`
+' evidence: zcashd src/wallet/wallet.cpp § `WalletBatchScanner::SyncTransaction`
+' evidence: zcashd src/wallet/wallet.cpp § `CWallet::AddToWalletIfInvolvingMe`
+' evidence: zcashd src/wallet/wallet.cpp § `AddNotesIfInvolvingMe`
+' evidence: zcashd src/wallet/wallet.cpp § `CWallet::AddToWallet`
+' evidence: zcashd src/wallet/wallet.cpp § `CWallet::ChainTip`
+' evidence: zcashd src/wallet/wallet.cpp § `ShutdownRequested`
+' evidence: zcashd src/wallet/wallet.cpp § `CWallet::IncrementNoteWitnesses`
+' evidence: zcashd src/wallet/wallet.cpp § `CheckpointNoteCommitmentTree`
+' evidence: zcashd src/wallet/wallet.cpp § `OrchardNoteCommitmentTreeDiverged`
+' evidence: zcashd src/wallet/wallet.cpp § `CWallet::SetBestChain`
+' evidence: zcashd src/wallet/wallet.cpp § `WITNESS_WRITE_UPDATES`
+' evidence: zcashd src/wallet/wallet.h § `SetBestChainINTERNAL`
+' evidence: zcashd src/wallet/wallet.cpp § `RunSaplingMigration`
+
+participant "ActivateBestChain" as ABC
+participant "ThreadNotifyWallets\n(txnotify)" as TNW
+participant "WalletBatchScanner" as WBS
+participant "CWallet" as CW
+participant "OrchardWallet" as OW
+database "CWalletDB\n(wallet.dat)" as DB
+
+ABC -> ABC : connect blocks; publish the tip of each\nactivation step (uiInterface.NotifyBlockTip)
+opt not initial sync and -blocknotify set
+  ABC -> ABC : BlockNotifyCallback runs -blocknotify\n(independent of the wallet thread)
+end
+note over TNW : wakes every second; reads chainActive,\npcoinsTip frontiers and mempool under cs_main;\nat most WALLET_NOTIFY_MAX_BLOCKS = 1000 per cycle;\ndrains recently added mempool transactions\nwhen the chain sequence allows
+TNW -> CW : GetBatchScanner()
+CW --> TNW : new WalletBatchScanner (current Sapling IVKs)
+TNW -> WBS : AddTransaction for every transaction of the\ncollected blocks and mempool set; Flush() once
+loop each connected block h
+  loop each transaction of block h
+    TNW -> WBS : SyncTransaction(tx, &block, h)
+    WBS -> CW : AddToWalletIfInvolvingMe(tx, fUpdate=true)
+    CW -> OW : AddNotesIfInvolvingMe [NU5]
+    opt transaction involves the wallet
+      opt inserted or updated
+        CW -> DB : AddToWallet -> WriteTx
+      end
+      opt -walletnotify set
+        CW -> CW : runCommand(-walletnotify) on a detached thread
+      end
+    end
+  end
+  TNW -> CW : ChainTip(pindex, &block, oldTrees)
+  alt shutdown requested
+    CW -> CW : skip the rest of the block
+  else
+  CW -> CW : IncrementNoteWitnesses\n(witness cache, at most 100 entries)
+  opt NU5 active and Orchard updates enabled
+    CW -> OW : CheckpointNoteCommitmentTree(h);\nAppendNoteCommitments
+    opt root differs from the block's Orchard root
+      CW -> CW : OrchardNoteCommitmentTreeDiverged;\nrequest shutdown
+    end
+  end
+  opt 10,000 updates or 10 minutes since the last SetBestChain attempt
+    group attempted BDB transaction (SetBestChainINTERNAL); aborts on a failed write
+      CW -> DB : WriteTx for transactions with Sprout or Sapling\nnote data; WriteOrchardWitnesses,\nWriteWitnessCacheSize, WriteBestBlock
+    end
+  end
+  opt block newer than min(nMaxTipAge, 3 hours)
+    CW -> CW : RunSaplingMigration(h)\n(returns unless Sapling is active\nand the migration is enabled)
+  end
+  end
+end
+loop each drained mempool transaction
+  TNW -> WBS : SyncTransaction(tx, NULL, tip+1)
+end
+@enduml

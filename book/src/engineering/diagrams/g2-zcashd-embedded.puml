@@ -1,0 +1,75 @@
+@startuml
+!include ../../../engineering-tools/style.puml
+title zcashd: the wallet embedded in the node process
+
+' evidence: zcashd src/validationinterface.cpp § `ThreadNotifyWallets`
+' evidence: zcashd src/validationinterface.cpp § `SyncWithWallets`
+' evidence: zcashd src/wallet/wallet.cpp § `WalletBatchScanner::SyncTransaction`
+' evidence: zcashd src/wallet/wallet.cpp § `CWallet::ChainTip`
+' evidence: zcashd src/wallet/wallet.cpp § `ScanForWalletTransactions`
+' evidence: zcashd src/wallet/wallet.cpp § `CMerkleTx::GetDepthInMainChain`
+' evidence: zcashd src/wallet/wallet.cpp § `mempool`
+' evidence: zcashd src/wallet/wallet.cpp § `pcoinsTip`
+' evidence: zcashd src/wallet/wallet.cpp § `ReadBlockFromDisk`
+' evidence: zcashd src/wallet/wallet.cpp § `CMerkleTx::AcceptToMemoryPool`
+' evidence: zcashd src/wallet/wallet.cpp § `CWalletTx::RelayWalletTransaction`
+' evidence: zcashd src/wallet/wallet.cpp § `CWallet::ResendWalletTransactions`
+' evidence: zcashd src/main.cpp § `Broadcast`
+' evidence: zcashd src/rpc/server.cpp § `StartRPC`
+' evidence: zcashd src/asyncrpcqueue.h § `AsyncRPCQueue`
+' evidence: zcashd src/wallet/rpcwallet.cpp § `addOperation`
+' evidence: zcashd src/wallet/asyncrpcoperation_sendmany.cpp § `PrepareTransaction`
+' evidence: zcashd src/wallet/asyncrpcoperation_sendmany.cpp § `ApproveAndBuild`
+' evidence: zcashd src/wallet/wallet_tx_builder.cpp § `FindSpendableInputs`
+' evidence: zcashd src/wallet/wallet_tx_builder.cpp § `GetSaplingNoteWitnesses`
+' evidence: zcashd src/wallet/walletdb.h § `CWalletDB`
+' evidence: zcashd src/wallet/wallet.cpp § `DEFAULT_WALLET_DAT`
+' evidence: zcashd src/net.cpp § `RelayTransaction`
+
+skinparam linetype polyline
+
+node "zcashd process" {
+  package "RPC server" {
+    component AsyncRPCQueue
+  }
+  package "wallet (ENABLE_WALLET)" {
+    component rpcwallet <<RPC table>>
+    component AsyncRPCOperation_sendmany as sendop
+    component WalletTxBuilder
+    component TransactionEffects
+    component WalletBatchScanner
+    component CWallet $ACCENT
+    component "CWalletTx (CMerkleTx)" as wtx
+    component CWalletDB
+  }
+  package "node" {
+    component ThreadNotifyWallets
+    component net
+    component chainActive
+    component pcoinsTip
+    component "block files" as blocks
+    component mempool
+  }
+}
+database "wallet.dat" as walletdat
+
+rpcwallet -up-> AsyncRPCQueue : addOperation
+AsyncRPCQueue --> sendop : main
+sendop --> WalletTxBuilder : PrepareTransaction
+sendop --> TransactionEffects : ApproveAndBuild
+WalletTxBuilder --> CWallet : FindSpendableInputs
+TransactionEffects --> CWallet : GetSaplingNoteWitnesses\nGetSproutNoteWitnesses
+ThreadNotifyWallets -up-> WalletBatchScanner : SyncWithWallets ->\nSyncTransaction
+WalletBatchScanner --> CWallet : AddToWalletIfInvolvingMe
+ThreadNotifyWallets -up-> CWallet : ChainTip\n(via CMainSignals)
+net -up-> CWallet : SendMessages: Broadcast ->\nResendWalletTransactions
+CWallet --> wtx : mapWallet
+CWallet --> CWalletDB : Write* / Erase*
+CWallet --> chainActive : ScanForWalletTransactions
+CWallet --> pcoinsTip : Get*AnchorAt
+CWallet --> blocks : ReadBlockFromDisk
+wtx --> chainActive : GetDepthInMainChain
+wtx --> mempool : exists /\nAcceptToMemoryPool
+wtx --> net : RelayWalletTransaction ->\nRelayTransaction
+CWalletDB --> walletdat : Db::put / get / del
+@enduml
