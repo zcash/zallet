@@ -385,10 +385,6 @@ criteria = "safe-to-deploy"
 version = "0.1.4"
 criteria = "safe-to-deploy"
 
-[[exemptions.deadpool-sqlite]]
-version = "0.9.0"
-criteria = "safe-to-deploy"
-
 [[exemptions.deadpool-sync]]
 version = "0.1.4"
 criteria = "safe-to-deploy"
