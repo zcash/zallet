@@ -8,14 +8,12 @@ use pczt::Pczt;
 use pczt::roles::signer::{Error as SignerError, Signer, extract_orchard_spend_auth_signatures};
 use rand::{rand_core::UnwrapErr, rngs::SysRng};
 use schemars::JsonSchema;
-use secrecy::ExposeSecret;
 use serde::Serialize;
-use zcash_keys::keys::UnifiedSpendingKey;
 use zcash_keys::keys::transparent::{NonHardenedChildIndex, TransparentKeyScope};
 
 use super::pczt_common::{
     PROP_ADDRESS_INDEX, PROP_PRIVACY_POLICY, PROP_SCOPE, decode_key_scope, decode_pczt_base64,
-    encode_pczt_base64, read_signing_hints,
+    encode_pczt_base64, read_signing_hints, spending_key_for_hints,
 };
 use zcash_protocol::consensus::Parameters as _;
 
@@ -233,30 +231,7 @@ pub(crate) async fn call(
     // than a server fault.
     let usk = match &hints {
         None => None,
-        Some(hints) => match keystore.decrypt_seed(&hints.seed_fp).await {
-            Ok(seed) => Some(
-                UnifiedSpendingKey::from_seed(params, seed.expose_secret(), hints.account_idx)
-                    .map_err(|e| {
-                        LegacyCode::InvalidAddressOrKey.with_message(fl!(
-                            "err-pczt-derive-spending-key",
-                            error = e.to_string()
-                        ))
-                    })?,
-            ),
-            Err(e)
-                if matches!(e.kind(), crate::error::ErrorKind::Generic)
-                    && e.to_string() == "Wallet is locked" =>
-            {
-                return Err(LegacyCode::WalletUnlockNeeded.with_message(e.to_string()));
-            }
-            Err(e) => {
-                tracing::info!(
-                    "Seed named by the PCZT's signing hints is not in this wallet; \
-                     leaving all inputs unsigned: {e}"
-                );
-                None
-            }
-        },
+        Some(hints) => spending_key_for_hints(params, &keystore, hints).await?,
     };
 
     let mut signer = Signer::new(pczt, params.network_type()).map_err(PcztError::SignerInit)?;

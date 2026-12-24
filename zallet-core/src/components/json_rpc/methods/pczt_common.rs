@@ -15,12 +15,19 @@ use zcash_protocol::consensus::{BranchId, OrchardProtocolRevision};
 use zip32::{AccountId, fingerprint::SeedFingerprint};
 
 use super::pczt_error::PcztError;
+#[cfg(zallet_build = "wallet")]
+use crate::{components::keystore::KeyStore, network::Network};
 use crate::{
     components::{
         chain::{Chain, ChainView},
         json_rpc::server::LegacyCode,
     },
     fl,
+};
+#[cfg(zallet_build = "wallet")]
+use {
+    pczt::roles::updater::Updater, sapling::zip32::ExtendedSpendingKey, secrecy::ExposeSecret,
+    zcash_keys::keys::UnifiedSpendingKey,
 };
 
 /// Maximum size, in bytes, accepted for a base64-encoded PCZT.
@@ -138,6 +145,126 @@ pub(super) fn read_signing_hints(pczt: &Pczt) -> RpcResult<Option<SigningHints>>
         seed_fp,
         account_idx,
     }))
+}
+
+/// Derives the unified spending key named by a PCZT's signing hints.
+///
+/// Returns `None` when this wallet does not hold the named seed: the PCZT was
+/// created by another wallet, which is the multi-party case rather than a
+/// server fault. A locked wallet is an error, because the caller can fix it.
+#[cfg(zallet_build = "wallet")]
+pub(super) async fn spending_key_for_hints(
+    params: &Network,
+    keystore: &KeyStore,
+    hints: &SigningHints,
+) -> RpcResult<Option<UnifiedSpendingKey>> {
+    match keystore.decrypt_seed(&hints.seed_fp).await {
+        Ok(seed) => UnifiedSpendingKey::from_seed(params, seed.expose_secret(), hints.account_idx)
+            .map(Some)
+            .map_err(|e| {
+                LegacyCode::InvalidAddressOrKey
+                    .with_message(fl!("err-pczt-derive-spending-key", error = e.to_string()))
+            }),
+        // TODO: Improve internal error types.
+        //       https://github.com/zcash/zallet/issues/256
+        Err(e)
+            if matches!(e.kind(), crate::error::ErrorKind::Generic)
+                && e.to_string() == "Wallet is locked" =>
+        {
+            Err(LegacyCode::WalletUnlockNeeded.with_message(e.to_string()))
+        }
+        Err(e) => {
+            tracing::info!("Seed named by the PCZT's signing hints is not in this wallet: {e}");
+            Ok(None)
+        }
+    }
+}
+
+/// Whether any Sapling spend in the PCZT still lacks the proof generation key
+/// that the Prover role requires.
+///
+/// The key is not readable from the encoded PCZT, only from the parsed Sapling
+/// bundle the Updater role exposes, so this runs a read-only update on a copy.
+#[cfg(zallet_build = "wallet")]
+pub(super) fn lacks_sapling_proof_generation_keys(pczt: &Pczt) -> Result<bool, PcztError> {
+    if pczt.sapling().spends().is_empty() {
+        return Ok(false);
+    }
+
+    let mut lacking = false;
+    Updater::new(pczt.clone())?
+        .update_sapling_with(|updater| {
+            lacking = updater
+                .bundle()
+                .spends()
+                .iter()
+                .any(|spend| spend.proof_generation_key().is_none());
+            Ok(())
+        })
+        .map_err(PcztError::SaplingProofKeys)?;
+
+    Ok(lacking)
+}
+
+/// Records the Sapling proof generation key on every spend of a note that
+/// `extsk` can spend, so the Prover role can create the spend proofs.
+///
+/// A PCZT built from a proposal carries only the account's ZIP 32 path on each
+/// Sapling spend, which does not say whether the note was received under the
+/// external key or the internal (change) key. The two have the same `ak` but a
+/// different `nsk`, so the scope is recovered per spend by checking which
+/// full viewing key reproduces the spend's nullifier. Setting the external key
+/// on a change-note spend would prove, and then be rejected by the Signer.
+///
+/// Spends that already carry a key (dummy spends, or ones another party filled
+/// in) and spends of notes that belong to neither scope are left unchanged.
+#[cfg(zallet_build = "wallet")]
+pub(super) fn add_sapling_proof_generation_keys(
+    pczt: Pczt,
+    extsk: &ExtendedSpendingKey,
+) -> Result<Pczt, PcztError> {
+    let external_fvk = extsk.to_diversifiable_full_viewing_key().fvk().clone();
+    // `derive_internal` fails only if the internal incoming viewing key is zero,
+    // in which case no note can have been received under it.
+    let internal = extsk.derive_internal().map(|internal| {
+        (
+            internal.to_diversifiable_full_viewing_key().fvk().clone(),
+            internal.expsk().proof_generation_key(),
+        )
+    });
+
+    Ok(Updater::new(pczt)?
+        .update_sapling_with(|mut updater| {
+            let keys = updater
+                .bundle()
+                .spends()
+                .iter()
+                .enumerate()
+                .filter(|(_, spend)| spend.proof_generation_key().is_none())
+                .filter_map(|(index, spend)| {
+                    internal
+                        .as_ref()
+                        .filter(|(fvk, _)| spend.verify_nullifier(Some(fvk)).is_ok())
+                        .map(|(_, key)| key.clone())
+                        .or_else(|| {
+                            spend
+                                .verify_nullifier(Some(&external_fvk))
+                                .is_ok()
+                                .then(|| extsk.expsk().proof_generation_key())
+                        })
+                        .map(|key| (index, key))
+                })
+                .collect::<Vec<_>>();
+
+            for (index, key) in keys {
+                updater
+                    .update_spend_with(index, |mut spend| spend.set_proof_generation_key(key))?;
+            }
+
+            Ok(())
+        })
+        .map_err(PcztError::SaplingProofKeys)?
+        .finish())
 }
 
 /// The proprietary-field key under which `zcash_client_backend` records its
@@ -323,6 +450,267 @@ pub(super) fn encode_pczt_base64(pczt: Pczt) -> Result<String, ErrorObjectOwned>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(zallet_build = "wallet")]
+    mod sapling_proof_generation_keys {
+        use incrementalmerkletree::{Position, Retention};
+        use pczt::roles::{
+            creator::Creator, io_finalizer::IoFinalizer, prover::Prover, signer::Signer,
+            tx_extractor::TransactionExtractor,
+        };
+        use proptest::prelude::*;
+        use rand::{rand_core::UnwrapErr, rngs::SysRng};
+        use sapling::{Note, Rseed, value::NoteValue, zip32::DiversifiableFullViewingKey};
+        use shardtree::{ShardTree, store::memory::MemoryShardStore};
+        use zcash_primitives::transaction::{
+            builder::{BuildConfig, Builder, BundlePadding, PcztResult},
+            fees::zip317,
+        };
+        use zcash_protocol::{
+            consensus::{BlockHeight, NetworkType, NetworkUpgrade},
+            local_consensus::LocalNetwork,
+            memo::MemoBytes,
+            value::{COIN, Zatoshis},
+        };
+        use zip32::Scope;
+
+        use super::super::*;
+
+        /// The height the test transactions are built for. It is far enough
+        /// above the Canopy activation height in [`network`] that the ZIP 212
+        /// grace period is over, which a PCZT with Sapling outputs requires.
+        const TARGET_HEIGHT: u32 = 1_000_000;
+
+        /// The SLIP 44 coin type of the test network.
+        const COIN_TYPE: u32 = 1;
+
+        /// The depth of the shards in the test note commitment tree.
+        const SHARD_HEIGHT: u8 = 16;
+
+        /// The number of checkpoints the test note commitment tree retains.
+        const MAX_CHECKPOINTS: usize = 1;
+
+        /// The identifier of the test tree's only checkpoint.
+        const CHECKPOINT: u32 = 0;
+
+        /// The value of each spent note, in zatoshis.
+        const NOTE_VALUE: u64 = COIN;
+
+        /// A network with every upgrade that Sapling spending needs active.
+        fn network() -> LocalNetwork {
+            let upgrades = [
+                NetworkUpgrade::Overwinter,
+                NetworkUpgrade::Sapling,
+                NetworkUpgrade::Blossom,
+                NetworkUpgrade::Heartwood,
+                NetworkUpgrade::Canopy,
+                NetworkUpgrade::Nu5,
+            ];
+            LocalNetwork::new(&upgrades.map(|upgrade| (upgrade, BlockHeight::from_u32(1))))
+                .expect("the activation heights are in activation order")
+        }
+
+        /// The viewing key that receives notes under `scope`.
+        fn scoped_dfvk(extsk: &ExtendedSpendingKey, scope: Scope) -> DiversifiableFullViewingKey {
+            match scope {
+                Scope::External => extsk.to_diversifiable_full_viewing_key(),
+                Scope::Internal => extsk
+                    .derive_internal()
+                    .expect("the test keys have an internal key")
+                    .to_diversifiable_full_viewing_key(),
+            }
+        }
+
+        /// Builds a PCZT that spends one Sapling note per entry of `scopes`,
+        /// each received by `extsk` under that scope, into a single Sapling
+        /// change output. As with a PCZT built from a proposal, no spend
+        /// carries a proof generation key.
+        fn pczt_spending(extsk: &ExtendedSpendingKey, scopes: &[Scope]) -> Pczt {
+            let notes = scopes
+                .iter()
+                .zip(0u8..)
+                .map(|(scope, tag)| {
+                    let dfvk = scoped_dfvk(extsk, *scope);
+                    let note = Note::from_parts(
+                        dfvk.default_address().1,
+                        NoteValue::from_raw(NOTE_VALUE),
+                        Rseed::AfterZip212([tag; 32]),
+                    );
+                    (dfvk, note)
+                })
+                .collect::<Vec<_>>();
+
+            let mut tree =
+                ShardTree::<_, { sapling::NOTE_COMMITMENT_TREE_DEPTH }, SHARD_HEIGHT>::new(
+                    MemoryShardStore::<sapling::Node, u32>::empty(),
+                    MAX_CHECKPOINTS,
+                );
+            for (_, note) in &notes {
+                tree.append(sapling::Node::from_cmu(&note.cmu()), Retention::Marked)
+                    .unwrap();
+            }
+            tree.checkpoint(CHECKPOINT).unwrap();
+            let paths = (0u64..)
+                .zip(&notes)
+                .map(|(position, _)| {
+                    tree.witness_at_checkpoint_depth(Position::from(position), 0)
+                        .unwrap()
+                        .unwrap()
+                })
+                .collect::<Vec<_>>();
+            let anchor = paths[0].root(sapling::Node::from_cmu(&notes[0].1.cmu()));
+
+            let mut builder = Builder::new(
+                network(),
+                BlockHeight::from_u32(TARGET_HEIGHT),
+                BuildConfig::Standard {
+                    sapling_anchor: Some(anchor.into()),
+                    orchard_anchor: None,
+                    ironwood_anchor: None,
+                    orchard_padding: BundlePadding::DEFAULT,
+                    ironwood_padding: BundlePadding::DEFAULT,
+                },
+            );
+            for ((dfvk, note), path) in notes.into_iter().zip(paths) {
+                builder
+                    .add_sapling_spend::<zip317::FeeRule>(dfvk.fvk().clone(), note, path)
+                    .unwrap();
+            }
+            let fee_rule = zip317::FeeRule::standard();
+            let fee = builder.get_fee(&fee_rule).unwrap();
+            let total = (Zatoshis::const_from_u64(NOTE_VALUE) * scopes.len()).unwrap();
+            builder
+                .add_sapling_output::<zip317::FeeRule>(
+                    None,
+                    scoped_dfvk(extsk, Scope::Internal).default_address().1,
+                    (total - fee).unwrap(),
+                    MemoBytes::empty(),
+                )
+                .unwrap();
+            let PcztResult { pczt_parts, .. } = builder
+                .build_for_pczt(UnwrapErr(SysRng), &fee_rule)
+                .unwrap();
+
+            IoFinalizer::new(Creator::build_from_parts(pczt_parts).unwrap())
+                .finalize_io(UnwrapErr(SysRng))
+                .unwrap()
+        }
+
+        /// Whether each Sapling spend's nullifier is consistent with the proof
+        /// generation key recorded on that spend, which is the check the Signer
+        /// role applies. A spend with no key recorded fails it.
+        fn spends_with_consistent_keys(pczt: Pczt) -> Vec<bool> {
+            let mut consistent = vec![];
+            Updater::new(pczt)
+                .unwrap()
+                .update_sapling_with(|updater| {
+                    consistent = updater
+                        .bundle()
+                        .spends()
+                        .iter()
+                        .map(|spend| spend.verify_nullifier(None).is_ok())
+                        .collect();
+                    Ok(())
+                })
+                .unwrap();
+            consistent
+        }
+
+        fn arb_extsk() -> impl Strategy<Value = ExtendedSpendingKey> {
+            any::<[u8; 32]>().prop_filter_map("seed yields no usable Sapling key", |seed| {
+                ExtendedSpendingKey::master(&seed).filter(|extsk| extsk.derive_internal().is_some())
+            })
+        }
+
+        fn arb_scopes() -> impl Strategy<Value = Vec<Scope>> {
+            // Enough spends to cover every ordering of the two scopes.
+            const MAX_SPENDS: usize = 4;
+            prop::collection::vec(
+                prop_oneof![Just(Scope::External), Just(Scope::Internal)],
+                1..=MAX_SPENDS,
+            )
+        }
+
+        proptest! {
+            #[test]
+            fn every_spend_gets_the_key_of_its_scope(
+                extsk in arb_extsk(),
+                scopes in arb_scopes(),
+            ) {
+                let pczt = pczt_spending(&extsk, &scopes);
+                prop_assert!(lacks_sapling_proof_generation_keys(&pczt).unwrap());
+                prop_assert_eq!(
+                    spends_with_consistent_keys(pczt.clone()),
+                    vec![false; scopes.len()]
+                );
+
+                let pczt = add_sapling_proof_generation_keys(pczt, &extsk).unwrap();
+                prop_assert!(!lacks_sapling_proof_generation_keys(&pczt).unwrap());
+                prop_assert_eq!(
+                    spends_with_consistent_keys(pczt.clone()),
+                    vec![true; scopes.len()]
+                );
+
+                // Keys that are already recorded are kept as they are.
+                let again = add_sapling_proof_generation_keys(pczt.clone(), &extsk).unwrap();
+                prop_assert_eq!(again.serialize().unwrap(), pczt.serialize().unwrap());
+            }
+
+            #[test]
+            fn spends_of_another_key_are_left_unchanged(
+                extsk in arb_extsk(),
+                other in arb_extsk(),
+                scopes in arb_scopes(),
+            ) {
+                prop_assume!(extsk != other);
+                let pczt = pczt_spending(&extsk, &scopes);
+
+                let updated = add_sapling_proof_generation_keys(pczt.clone(), &other).unwrap();
+                prop_assert_eq!(updated.serialize().unwrap(), pczt.serialize().unwrap());
+            }
+        }
+
+        #[test]
+        fn pczt_without_sapling_spends_lacks_no_keys() {
+            let pczt = Creator::new(BranchId::Nu5.into(), TARGET_HEIGHT, COIN_TYPE, None, None)
+                .unwrap()
+                .build()
+                .unwrap();
+
+            assert!(!lacks_sapling_proof_generation_keys(&pczt).unwrap());
+        }
+
+        /// A PCZT spending a received note and a change note proves, signs and
+        /// extracts once the keys are added. With the external key on the
+        /// change-note spend it would prove and then fail to sign.
+        #[test]
+        fn external_and_change_note_spends_prove_sign_and_extract() {
+            let extsk = ExtendedSpendingKey::master(&[0; 32]).unwrap();
+            let scopes = [Scope::External, Scope::Internal];
+            let pczt =
+                add_sapling_proof_generation_keys(pczt_spending(&extsk, &scopes), &extsk).unwrap();
+
+            let prover = sapling_prover();
+            let pczt = Prover::new(pczt)
+                .unwrap()
+                .create_sapling_proofs(UnwrapErr(SysRng), prover, prover)
+                .unwrap()
+                .finish();
+
+            let mut signer = Signer::new(pczt, NetworkType::Regtest).unwrap();
+            for index in 0..scopes.len() {
+                signer
+                    .sign_sapling(UnwrapErr(SysRng), index, extsk.expsk().ask())
+                    .unwrap();
+            }
+
+            let (spend_vk, output_vk) = sapling_verifying_keys();
+            TransactionExtractor::new(signer.finish())
+                .with_sapling(spend_vk, output_vk)
+                .extract(UnwrapErr(SysRng))
+                .unwrap();
+        }
+    }
 
     #[test]
     fn key_scope_round_trips() {
