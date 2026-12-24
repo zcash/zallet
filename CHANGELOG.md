@@ -26,6 +26,22 @@ be considered breaking changes.
 
 ## [Unreleased]
 
+### Added
+
+- A `[zinder]` configuration section. Its `wallet_query_endpoint` option names
+  the Zinder wallet-query origin that the `zallet-zinder` backend connects to.
+  It must be an `http` or `https` origin: a value with credentials, a path, a
+  query, or a fragment is rejected when the configuration loads.
+- Source builds can select `backend = "zinder"` to run the native
+  `zallet-zinder` backend, which syncs from and submits wallet transactions
+  through a Zinder 1.0.0-beta.1 native endpoint (contract revision 1). Zinder
+  0.x endpoints are not supported.
+  The Zinder deployment must retain full blocks, such as the `wallet` preset
+  with `storage.full_blocks = true`. Upgrade the backend and its Zinder
+  deployment together. If Zinder reports a condition that needs an operator,
+  such as a network upgrade it cannot decode, `zallet start` exits with Zinder's
+  message instead of retrying. Release packaging remains unchanged.
+
 ### Changed
 
 - `migrate-zcashd-wallet` now creates an account for each Sapling key that
@@ -73,6 +89,10 @@ be considered breaking changes.
 - Keys imported, accounts created or recovered, and rescans requested while the
   wallet is at the chain tip are now scanned right away. Previously the recent
   blocks they needed were not scanned until the next block arrived.
+- Zallet keeps running when its chain source becomes unreachable while it
+  catches up at startup, recovers history, completes transaction details, or
+  resolves a reorg, and resumes once the source is back. Previously each case
+  shut the wallet down.
 
 ## [0.1.0-beta.5] - 2026-12-17
 

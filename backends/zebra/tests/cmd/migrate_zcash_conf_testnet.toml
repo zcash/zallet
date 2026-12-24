@@ -33,5 +33,7 @@ user = "alice"
 
 [sync]
 
+[zinder]
+
 """
 stderr = "..."
