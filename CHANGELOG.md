@@ -89,6 +89,10 @@ be considered breaking changes.
 - Keys imported, accounts created or recovered, and rescans requested while the
   wallet is at the chain tip are now scanned right away. Previously the recent
   blocks they needed were not scanned until the next block arrived.
+- Zallet keeps running when its chain source becomes unreachable while it
+  catches up at startup, recovers history, completes transaction details, or
+  resolves a reorg, and resumes once the source is back. Previously each case
+  shut the wallet down.
 
 ## [0.1.0-beta.5] - 2026-12-17
 

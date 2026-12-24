@@ -1461,6 +1461,8 @@ mod tests {
         /// Shared with every clone, so a test can advance the tip a caller's later
         /// snapshots see while an earlier snapshot keeps the tip it was taken at.
         tip: Arc<AtomicU32>,
+        /// Shared with every clone: how many more snapshots fail as unavailable.
+        outage: Arc<AtomicU32>,
         before_tree_state: Option<TreeStateHook>,
         #[cfg(not(feature = "spend-index"))]
         missing_address_history_transaction: Option<TxId>,
@@ -1472,6 +1474,7 @@ mod tests {
                 params: super::Network::Consensus(Network::MainNetwork),
                 upgrades,
                 tip: Arc::new(AtomicU32::new(tip)),
+                outage: Arc::new(AtomicU32::new(0)),
                 before_tree_state: None,
                 #[cfg(not(feature = "spend-index"))]
                 missing_address_history_transaction: None,
@@ -1482,6 +1485,17 @@ mod tests {
         pub(crate) fn before_tree_state(mut self, hook: TreeStateHook) -> Self {
             self.before_tree_state = Some(hook);
             self
+        }
+
+        /// Fails the next `snapshots` snapshots as [`ChainError::Unavailable`].
+        pub(crate) fn with_outage(self, snapshots: u32) -> Self {
+            self.outage.store(snapshots, Ordering::SeqCst);
+            self
+        }
+
+        /// How many more snapshots will fail because of [`Self::with_outage`].
+        pub(crate) fn remaining_outage(&self) -> u32 {
+            self.outage.load(Ordering::SeqCst)
         }
 
         /// Moves the tip that later snapshots see; existing snapshots are unaffected.
@@ -1541,6 +1555,14 @@ mod tests {
         }
 
         async fn snapshot(&self) -> Result<Self::View, ChainError> {
+            let in_outage =
+                self.outage
+                    .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |remaining| {
+                        remaining.checked_sub(1)
+                    });
+            if in_outage.is_ok() {
+                return Err(ChainError::unavailable("mock chain outage"));
+            }
             Ok(MockChainView {
                 tip: ChainBlock {
                     height: BlockHeight::from_u32(self.tip.load(Ordering::SeqCst)),
