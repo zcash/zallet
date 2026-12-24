@@ -488,8 +488,7 @@ async fn initialize<C: Chain>(
     // `steady_state` task).
     let (current_tip, starting_boundary) = loop {
         // Notify the wallet of the current chain tip.
-        let chain_view = chain.snapshot().await.map_err(SyncError::Chain)?;
-        let current_tip = chain_view.tip().await.map_err(SyncError::Chain)?;
+        let (chain_view, current_tip) = capture_view(chain).await?;
         info!("Latest block height is {}", current_tip.height());
         db_data.update_chain_tip(current_tip.height())?;
         status.set_tip(current_tip.height());
@@ -627,6 +626,29 @@ fn is_retryable(error: &SyncError) -> bool {
         error,
         SyncError::Chain(ChainError::Unavailable(_) | ChainError::ViewExpired(_))
     )
+}
+
+/// Captures a view of the chain and its tip, waiting while the chain source is unavailable.
+///
+/// Any sync task that exits shuts the wallet down, so a chain source that restarts must not
+/// surface here as an error.
+async fn capture_view<C: Chain>(chain: &C) -> Result<(C::View, ChainBlock), SyncError> {
+    loop {
+        let captured = async {
+            let chain_view = chain.snapshot().await?;
+            let tip = chain_view.tip().await?;
+            Ok((chain_view, tip))
+        }
+        .await
+        .map_err(SyncError::Chain);
+        match captured {
+            Err(error) if is_retryable(&error) => {
+                warn!("Chain source is unavailable, retrying: {error}");
+                time::sleep(REORG_RETRY_BACKOFF).await;
+            }
+            captured => return captured,
+        }
+    }
 }
 
 /// How far back to step each time the wallet's recorded history is found to be off the
@@ -1053,8 +1075,17 @@ async fn steady_state<C: Chain>(
                             }
                         })?,
                     );
-                    let chain_view = chain.snapshot().await.map_err(SyncError::Chain)?;
-                    let fork_point = locate_fork_point(&chain_view, db_data, candidate_tip).await?;
+                    let (chain_view, _) = capture_view(&chain).await?;
+                    let fork_point =
+                        match locate_fork_point(&chain_view, db_data, candidate_tip).await {
+                            // `prev_tip` is unchanged, so the next pass finds the conflict again.
+                            Err(error) if is_retryable(&error) => {
+                                warn!("Chain view expired during the fork-point search: {error}");
+                                time::sleep(REORG_RETRY_BACKOFF).await;
+                                continue;
+                            }
+                            located => located?,
+                        };
                     // Enter the recovering (safe-mode) state for the rewind and rescan;
                     // `steady_state_iteration` clears it once we reach the chain tip again.
                     // The wallet may only be able to rewind below the fork point, so resume
@@ -1384,7 +1415,7 @@ async fn recover_history<C: Chain>(
             // down.
             let mut attempt = 0;
             let outcome = loop {
-                let chain_view = chain.snapshot().await.map_err(SyncError::Chain)?;
+                let (chain_view, _) = capture_view(&chain).await?;
                 let admitted_scan = reconfiguration.admit_block_scan().await;
                 let scan_result = steps::scan_blocks(
                     chain_view,
@@ -1573,7 +1604,7 @@ async fn data_requests<C: Chain>(
     loop {
         data_request_signal.notified().await;
 
-        let chain_view = chain.snapshot().await.map_err(SyncError::Chain)?;
+        let (chain_view, view_tip) = capture_view(&chain).await?;
 
         let requests = db_data.transaction_data_requests()?;
         if requests.is_empty() {
@@ -1581,7 +1612,7 @@ async fn data_requests<C: Chain>(
             continue;
         }
 
-        let view_tip = chain_view.tip().await.map_err(SyncError::Chain)?.height();
+        let view_tip = view_tip.height();
         info!("{} transaction data requests to service", requests.len());
         for request in requests {
             match request {
@@ -1658,17 +1689,18 @@ async fn data_requests<C: Chain>(
                         }
                         Ok(SpendStatus::SpentBy(txid)) => {
                             info!("Recovering spend of {outpoint:?} by {txid}");
-                            if let Some(tx) = chain_view
-                                .get_transaction(txid)
-                                .await
-                                .map_err(SyncError::Chain)?
-                            {
-                                decrypt_and_store_transaction(
+                            match chain_view.get_transaction(txid).await {
+                                Ok(Some(tx)) => decrypt_and_store_transaction(
                                     params,
                                     db_data,
                                     tx.inner(),
                                     tx.mined_height(),
-                                )?;
+                                )?,
+                                Ok(None) => {}
+                                Err(e @ ChainError::InvalidData(_)) => {
+                                    return Err(SyncError::Chain(e));
+                                }
+                                Err(e) => warn!("Failed to fetch {txid} (will retry): {e}"),
                             }
                         }
                         Ok(SpendStatus::SpentSpenderUnknown) => {
@@ -1708,22 +1740,27 @@ mod tests {
 
     use super::{
         ChainError, PendingWalletSyncTasks, SyncError, TREE_RECOVERY_LADDER, TreeRecovery,
-        WalletSync, WalletSyncReconfiguration, is_retryable, is_tree_divergence, resume_point,
-        rewind_step, select_initial_scan_range, select_near_tip_scan_range, status, steady_state,
-        tree_recovery_target,
+        WalletSync, WalletSyncReconfiguration, data_requests, is_retryable, is_tree_divergence,
+        recover_history, resume_point, rewind_step, select_initial_scan_range,
+        select_near_tip_scan_range, status, steady_state, tree_recovery_target,
     };
     use crate::{
         components::{
             TaskHandle,
-            chain::{ChainBlock, MockChain},
+            chain::{Chain, ChainBlock, MockChain},
             database::Database,
         },
         config::ZalletConfig,
         error::{Error, ErrorKind},
     };
+    use secrecy::SecretVec;
     use shardtree::error::{QueryError, ShardTreeError};
     use tokio::sync::Notify;
-    use zcash_client_backend::data_api::scanning::{ScanPriority, ScanRange};
+    use zcash_client_backend::data_api::{
+        AccountBirthday, WalletWrite,
+        chain::ChainState,
+        scanning::{ScanPriority, ScanRange},
+    };
     use zcash_primitives::block::BlockHash;
     use zcash_protocol::{ShieldedPool, consensus::BlockHeight};
 
@@ -2187,6 +2224,104 @@ mod tests {
             join_result.is_err(),
             "aborted steady_state task must not complete normally: {join_result:?}",
         );
+    }
+
+    /// Waits until `chain`'s outage has passed, failing if `task` ends during it.
+    async fn assert_outlives_outage(
+        chain: &MockChain,
+        task: impl Future<Output = Result<(), SyncError>>,
+    ) {
+        let recovered = async {
+            while chain.remaining_outage() > 0 {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        };
+        tokio::select! {
+            biased;
+            () = recovered => {}
+            outcome = task => panic!("the task ended during the outage: {outcome:?}"),
+            () = tokio::time::sleep(Duration::from_secs(10)) => panic!("the task stopped retrying"),
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    #[expect(
+        clippy::await_holding_invalid_type,
+        reason = "the test stands in for the data-requests task, which retains its pooled \
+                  connection; nothing else uses this pool"
+    )]
+    async fn data_requests_outlive_a_chain_source_outage() {
+        crate::i18n::load_languages(&[]);
+        let datadir = tempfile::tempdir().expect("creates temporary data directory");
+        let config = ZalletConfig {
+            datadir: Some(datadir.path().to_path_buf()),
+            ..Default::default()
+        };
+        let database = Database::open(&config).await.expect("creates a database");
+        let mut db_data = database.handle().await.expect("opens the wallet database");
+        let chain = MockChain::reporting(Vec::new(), 100).with_outage(2);
+        let data_request_signal = std::sync::Arc::new(Notify::new());
+        data_request_signal.notify_one();
+
+        assert_outlives_outage(
+            &chain,
+            data_requests(
+                chain.clone(),
+                chain.params(),
+                db_data.as_mut(),
+                data_request_signal,
+            ),
+        )
+        .await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    #[expect(
+        clippy::await_holding_invalid_type,
+        reason = "the test stands in for the history-recovery task, which retains its pooled \
+                  connection; nothing else uses this pool"
+    )]
+    async fn history_recovery_outlives_a_chain_source_outage() {
+        crate::i18n::load_languages(&[]);
+        let datadir = tempfile::tempdir().expect("creates temporary data directory");
+        let config = ZalletConfig {
+            datadir: Some(datadir.path().to_path_buf()),
+            ..Default::default()
+        };
+        let database = Database::open(&config).await.expect("creates a database");
+        let mut db_data = database.handle().await.expect("opens the wallet database");
+        let birthday = AccountBirthday::from_parts(
+            ChainState::empty(BlockHeight::from_u32(0), BlockHash([0; 32])),
+            None,
+        );
+        db_data
+            .as_mut()
+            .create_account("test", &SecretVec::new(vec![0; 32]), &birthday, None)
+            .expect("creates an account with history to recover");
+        let tip = 1_000_000;
+        db_data
+            .as_mut()
+            .update_chain_tip(BlockHeight::from_u32(tip))
+            .expect("records the chain tip");
+        let chain = MockChain::reporting(Vec::new(), tip).with_outage(2);
+        let (decryptor, _engine) = WalletSync::build_decryptor();
+        let (status, _status_reader) = status::channel(config.sync.lock_threshold());
+
+        assert_outlives_outage(
+            &chain,
+            recover_history(
+                chain.clone(),
+                chain.params(),
+                db_data.as_mut(),
+                std::sync::Arc::new(std::sync::atomic::AtomicU32::new(tip)),
+                std::sync::Arc::new(Notify::new()),
+                WalletSyncReconfiguration::new(decryptor),
+                1_000,
+                None,
+                status,
+            ),
+        )
+        .await;
     }
 
     // The #636 repro: the wallet DB has recorded a higher chain tip than the current
