@@ -32,6 +32,15 @@ be considered breaking changes.
   the Zinder wallet-query origin that the `zallet-zinder` backend connects to.
   It must be an `http` or `https` origin: a value with credentials, a path, a
   query, or a fragment is rejected when the configuration loads.
+- Source builds can select `backend = "zinder"` to run the native
+  `zallet-zinder` backend, which syncs from and submits wallet transactions
+  through a Zinder 1.0.0-beta.1 native endpoint (contract revision 1). Zinder
+  0.x endpoints are not supported.
+  The Zinder deployment must retain full blocks, such as the `wallet` preset
+  with `storage.full_blocks = true`. Upgrade the backend and its Zinder
+  deployment together. If Zinder reports a condition that needs an operator,
+  such as a network upgrade it cannot decode, `zallet start` exits with Zinder's
+  message instead of retrying. Release packaging remains unchanged.
 
 ### Changed
 
