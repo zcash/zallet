@@ -41,6 +41,14 @@ be considered breaking changes.
   with the expected path before it uses the build-time copy or `PATH`.
   Errors from the lookup of the utility now contain the path.
 
+- `z_sendfromaccount` and `pczt_prove` can now create the proofs for a
+  transaction that spends Sapling notes (#964). Previously they failed with
+  `Failed to create Sapling proofs: Prover(MissingProofGenerationKey)`, for
+  every account. `pczt_prove` now reads the wallet's seed when a Sapling spend
+  of a PCZT created by this wallet needs it, so it fails with "Wallet is
+  locked" on a locked wallet in that case. A PCZT whose Sapling notes belong to
+  a seed this wallet does not hold is unchanged: it still cannot be proven here.
+
 ## [0.1.0-beta.6] - 2026-12-30
 
 ### Changed

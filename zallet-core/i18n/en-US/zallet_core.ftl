@@ -410,6 +410,7 @@ err-pczt-parse = Invalid PCZT: {$error}
 err-pczt-serialize = Failed to serialize PCZT: {$error}
 err-pczt-combine = Failed to combine PCZTs: {$error}
 err-pczt-prove-sapling = Failed to create Sapling proofs: {$error}
+err-pczt-sapling-proof-keys = Failed to set Sapling proof generation keys: {$error}
 err-pczt-prove-orchard = Failed to create Orchard proof: {$error}
 err-pczt-finalize-spends = Failed to finalize PCZT spends: {$error}
 err-pczt-extract = Failed to extract transaction: {$error}
