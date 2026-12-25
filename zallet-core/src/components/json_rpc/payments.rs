@@ -32,7 +32,7 @@ use zcash_client_backend::{
 use zcash_client_sqlite::{AccountUuid, ReceivedNoteId, wallet::Account};
 use zcash_keys::keys::transparent::{AccountPubKey, pq::output_receiver};
 use zcash_keys::{
-    address::{Address, TransparentReceiver},
+    address::{Address, TransparentReceiver, UnifiedAddress},
     keys::{UnifiedFullViewingKey, UnifiedSpendingKey},
 };
 use zcash_primitives::transaction::Transaction;
@@ -331,6 +331,14 @@ pub(super) fn propose_and_check(
                 }
             }
             Ok(Address::Unified(ua)) => {
+                // Input selection refuses this too, but with an error that does not name
+                // the recipient or the reason.
+                if only_pq_receiver_payable(&ua) && !pq_receivers_payable(wallet, params)? {
+                    return Err(LegacyCode::InvalidParameter.with_message(fl!(
+                        "err-pq-receiver-before-nu8",
+                        address = payment.recipient_address().encode(),
+                    )));
+                }
                 match (
                     privacy_policy.allow_revealed_amounts(),
                     (
@@ -720,6 +728,38 @@ fn shielded_pool_crossed_into<NoteRef>(step: &Step<NoteRef>) -> Option<ShieldedP
             || step.change_in_pool(PoolType::Shielded(*pool)))
             && input_pools.iter().any(|input_pool| input_pool != pool)
     })
+}
+
+/// Returns whether the only receiver of `ua` that a payment could use is a post-quantum
+/// P2SH receiver.
+fn only_pq_receiver_payable(ua: &UnifiedAddress) -> bool {
+    !ua.receiver_types().contains(&unified::Typecode::ORCHARD)
+        && !ua.receiver_types().contains(&unified::Typecode::SAPLING)
+        && ua
+            .transparent()
+            .is_some_and(|receiver| !receiver.is_legacy())
+}
+
+/// Returns whether a transaction built now could pay a post-quantum P2SH receiver, which
+/// consensus allows from NU8.
+///
+/// Returns `true` when the wallet does not know the chain tip, leaving that to be
+/// reported by input selection.
+fn pq_receivers_payable(wallet: &DbConnection, params: &Network) -> RpcResult<bool> {
+    let target_height = wallet
+        .get_target_and_anchor_heights(NonZeroU32::MIN)
+        .map_err(|e| LegacyCode::Database.with_message(e.to_string()))?
+        .map(|(target_height, _)| target_height);
+    Ok(target_height.is_none_or(|height| pq_receivers_payable_at(params, height.into())))
+}
+
+/// Returns whether a transaction targeting `target_height` may pay a post-quantum P2SH
+/// receiver.
+fn pq_receivers_payable_at<P: consensus::Parameters>(
+    params: &P,
+    target_height: consensus::BlockHeight,
+) -> bool {
+    params.is_nu_active(NetworkUpgrade::Nu8, target_height)
 }
 
 pub(super) fn enforce_privacy_policy<FeeRuleT, NoteRef>(
@@ -3215,7 +3255,6 @@ mod proposal_policy_tests {
         proposal::ShieldedInputs,
         wallet::{Note, ReceivedNote, WalletTransparentOutput},
     };
-    use zcash_keys::address::UnifiedAddress;
     use zcash_primitives::transaction::{
         TxVersion, components::orchard::bundle_version_for_branch,
     };
@@ -3423,6 +3462,65 @@ mod proposal_policy_tests {
                 Ok(legacy_payment(p2sh))
             );
             prop_assert_eq!(expected(ua_legacy_p2sh, orchard_pool), Ok(no_payment));
+        }
+
+        /// A unified address can only be paid at its post-quantum P2SH receiver exactly
+        /// when that is its only receiver.
+        #[test]
+        fn only_pq_receiver_payable_addresses_are_detected(
+            commitment in any::<[u8; 32]>(),
+            orchard_sk in any::<[u8; 32]>(),
+            p2sh in any::<[u8; 20]>(),
+        ) {
+            let orchard_sk: Option<orchard::keys::SpendingKey> =
+                orchard::keys::SpendingKey::from_bytes(orchard_sk).into();
+            prop_assume!(orchard_sk.is_some());
+            let orchard = orchard::keys::FullViewingKey::from(
+                &orchard_sk.expect("checked by prop_assume"),
+            )
+            .address_at(0u32, zip32::Scope::External);
+            let pq_receiver = PqP2shReceiver::from_parts(PqScheme::BONSAI, commitment);
+
+            prop_assert!(only_pq_receiver_payable(&UnifiedAddress::from_pq_p2sh_receiver(
+                None,
+                pq_receiver,
+                None,
+                None,
+            )));
+            prop_assert!(!only_pq_receiver_payable(&UnifiedAddress::from_pq_p2sh_receiver(
+                Some(orchard),
+                pq_receiver,
+                None,
+                None,
+            )));
+            prop_assert!(!only_pq_receiver_payable(
+                &UnifiedAddress::from_receivers(
+                    None,
+                    None,
+                    Some(TransparentAddress::ScriptHash(p2sh)),
+                    None,
+                    None,
+                )
+                .expect("a transparent-only receiver set is valid"),
+            ));
+        }
+
+        /// A post-quantum P2SH receiver is payable exactly from the NU8 activation
+        /// height, and never on a network that does not schedule NU8.
+        #[test]
+        fn pq_receivers_are_payable_from_nu8(
+            nu8_height in 2u32..1_000_000,
+            target_height in 1u32..2_000_000,
+        ) {
+            let params = regtest_with_nu8(Some(nu8_height));
+            prop_assert_eq!(
+                pq_receivers_payable_at(&params, BlockHeight::from_u32(target_height)),
+                target_height >= nu8_height
+            );
+            prop_assert!(!pq_receivers_payable_at(
+                &regtest_with_nu8(None),
+                BlockHeight::from_u32(target_height)
+            ));
         }
 
         /// The post-quantum outputs of a transaction verify exactly when they are the

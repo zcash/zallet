@@ -161,8 +161,10 @@ be considered breaking changes.
   broadcasting, Zallet checks that the post-quantum outputs of the transaction
   are exactly the requested payments. `z_viewtransaction` reports each
   post-quantum output as the unified address holding only that receiver, with
-  a `tOut` that follows the P2PKH and P2SH outputs. Spending funds received at
-  a post-quantum receiver, and shielding coinbase to one, are not supported.
+  a `tOut` that follows the P2PKH and P2SH outputs. Before NU8, an address
+  whose only receiver is post-quantum is refused with an invalid-parameter
+  error saying so. Spending funds received at a post-quantum receiver, and
+  shielding coinbase to one, are not supported.
 - The `pczt_*` methods reject a PCZT that spends the same transparent outpoint
   twice or sets invalid transaction-modification flags, with the "Invalid PCZT"
   error.

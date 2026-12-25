@@ -499,6 +499,9 @@ err-sapling-pool-deposit =
     This transaction would have Sapling outputs together with inputs from outside the
     Sapling pool, which ZIP 219 forbids wallets from creating from NU8 activation. Pay an
     address with an Orchard receiver instead, or fund the payment from Sapling only.
+err-pq-receiver-before-nu8 =
+    Cannot pay {$address} yet: its only receiver is a post-quantum P2SH receiver, which can
+    be paid only once NU8 has activated.
 err-invalid-from-address =
     Invalid from address: should be a taddr, zaddr, or UA.
 err-from-address-no-payment-source =
