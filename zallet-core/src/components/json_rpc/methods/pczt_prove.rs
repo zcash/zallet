@@ -28,8 +28,8 @@ use super::pczt_common::{
 };
 #[cfg(zallet_build = "wallet")]
 use super::pczt_common::{
-    add_sapling_proof_generation_keys, lacks_sapling_proof_generation_keys, read_signing_hints,
-    spending_key_for_hints,
+    add_sapling_proof_generation_keys, clear_sapling_proof_generation_keys,
+    lacks_sapling_proof_generation_keys, read_signing_hints, spending_key_for_hints,
 };
 use super::pczt_error::PcztError;
 use crate::{components::json_rpc::server::LegacyCode, fl};
@@ -58,7 +58,7 @@ pub(super) const PARAM_PCZT_DESC: &str = "The base64-encoded PCZT to add proofs 
 /// Creates the Sapling, Orchard, and/or Ironwood proofs required by a PCZT.
 #[cfg(not(zallet_build = "wallet"))]
 pub(crate) async fn call(pczt_base64: &str) -> Response {
-    prove(decode_pczt_base64(pczt_base64)?).await
+    prove(decode_pczt_base64(pczt_base64)?).await?.into_result()
 }
 
 /// Creates the proofs required by a PCZT, first recording the Sapling proof
@@ -71,6 +71,10 @@ pub(crate) async fn call(pczt_base64: &str) -> Response {
 /// proving a PCZT that needs nothing from the keystore works on a locked
 /// wallet. Spends this wallet has no key for are left as they are, and the
 /// prover reports them.
+///
+/// The keys set here are removed again before the PCZT is returned: only the
+/// Prover needs them, and they reveal the account's incoming viewing key to
+/// whoever the PCZT is passed to next.
 #[cfg(zallet_build = "wallet")]
 pub(crate) async fn call_with_keystore(
     params: &Network,
@@ -88,15 +92,36 @@ pub(crate) async fn call_with_keystore(
         None => None,
         Some(hints) => spending_key_for_hints(params, keystore, hints).await?,
     };
-    let pczt = match usk.as_ref().and_then(|usk| usk.sapling()) {
-        None => pczt,
+    let (pczt, added) = match usk.as_ref().and_then(|usk| usk.sapling()) {
+        None => (pczt, vec![]),
         Some(extsk) => add_sapling_proof_generation_keys(pczt, extsk)?,
     };
 
-    prove(pczt).await
+    let mut proved = prove(pczt).await?;
+    proved.pczt = clear_sapling_proof_generation_keys(proved.pczt, &added)?;
+    proved.into_result()
 }
 
-async fn prove(pczt: Pczt) -> Response {
+/// A proved PCZT, before it is encoded for the caller.
+struct Proved {
+    pczt: Pczt,
+    sapling_proven: bool,
+    orchard_proven: bool,
+    ironwood_proven: bool,
+}
+
+impl Proved {
+    fn into_result(self) -> Response {
+        Ok(ProveResult {
+            pczt: encode_pczt_base64(self.pczt)?,
+            sapling_proven: self.sapling_proven,
+            orchard_proven: self.orchard_proven,
+            ironwood_proven: self.ironwood_proven,
+        })
+    }
+}
+
+async fn prove(pczt: Pczt) -> RpcResult<Proved> {
     // The circuit version is fixed by the PCZT's consensus branch, and is the
     // same for the Orchard and Ironwood bundles of a given PCZT.
     let circuit_version = circuit_version_for_branch(*pczt.global().consensus_branch_id());
@@ -165,8 +190,8 @@ async fn prove(pczt: Pczt) -> Response {
             source,
         })??;
 
-    Ok(ProveResult {
-        pczt: encode_pczt_base64(pczt)?,
+    Ok(Proved {
+        pczt,
         sapling_proven,
         orchard_proven,
         ironwood_proven,

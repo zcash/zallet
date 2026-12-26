@@ -6,7 +6,7 @@ use base64ct::{Base64, Encoding};
 use jsonrpsee::core::RpcResult;
 use jsonrpsee::types::ErrorObjectOwned;
 use orchard::circuit::{OrchardCircuitVersion, ProvingKey, VerifyingKey};
-use pczt::Pczt;
+use pczt::{Pczt, roles::updater::Updater};
 use sapling::circuit::{OutputVerifyingKey, SpendVerifyingKey};
 use tokio::sync::Semaphore;
 use zcash_keys::keys::transparent::TransparentKeyScope;
@@ -26,7 +26,7 @@ use crate::{
 };
 #[cfg(zallet_build = "wallet")]
 use {
-    pczt::roles::updater::Updater, sapling::zip32::ExtendedSpendingKey, secrecy::ExposeSecret,
+    pczt::roles::redactor::Redactor, sapling::zip32::ExtendedSpendingKey, secrecy::ExposeSecret,
     zcash_keys::keys::UnifiedSpendingKey,
 };
 
@@ -180,30 +180,38 @@ pub(super) async fn spending_key_for_hints(
     }
 }
 
-/// Whether any Sapling spend in the PCZT still lacks the proof generation key
-/// that the Prover role requires.
+/// Whether each Sapling spend in the PCZT carries a proof generation key.
 ///
 /// The key is not readable from the encoded PCZT, only from the parsed Sapling
 /// bundle the Updater role exposes, so this runs a read-only update on a copy.
-#[cfg(zallet_build = "wallet")]
-pub(super) fn lacks_sapling_proof_generation_keys(pczt: &Pczt) -> Result<bool, PcztError> {
+pub(super) fn sapling_proof_generation_key_presence(pczt: &Pczt) -> Result<Vec<bool>, PcztError> {
     if pczt.sapling().spends().is_empty() {
-        return Ok(false);
+        return Ok(vec![]);
     }
 
-    let mut lacking = false;
+    let mut presence = vec![];
     Updater::new(pczt.clone())?
         .update_sapling_with(|updater| {
-            lacking = updater
+            presence = updater
                 .bundle()
                 .spends()
                 .iter()
-                .any(|spend| spend.proof_generation_key().is_none());
+                .map(|spend| spend.proof_generation_key().is_some())
+                .collect();
             Ok(())
         })
         .map_err(PcztError::SaplingProofKeys)?;
 
-    Ok(lacking)
+    Ok(presence)
+}
+
+/// Whether any Sapling spend in the PCZT still lacks the proof generation key
+/// that the Prover role requires.
+#[cfg(zallet_build = "wallet")]
+pub(super) fn lacks_sapling_proof_generation_keys(pczt: &Pczt) -> Result<bool, PcztError> {
+    Ok(sapling_proof_generation_key_presence(pczt)?
+        .iter()
+        .any(|present| !present))
 }
 
 /// Records the Sapling proof generation key on every spend of a note that
@@ -218,11 +226,15 @@ pub(super) fn lacks_sapling_proof_generation_keys(pczt: &Pczt) -> Result<bool, P
 ///
 /// Spends that already carry a key (dummy spends, or ones another party filled
 /// in) and spends of notes that belong to neither scope are left unchanged.
+///
+/// Returns the indices of the spends a key was recorded on, so the caller can
+/// remove exactly those keys again with
+/// [`clear_sapling_proof_generation_keys`] before the PCZT leaves the wallet.
 #[cfg(zallet_build = "wallet")]
 pub(super) fn add_sapling_proof_generation_keys(
     pczt: Pczt,
     extsk: &ExtendedSpendingKey,
-) -> Result<Pczt, PcztError> {
+) -> Result<(Pczt, Vec<usize>), PcztError> {
     let external_fvk = extsk.to_diversifiable_full_viewing_key().fvk().clone();
     // `derive_internal` fails only if the internal incoming viewing key is zero,
     // in which case no note can have been received under it.
@@ -233,7 +245,8 @@ pub(super) fn add_sapling_proof_generation_keys(
         )
     });
 
-    Ok(Updater::new(pczt)?
+    let mut added = vec![];
+    let pczt = Updater::new(pczt)?
         .update_sapling_with(|mut updater| {
             let keys = updater
                 .bundle()
@@ -259,11 +272,41 @@ pub(super) fn add_sapling_proof_generation_keys(
             for (index, key) in keys {
                 updater
                     .update_spend_with(index, |mut spend| spend.set_proof_generation_key(key))?;
+                added.push(index);
             }
 
             Ok(())
         })
         .map_err(PcztError::SaplingProofKeys)?
+        .finish();
+
+    Ok((pczt, added))
+}
+
+/// Removes the Sapling proof generation key from the spends at `indices`.
+///
+/// A proof generation key is `(ak, nsk)`, from which the incoming viewing key
+/// of the note's scope can be derived. Only the Prover role needs it (and the
+/// `pczt` crate's Signer, to check the spend it signs), so ZIP 374 says to
+/// redact it from a PCZT sent on to anyone else. The keys this wallet derived
+/// from its seed are therefore removed before a PCZT is returned to the RPC
+/// caller. Keys that were already in the PCZT are the caller's to manage, and
+/// are kept.
+#[cfg(zallet_build = "wallet")]
+pub(super) fn clear_sapling_proof_generation_keys(
+    pczt: Pczt,
+    indices: &[usize],
+) -> Result<Pczt, PcztError> {
+    if indices.is_empty() {
+        return Ok(pczt);
+    }
+
+    Ok(Redactor::new(pczt)?
+        .redact_sapling_with(|mut sapling| {
+            for index in indices {
+                sapling.redact_spend(*index, |mut spend| spend.clear_proof_generation_key());
+            }
+        })
         .finish())
 }
 
@@ -638,22 +681,56 @@ mod tests {
                 scopes in arb_scopes(),
             ) {
                 let pczt = pczt_spending(&extsk, &scopes);
+                let without_keys = pczt.clone().serialize().unwrap();
                 prop_assert!(lacks_sapling_proof_generation_keys(&pczt).unwrap());
                 prop_assert_eq!(
                     spends_with_consistent_keys(pczt.clone()),
                     vec![false; scopes.len()]
                 );
 
-                let pczt = add_sapling_proof_generation_keys(pczt, &extsk).unwrap();
+                let (pczt, added) = add_sapling_proof_generation_keys(pczt, &extsk).unwrap();
                 prop_assert!(!lacks_sapling_proof_generation_keys(&pczt).unwrap());
                 prop_assert_eq!(
                     spends_with_consistent_keys(pczt.clone()),
                     vec![true; scopes.len()]
                 );
 
+                prop_assert_eq!(&added, &(0..scopes.len()).collect::<Vec<_>>());
+
                 // Keys that are already recorded are kept as they are.
-                let again = add_sapling_proof_generation_keys(pczt.clone(), &extsk).unwrap();
-                prop_assert_eq!(again.serialize().unwrap(), pczt.serialize().unwrap());
+                let (again, added_again) =
+                    add_sapling_proof_generation_keys(pczt.clone(), &extsk).unwrap();
+                prop_assert_eq!(again.serialize().unwrap(), pczt.clone().serialize().unwrap());
+                prop_assert_eq!(added_again, Vec::<usize>::new());
+
+                // Clearing the keys that were added restores the original PCZT.
+                let cleared = clear_sapling_proof_generation_keys(pczt, &added).unwrap();
+                prop_assert_eq!(cleared.serialize().unwrap(), without_keys);
+            }
+
+            /// Only the keys at the given indices are cleared, so a key that
+            /// was in the PCZT before this wallet handled it survives.
+            #[test]
+            fn only_the_named_keys_are_cleared(
+                extsk in arb_extsk(),
+                scopes in arb_scopes(),
+                selector in any::<prop::sample::Index>(),
+            ) {
+                let cleared_index = selector.index(scopes.len());
+                let (pczt, _) =
+                    add_sapling_proof_generation_keys(pczt_spending(&extsk, &scopes), &extsk)
+                        .unwrap();
+
+                let pczt = clear_sapling_proof_generation_keys(pczt, &[cleared_index]).unwrap();
+                prop_assert_eq!(
+                    spends_with_keys(&pczt),
+                    (0..scopes.len()).map(|index| index != cleared_index).collect::<Vec<_>>()
+                );
+
+                // Adding again sets, and reports, only the key that was missing.
+                let (pczt, added) = add_sapling_proof_generation_keys(pczt, &extsk).unwrap();
+                prop_assert_eq!(added, vec![cleared_index]);
+                prop_assert_eq!(spends_with_keys(&pczt), vec![true; scopes.len()]);
             }
 
             #[test]
@@ -665,8 +742,10 @@ mod tests {
                 prop_assume!(extsk != other);
                 let pczt = pczt_spending(&extsk, &scopes);
 
-                let updated = add_sapling_proof_generation_keys(pczt.clone(), &other).unwrap();
+                let (updated, added) =
+                    add_sapling_proof_generation_keys(pczt.clone(), &other).unwrap();
                 prop_assert_eq!(updated.serialize().unwrap(), pczt.serialize().unwrap());
+                prop_assert_eq!(added, Vec::<usize>::new());
             }
         }
 
@@ -687,7 +766,7 @@ mod tests {
         fn external_and_change_note_spends_prove_sign_and_extract() {
             let extsk = ExtendedSpendingKey::master(&[0; 32]).unwrap();
             let scopes = [Scope::External, Scope::Internal];
-            let pczt =
+            let (pczt, _) =
                 add_sapling_proof_generation_keys(pczt_spending(&extsk, &scopes), &extsk).unwrap();
 
             let prover = sapling_prover();
@@ -709,6 +788,254 @@ mod tests {
                 .with_sapling(spend_vk, output_vk)
                 .extract(UnwrapErr(SysRng))
                 .unwrap();
+        }
+
+        fn spends_with_keys(pczt: &Pczt) -> Vec<bool> {
+            sapling_proof_generation_key_presence(pczt).unwrap()
+        }
+
+        /// Whether each Sapling spend in the encoded PCZT carries a proof
+        /// generation key, checked against the count `pczt_inspect` reports.
+        fn encoded_spends_with_keys(pczt: &str) -> Vec<bool> {
+            use crate::components::json_rpc::methods::pczt_inspect;
+
+            let with_keys = spends_with_keys(&decode_pczt_base64(pczt).unwrap());
+            let inspected = pczt_inspect::call(&Network::RegTest(network()), pczt).unwrap();
+            assert_eq!(
+                inspected.sapling.spends_with_proof_generation_key,
+                with_keys.iter().filter(|with_key| **with_key).count()
+            );
+            with_keys
+        }
+
+        /// The scopes of the notes spent by the PCZTs of the RPC tests below: a
+        /// received note and a change note.
+        const RPC_TEST_SCOPES: [Scope; 2] = [Scope::External, Scope::Internal];
+
+        /// Entropy of the mnemonic the RPC tests store in the keystore.
+        const WALLET_ENTROPY: [u8; 32] = [0; 32];
+
+        /// Entropy of a mnemonic that is never stored in the keystore.
+        const FOREIGN_ENTROPY: [u8; 32] = [1; 32];
+
+        /// Stores the mnemonic for `WALLET_ENTROPY` in a new keystore, and
+        /// returns the keystore, the seed's fingerprint and the Sapling key of
+        /// its first account.
+        async fn keystore_with_seed(
+            datadir: &tempfile::TempDir,
+        ) -> (KeyStore, SeedFingerprint, ExtendedSpendingKey) {
+            use crate::components::keystore::{
+                BackupStatus,
+                testing::{keystore, phrase},
+            };
+
+            let keystore = keystore(datadir).await;
+            let seed_fp = keystore
+                .encrypt_and_store_mnemonic(phrase(WALLET_ENTROPY), BackupStatus::Confirmed)
+                .await
+                .unwrap();
+            let seed = keystore.decrypt_seed(&seed_fp).await.unwrap();
+            let usk = UnifiedSpendingKey::from_seed(
+                &Network::RegTest(network()),
+                seed.expose_secret(),
+                AccountId::ZERO,
+            )
+            .unwrap();
+            (keystore, seed_fp, usk.sapling().unwrap().clone())
+        }
+
+        /// Records the signing hints `pczt_create` writes, naming the first
+        /// account of the seed with the given fingerprint.
+        fn with_signing_hints(pczt: Pczt, seed_fp: &SeedFingerprint) -> Pczt {
+            Updater::new(pczt)
+                .unwrap()
+                .update_global_with(|mut global| {
+                    global
+                        .set_proprietary(PROP_SEED_FINGERPRINT.into(), seed_fp.to_bytes().to_vec());
+                    global.set_proprietary(
+                        PROP_ACCOUNT_INDEX.into(),
+                        u32::from(AccountId::ZERO).to_le_bytes().to_vec(),
+                    );
+                })
+                .finish()
+        }
+
+        fn extracts(pczt: &str) {
+            let (spend_vk, output_vk) = sapling_verifying_keys();
+            TransactionExtractor::new(decode_pczt_base64(pczt).unwrap())
+                .with_sapling(spend_vk, output_vk)
+                .extract(UnwrapErr(SysRng))
+                .unwrap();
+        }
+
+        /// `pczt_prove` and `pczt_sign` prove and sign every spend of a PCZT
+        /// whose Sapling spends carry no proof generation key, and neither
+        /// returns a PCZT in which a spend carries one.
+        #[test]
+        fn prove_and_sign_return_no_proof_generation_keys() {
+            use crate::components::{
+                json_rpc::methods::{pczt_prove, pczt_sign},
+                keystore::testing::run_async,
+            };
+
+            let datadir = tempfile::tempdir().unwrap();
+            run_async(|| async {
+                let (keystore, seed_fp, extsk) = keystore_with_seed(&datadir).await;
+                let params = Network::RegTest(network());
+                let pczt = with_signing_hints(pczt_spending(&extsk, &RPC_TEST_SCOPES), &seed_fp);
+
+                let proved = pczt_prove::call_with_keystore(
+                    &params,
+                    &keystore,
+                    &encode_pczt_base64(pczt).unwrap(),
+                )
+                .await
+                .unwrap();
+                assert!(proved.sapling_proven);
+                assert_eq!(
+                    encoded_spends_with_keys(&proved.pczt),
+                    vec![false; RPC_TEST_SCOPES.len()],
+                );
+
+                let signed = pczt_sign::call(&params, keystore, &proved.pczt, None, Some(true))
+                    .await
+                    .expect("`pczt_sign` signs every spend");
+                assert_eq!(signed.sapling_signed, RPC_TEST_SCOPES.len());
+                assert_eq!(
+                    encoded_spends_with_keys(&signed.pczt),
+                    vec![false; RPC_TEST_SCOPES.len()],
+                );
+
+                extracts(&signed.pczt);
+            });
+        }
+
+        /// The two RPCs do not depend on each other's keys, so a PCZT can be
+        /// signed before it is proved.
+        #[test]
+        fn sign_then_prove_returns_no_proof_generation_keys() {
+            use crate::components::{
+                json_rpc::methods::{pczt_prove, pczt_sign},
+                keystore::testing::run_async,
+            };
+
+            let datadir = tempfile::tempdir().unwrap();
+            run_async(|| async {
+                let (keystore, seed_fp, extsk) = keystore_with_seed(&datadir).await;
+                let params = Network::RegTest(network());
+                let pczt = with_signing_hints(pczt_spending(&extsk, &RPC_TEST_SCOPES), &seed_fp);
+
+                let signed = pczt_sign::call(
+                    &params,
+                    keystore.clone(),
+                    &encode_pczt_base64(pczt).unwrap(),
+                    None,
+                    Some(true),
+                )
+                .await
+                .expect("`pczt_sign` signs every spend");
+                assert_eq!(
+                    encoded_spends_with_keys(&signed.pczt),
+                    vec![false; RPC_TEST_SCOPES.len()],
+                );
+
+                let proved = pczt_prove::call_with_keystore(&params, &keystore, &signed.pczt)
+                    .await
+                    .unwrap();
+                assert_eq!(
+                    encoded_spends_with_keys(&proved.pczt),
+                    vec![false; RPC_TEST_SCOPES.len()],
+                );
+
+                extracts(&proved.pczt);
+            });
+        }
+
+        /// Keys that were in the PCZT when it reached this wallet are not this
+        /// wallet's to remove.
+        #[test]
+        fn prove_and_sign_keep_keys_the_caller_supplied() {
+            use crate::components::{
+                json_rpc::methods::{pczt_prove, pczt_sign},
+                keystore::testing::run_async,
+            };
+
+            let datadir = tempfile::tempdir().unwrap();
+            run_async(|| async {
+                let (keystore, seed_fp, extsk) = keystore_with_seed(&datadir).await;
+                let params = Network::RegTest(network());
+                let (pczt, _) = add_sapling_proof_generation_keys(
+                    with_signing_hints(pczt_spending(&extsk, &RPC_TEST_SCOPES), &seed_fp),
+                    &extsk,
+                )
+                .unwrap();
+
+                let proved = pczt_prove::call_with_keystore(
+                    &params,
+                    &keystore,
+                    &encode_pczt_base64(pczt).unwrap(),
+                )
+                .await
+                .unwrap();
+                assert_eq!(
+                    encoded_spends_with_keys(&proved.pczt),
+                    vec![true; RPC_TEST_SCOPES.len()],
+                );
+
+                let signed = pczt_sign::call(&params, keystore, &proved.pczt, None, Some(true))
+                    .await
+                    .unwrap();
+                assert_eq!(
+                    encoded_spends_with_keys(&signed.pczt),
+                    vec![true; RPC_TEST_SCOPES.len()],
+                );
+
+                extracts(&signed.pczt);
+            });
+        }
+
+        /// A PCZT whose hints name a seed this wallet does not hold is neither
+        /// signed nor given any key.
+        #[test]
+        fn sign_leaves_spends_of_another_seed_unsigned_and_without_keys() {
+            use crate::components::{
+                json_rpc::methods::pczt_sign,
+                keystore::testing::{phrase, run_async},
+            };
+
+            let datadir = tempfile::tempdir().unwrap();
+            run_async(|| async {
+                let (keystore, _, _) = keystore_with_seed(&datadir).await;
+                let params = Network::RegTest(network());
+
+                let foreign_seed = phrase(FOREIGN_ENTROPY).to_seed("");
+                let foreign_fp = SeedFingerprint::from_seed(&foreign_seed).unwrap();
+                let foreign_usk =
+                    UnifiedSpendingKey::from_seed(&params, &foreign_seed, AccountId::ZERO).unwrap();
+                let pczt = with_signing_hints(
+                    pczt_spending(foreign_usk.sapling().unwrap(), &RPC_TEST_SCOPES),
+                    &foreign_fp,
+                );
+
+                let signed = pczt_sign::call(
+                    &params,
+                    keystore,
+                    &encode_pczt_base64(pczt).unwrap(),
+                    None,
+                    None,
+                )
+                .await
+                .unwrap();
+                assert_eq!(signed.sapling_signed, 0);
+                assert_eq!(
+                    signed.unsigned_sapling,
+                    (0..RPC_TEST_SCOPES.len()).collect::<Vec<_>>()
+                );
+                assert_eq!(
+                    encoded_spends_with_keys(&signed.pczt),
+                    vec![false; RPC_TEST_SCOPES.len()],
+                );
+            });
         }
     }
 

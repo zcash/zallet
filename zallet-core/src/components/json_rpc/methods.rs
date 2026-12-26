@@ -350,6 +350,11 @@ pub(crate) trait Rpc {
     /// belong to a seed this wallet does not hold must already carry their
     /// proof generation keys.
     ///
+    /// The keys derived from the seed are removed again before the PCZT is
+    /// returned, because they reveal the account's incoming viewing key and
+    /// only the prover needs them. Keys that were already in the PCZT are
+    /// kept; `pczt_inspect` reports how many spends carry one.
+    ///
     /// # Arguments
     /// - `pczt` (string, required) The base64-encoded PCZT to add proofs to.
     #[method(name = "pczt_prove")]

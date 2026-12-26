@@ -26,6 +26,13 @@ be considered breaking changes.
 
 ## [Unreleased]
 
+### Changed
+
+- `pczt_inspect` reports `sapling.spends_with_proof_generation_key`, the number
+  of Sapling spends that carry a proof generation key. The key reveals the
+  incoming viewing key of the account holding the note, and only a prover
+  needs it.
+
 ### Fixed
 
 - Official Linux release archives, Debian packages and release images now
@@ -48,6 +55,9 @@ be considered breaking changes.
   of a PCZT created by this wallet needs it, so it fails with "Wallet is
   locked" on a locked wallet in that case. A PCZT whose Sapling notes belong to
   a seed this wallet does not hold is unchanged: it still cannot be proven here.
+  The Sapling proof generation keys `pczt_prove` and `pczt_sign` derive from the
+  seed are removed before the PCZT is returned, as ZIP 374 recommends; keys that
+  were already in the PCZT are kept.
 
 ## [0.1.0-beta.6] - 2026-12-30
 
@@ -74,6 +84,7 @@ be considered breaking changes.
   fingerprint other than its own, a mnemonic that is invalid in its recorded
   language, plaintext and encrypted seed records that name different seeds, or
   a unified full viewing key for another network.
+
 
 ### Fixed
 
