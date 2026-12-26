@@ -45,6 +45,11 @@ be considered breaking changes.
   language, plaintext and encrypted seed records that name different seeds, or
   a unified full viewing key for another network.
 
+- `pczt_inspect` reports `sapling.spends_with_proof_generation_key`, the number
+  of Sapling spends that carry a proof generation key. The key reveals the
+  incoming viewing key of the account holding the note, and only a prover
+  needs it.
+
 ### Fixed
 
 - `z_sendfromaccount` and `pczt_prove` can now create the proofs for a
@@ -54,6 +59,9 @@ be considered breaking changes.
   of a PCZT created by this wallet needs it, so it fails with "Wallet is
   locked" on a locked wallet in that case. A PCZT whose Sapling notes belong to
   a seed this wallet does not hold is unchanged: it still cannot be proven here.
+  The Sapling proof generation keys `pczt_prove` and `pczt_sign` derive from the
+  seed are removed before the PCZT is returned, as ZIP 374 recommends; keys that
+  were already in the PCZT are kept.
 - Accounts representing legacy Sapling child keys are no longer mistaken for
   their parent ZIP 32 account (#1014). They are excluded from legacy-pool
   resolution and numeric account selection; numeric selection with no eligible
