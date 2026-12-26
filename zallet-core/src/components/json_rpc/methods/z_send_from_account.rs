@@ -134,7 +134,9 @@ pub(crate) async fn call<C: Chain>(
     .to_unified_full_viewing_key();
 
     // Drive the PCZT through the same pipeline the `pczt_*` methods expose.
-    let proved = pczt_prove::call(&encode_pczt_base64(pczt)?).await?;
+    let proved =
+        pczt_prove::call_with_keystore(wallet.params(), &keystore, &encode_pczt_base64(pczt)?)
+            .await?;
 
     // `strict` guarantees that every input was signed: this wallet created the
     // PCZT from its own account, so an unsigned input is a failure, not a

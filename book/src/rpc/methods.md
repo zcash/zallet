@@ -172,6 +172,18 @@ the RPC server starts, the keys for the current consensus branch are
 warmed in the background, so in steady state this cost is paid before
 the first call arrives.
 
+A Sapling spend can only be proven with a key derived from the spending
+key of the note. For a PCZT created by this wallet with `pczt_create`,
+that key is derived from the wallet's seed, so the wallet must be
+unlocked if the PCZT spends Sapling notes. A PCZT whose Sapling spends
+belong to a seed this wallet does not hold must already carry their
+proof generation keys.
+
+The keys derived from the seed are removed again before the PCZT is
+returned, because they reveal the account's incoming viewing key and
+only the prover needs them. Keys that were already in the PCZT are
+kept; `pczt_inspect` reports how many spends carry one.
+
 #### Arguments
 - `pczt` (string, required) The base64-encoded PCZT to add proofs to.
 

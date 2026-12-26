@@ -33,6 +33,9 @@ pub(super) enum PcztError {
     Combine(combiner::Error),
     /// The Sapling proofs could not be created.
     SaplingProve(prover::SaplingError),
+    /// The Sapling proof generation keys could not be read from, or recorded
+    /// on, the spends.
+    SaplingProofKeys(updater::SaplingError),
     /// The Orchard proof could not be created.
     OrchardProve(prover::OrchardError),
     /// The partial transparent signatures could not be folded into their
@@ -78,6 +81,8 @@ impl From<PcztError> for ErrorObjectOwned {
             }
             PcztError::SaplingProve(e) => LegacyCode::Verify
                 .with_message(fl!("err-pczt-prove-sapling", error = format!("{e:?}"))),
+            PcztError::SaplingProofKeys(e) => LegacyCode::Wallet
+                .with_message(fl!("err-pczt-sapling-proof-keys", error = format!("{e:?}"))),
             PcztError::OrchardProve(e) => LegacyCode::Verify
                 .with_message(fl!("err-pczt-prove-orchard", error = format!("{e:?}"))),
             PcztError::FinalizeSpends(e) => LegacyCode::Verify

@@ -24,6 +24,7 @@ use zcash_script::script;
 
 use super::pczt_common::{
     PROP_BACKEND_PROPOSAL_INFO, PROP_PRIVACY_POLICY, decode_pczt_base64, read_signing_hints,
+    sapling_proof_generation_key_presence,
 };
 use super::pczt_error::PcztError;
 use crate::network::Network;
@@ -88,6 +89,12 @@ pub(crate) struct ShieldedOutputInfo {
 pub(crate) struct SaplingInfo {
     /// The number of Sapling spends.
     pub spends: usize,
+    /// The number of Sapling spends that carry a proof generation key.
+    ///
+    /// The key reveals the incoming viewing key of the account that holds the
+    /// note. Only a prover needs it, so check this is zero before passing the
+    /// PCZT to anyone else.
+    pub spends_with_proof_generation_key: usize,
     /// The Sapling outputs.
     pub outputs: Vec<ShieldedOutputInfo>,
     /// The net value of Sapling spends minus outputs, in zatoshis.
@@ -318,6 +325,10 @@ pub(crate) fn call(params: &Network, pczt_base64: &str) -> Response {
         transparent,
         sapling: SaplingInfo {
             spends: pczt.sapling().spends().len(),
+            spends_with_proof_generation_key: sapling_proof_generation_key_presence(&pczt)?
+                .into_iter()
+                .filter(|present| *present)
+                .count(),
             outputs: sapling_outputs,
             value_balance_zat: sapling_value_balance,
             proofs_complete: !prover.requires_sapling_proofs(),
