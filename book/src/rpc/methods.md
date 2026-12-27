@@ -688,9 +688,8 @@ TODO: <https://github.com/zcash/zallet/issues/138>
 When sending from a unified address, change is returned to the internal-only
 address for the associated unified account.
 
-When spending coinbase UTXOs, only shielded recipients are permitted and change is
-not allowed; the entire value of the coinbase UTXO(s) must be consumed.
-TODO: <https://github.com/zcash/zallet/issues/137>
+Coinbase UTXOs are never spent by this method; use `z_shieldcoinbase` to move them
+into a shielded pool first.
 
 #### Arguments
 
