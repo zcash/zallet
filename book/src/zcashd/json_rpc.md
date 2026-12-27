@@ -193,7 +193,35 @@ Changes to parameters:
 - `fee` must be `null` if set; ZIP 317 fees are always used.
 - If the `minconf` field is omitted, the default ZIP 315 confirmation policy
   (3 confirmations for trusted notes, 10 confirmations for untrusted notes)
-  is used.
+  is used. The `builder.trusted_confirmations` and
+  `builder.untrusted_confirmations` config options change these defaults.
+- If `privacy_policy` is omitted, the default is `"FullPrivacy"`. The `zcashd`
+  default, `"LegacyCompat"`, is rejected. Transfers with a transparent sender or
+  recipient must therefore name a policy that permits them.
+- `"ANY_TADDR"` requires the `features.legacy_pool_seed_fingerprint` config
+  option; see [The legacy transparent pool](../concepts/legacy-pool.md).
+
+Changes to which funds are spent:
+- Coinbase UTXOs are not selected. `zcashd` could spend them from a named
+  transparent address, if all recipients were shielded, the privacy policy
+  allowed revealed senders, and there was no change. Use `z_shieldcoinbase` to
+  shield them first, then send from the shielded address.
+- A unified address spends shielded funds only. `zcashd` could also spend from
+  its transparent receiver if the privacy policy allowed it. To spend those
+  funds, pass the transparent address itself.
+- Outside the legacy pool, transparent funds held at several addresses of one
+  account cannot be combined in a single call ([#644]). Use `z_sendfromaccount`
+  with the `"any_transparent"` fund source instead.
+
+Changes to change outputs:
+- Change from a legacy Sapling address goes to an internal address of its
+  account; `zcashd` returned it to the sending address.
+
+Known gaps:
+- Funds selected by one operation are not locked against others, as they were in
+  `zcashd`. Concurrent calls from one account can select the same funds, in
+  which case the node rejects all but one of the transactions ([#958]). Wait for
+  each operation to finish before starting the next.
 
 Changes to response:
 - New `txids` array field in response.
@@ -275,6 +303,8 @@ replacement is planned.
 
 [#55]: https://github.com/zcash/zallet/issues/55
 [#620]: https://github.com/zcash/zallet/issues/620
+[#644]: https://github.com/zcash/zallet/issues/644
+[#958]: https://github.com/zcash/zallet/issues/958
 [pczts]: https://github.com/zcash/zallet/issues/99
 [ZIP 32]: https://zips.z.cash/zip-0032
 [ZIP 317]: https://zips.z.cash/zip-0317

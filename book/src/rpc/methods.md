@@ -681,15 +681,12 @@ This is an async operation; it returns an operation ID string that you can pass 
 
 Amounts are decimal numbers with at most 8 digits of precision.
 
-Change generated from one or more transparent addresses flows to a new transparent
-address, while change generated from a legacy Sapling address returns to itself.
-TODO: <https://github.com/zcash/zallet/issues/138>
+Change stays in the account that funds the transaction. If the transaction is fully
+transparent, change goes to a new internal transparent address of that account;
+otherwise it is shielded.
 
-When sending from a unified address, change is returned to the internal-only
-address for the associated unified account.
-
-Coinbase UTXOs are never spent by this method; use `z_shieldcoinbase` to move them
-into a shielded pool first.
+This method does not select coinbase UTXOs; use `z_shieldcoinbase` to move them into
+a shielded pool first.
 
 #### Arguments
 
@@ -705,9 +702,11 @@ into a shielded pool first.
     `AllowLinkingAccountAddresses` (or of `NoPrivacy`, if it also has a transparent
     recipient or transparent change). Use `z_shieldcoinbase` to shield coinbase
     UTXOs from multiple transparent addresses.
-  If a unified address is provided for this argument, the TXOs to be spent will be
-  selected from those associated with the account corresponding to that unified
-  address, from value pools corresponding to the receivers included in the UA.
+  If a transparent address is provided, only non-coinbase UTXOs received at that
+  address are spent. If a unified address is provided, the notes to be spent are
+  selected from the account corresponding to that unified address, from the shielded
+  pools corresponding to the receivers included in the UA; its transparent receiver,
+  if any, is not spent from.
 - `amounts` (array, required) An array of JSON objects representing the amounts to
   send, with the following fields:
   - `address` (string, required) A taddr, zaddr, or Unified Address.
@@ -722,6 +721,8 @@ into a shielded pool first.
     hexadecimal string format. If the output is being sent to a transparent
     address, it’s an error to include this field.
 - `minconf` (numeric, optional) Only use funds confirmed at least this many times.
+  If omitted, the `builder.trusted_confirmations` (default 3) and
+  `builder.untrusted_confirmations` (default 10) config options apply.
 - `fee` (numeric, optional) If set, it must be null. Zallet always uses a fee
   calculated according to ZIP 317.
 - `privacy_policy` (string, optional, default=`"FullPrivacy"`) Policy for what
@@ -738,10 +739,9 @@ into a shielded pool first.
   - `"AllowFullyTransparent"`: Allow transaction to both spend transparent funds
     and have transparent recipients. This implies revealing information described
     under `"AllowRevealedSenders"` and `"AllowRevealedRecipients"`.
-  - `"AllowLinkingAccountAddresses"`: Allow selecting transparent coins from the
-    full account, rather than just the funds sent to the transparent receiver in
-    the provided Unified Address. This implies revealing information described
-    under `"AllowRevealedSenders"`.
+  - `"AllowLinkingAccountAddresses"`: Allow spending transparent funds from more than
+    one of the account's addresses, linking them on-chain. This implies revealing
+    information described under `"AllowRevealedSenders"`.
   - `"NoPrivacy"`: Allow the transaction to reveal any information necessary to
     create it. This implies revealing information described under
     `"AllowFullyTransparent"` and `"AllowLinkingAccountAddresses"`.
