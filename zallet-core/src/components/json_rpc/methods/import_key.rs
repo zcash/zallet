@@ -5,15 +5,17 @@ use jsonrpsee::core::RpcResult;
 use schemars::JsonSchema;
 use serde::Serialize;
 use zcash_client_backend::data_api::{
-    Account, AccountPurpose, WalletRead, WalletWrite, error::RewindError,
+    Account, AccountBirthday, AccountPurpose, WalletRead, WalletWrite, error::RewindError,
 };
-use zcash_client_sqlite::error::SqliteClientError;
+use zcash_client_sqlite::{
+    AccountUuid, ExtensionTransaction, WalletDb, error::SqliteClientError, util::SystemClock,
+};
 use zcash_keys::{encoding::decode_extended_spending_key, keys::UnifiedFullViewingKey};
 use zcash_protocol::consensus::{BlockHeight, Parameters};
 
 use crate::components::{
     chain::Chain,
-    database::Database,
+    database::{Database, WalletRng},
     json_rpc::{
         server::LegacyCode,
         utils::{fetch_account_birthday, wallet_handle},
@@ -21,6 +23,7 @@ use crate::components::{
     keystore::KeyStore,
     sync::WalletDecryptorHandle,
 };
+use crate::network::Network;
 
 /// Response to a `z_importkey` RPC request.
 pub(crate) type Response = RpcResult<ResultType>;
@@ -80,12 +83,14 @@ fn decode_key_and_address(
     Ok((extsk, address))
 }
 
-/// Error from the atomic import transaction, tracking which store failed so each failure keeps
-/// its distinct RPC error code: wallet-database problems map to `Database`, and a failure to
-/// persist the encrypted spending key maps to `Wallet`.
+/// Error from the atomic import transaction, tracking which step failed so each failure keeps
+/// its distinct RPC error code: wallet-database problems map to `Database`, a failure to
+/// persist the encrypted spending key maps to `Wallet`, and a rewind keeps its own cause.
+#[derive(Debug)]
 enum ImportError {
     Database(SqliteClientError),
     Keystore(rusqlite::Error),
+    Rewind(RewindError<AccountUuid, SqliteClientError>),
 }
 
 impl From<rusqlite::Error> for ImportError {
@@ -94,6 +99,54 @@ impl From<rusqlite::Error> for ImportError {
         // treat those as wallet-database failures.
         ImportError::Database(e.into())
     }
+}
+
+/// Imports the key's account, or rewinds the wallet to rescan it, and stores the key, in one
+/// wallet-database transaction.
+///
+/// `birthday` is the chain state before the height to scan from. Whether the key is known
+/// is decided here rather than by the caller, so that a concurrent import of the same key
+/// cannot drop a requested rescan.
+///
+/// A rescan rewinds every account, because the note commitment trees are shared, but
+/// lowers only this account's birthday. `truncate_to_height` cannot do this: scan ranges
+/// are floored at the minimum birthday across all accounts.
+fn store_key_with_account(
+    mut db_data: WalletDb<&mut rusqlite::Connection, Network, SystemClock, WalletRng>,
+    ufvk: &UnifiedFullViewingKey,
+    account_name: &str,
+    birthday: Option<&AccountBirthday>,
+    rescan: &str,
+    store_key: impl FnOnce(&ExtensionTransaction<'_>) -> rusqlite::Result<()>,
+) -> Result<(), ImportError> {
+    db_data.transactionally_with_extension(|wdb, ext| {
+        let existing_account = wdb
+            .get_account_for_ufvk(ufvk)
+            .map_err(ImportError::Database)?;
+
+        match (existing_account, birthday) {
+            (None, Some(birthday)) => {
+                wdb.import_account_ufvk(
+                    account_name,
+                    ufvk,
+                    birthday,
+                    AccountPurpose::Spending { derivation: None },
+                    None,
+                )
+                .map_err(ImportError::Database)?;
+            }
+            (Some(account), Some(birthday)) if should_rescan_existing_key(false, rescan) => {
+                wdb.rewind_to_chain_state(
+                    birthday.prior_chain_state().clone(),
+                    HashSet::from([account.id()]),
+                )
+                .map_err(ImportError::Rewind)?;
+            }
+            _ => {}
+        }
+
+        store_key(ext).map_err(ImportError::Keystore)
+    })
 }
 
 pub(crate) async fn call<C: Chain>(
@@ -154,111 +207,67 @@ pub(crate) async fn call<C: Chain>(
         .map_err(|e| LegacyCode::Wallet.with_message(e.to_string()))?;
 
     // Check if the key is already known to the wallet.
-    let existing_account = wallet_handle(wallet)
+    let is_new_key = wallet_handle(wallet)
         .await?
         .as_ref()
         .get_account_for_ufvk(&ufvk)
-        .map_err(|e| LegacyCode::Database.with_message(e.to_string()))?;
-    let is_new_key = existing_account.is_none();
+        .map_err(|e| LegacyCode::Database.with_message(e.to_string()))?
+        .is_none();
 
-    // For a new key, resolve its birthday before opening the transaction, since the birthday
-    // fetch is async and may query the chain.
-    let birthday = if is_new_key {
-        // Determine the birthday height based on the rescan parameter:
+    // Resolve the chain state the transaction may need before opening it, since the fetch is
+    // async and may query the chain. A new key needs it as its birthday; a known key needs it
+    // as the rewind target of a forced rescan.
+    let effective_height = match (is_new_key, rescan) {
         // - "yes" or "whenkeyisnew" → use start_height so the sync engine scans
         //   historical blocks from that point.
+        (_, "yes") | (true, "whenkeyisnew") => Some(start_height),
         // - "no" → use the current chain tip so the sync engine only tracks new
         //   transactions going forward.
-        let effective_height = match rescan {
-            "yes" | "whenkeyisnew" => start_height,
-            "no" => chain_tip.unwrap_or_else(|| {
-                tracing::warn!(
-                    "z_importkey with rescan=\"no\" but no chain tip is known yet; \
-                     using genesis (height 0) as the imported key's birthday"
-                );
-                BlockHeight::from_u32(0)
-            }),
-            _ => unreachable!(),
-        };
-
-        let chain_view = chain.snapshot().await.map_err(|e| {
-            LegacyCode::Database.with_message(format!("Failed to obtain a chain snapshot: {e}"))
-        })?;
-        Some(fetch_account_birthday(&chain_view, effective_height, None).await?)
-    } else {
-        None
+        (true, "no") => Some(chain_tip.unwrap_or_else(|| {
+            tracing::warn!(
+                "z_importkey with rescan=\"no\" but no chain tip is known yet; \
+                 using genesis (height 0) as the imported key's birthday"
+            );
+            BlockHeight::from_u32(0)
+        })),
+        (false, "whenkeyisnew" | "no") => None,
+        _ => unreachable!(),
+    };
+    let birthday = match effective_height {
+        Some(height) => {
+            let chain_view = chain.snapshot().await.map_err(|e| {
+                LegacyCode::Database.with_message(format!("Failed to obtain a chain snapshot: {e}"))
+            })?;
+            Some(fetch_account_birthday(&chain_view, height, None).await?)
+        }
+        None => None,
     };
 
-    // Resolved before the transaction for the same reason as the birthday above: async.
-    let rewind_to = if should_rescan_existing_key(is_new_key, rescan) {
-        let chain_view = chain.snapshot().await.map_err(|e| {
-            LegacyCode::Database.with_message(format!("Failed to obtain a chain snapshot: {e}"))
-        })?;
-        Some(fetch_account_birthday(&chain_view, start_height, None).await?)
-    } else {
-        None
-    };
-
-    // Import the account (for a new key) and store its encrypted spending key in a single
-    // wallet-database transaction: the account and its key commit together or not at all, so
-    // the wallet can never track an account whose key is missing, nor hold a key for an
-    // account it doesn't scan.
     wallet_handle(wallet)
         .await?
-        .with_mut(|mut db_data| {
-            db_data.transactionally_with_extension(|wdb, ext| -> Result<(), ImportError> {
-                if let Some(birthday) = &birthday {
-                    // Re-check existence inside the transaction: a concurrent import of the same
-                    // new key may have created the account since the outer check. If so, skip the
-                    // import and just (re)store the key — the same idempotent result as a
-                    // re-import.
-                    if wdb
-                        .get_account_for_ufvk(&ufvk)
-                        .map_err(ImportError::Database)?
-                        .is_none()
-                    {
-                        wdb.import_account_ufvk(
-                            &format!("Imported Sapling key {}", &address[..16]),
-                            &ufvk,
-                            birthday,
-                            AccountPurpose::Spending { derivation: None },
-                            None,
-                        )
-                        .map_err(ImportError::Database)?;
-                    }
-                }
-                encrypted_key.insert(ext).map_err(ImportError::Keystore)?;
-                Ok(())
-            })
+        .with_mut(|db_data| {
+            store_key_with_account(
+                db_data,
+                &ufvk,
+                &format!("Imported Sapling key {}", &address[..16]),
+                birthday.as_ref(),
+                rescan,
+                |ext| encrypted_key.insert(ext),
+            )
         })
         .map_err(|e| match e {
             ImportError::Database(e) => LegacyCode::Database.with_message(e.to_string()),
             ImportError::Keystore(e) => LegacyCode::Wallet.with_message(e.to_string()),
+            ImportError::Rewind(RewindError::RewindBeyondBirthdays(_)) => {
+                LegacyCode::InvalidParameter
+                    .with_message(format!("Cannot rescan from height {start_height}."))
+            }
+            ImportError::Rewind(RewindError::DataSource(e)) => {
+                LegacyCode::Database.with_message(format!("Rescan failed: {e}"))
+            }
+            // `RewindError` is `#[non_exhaustive]`; don't blame the caller for new variants.
+            ImportError::Rewind(_) => LegacyCode::Database.with_static("Rescan failed."),
         })?;
-
-    // Rewind to just before `start_height` and lower this account's birthday to it, so the
-    // sync engine re-scans `start_height..=tip`. `truncate_to_height` cannot do this: scan
-    // ranges are floored at `MIN(birthday_height)` across all accounts. The commitment trees
-    // are shared, so every account re-scans; only this account's birthday moves.
-    if let (Some(account), Some(birthday)) = (&existing_account, &rewind_to) {
-        wallet_handle(wallet)
-            .await?
-            .with_mut(|mut db_data| {
-                db_data.rewind_to_chain_state(
-                    birthday.prior_chain_state().clone(),
-                    HashSet::from([account.id()]),
-                )
-            })
-            .map_err(|e| match e {
-                RewindError::RewindBeyondBirthdays(_) => LegacyCode::InvalidParameter
-                    .with_message(format!("Cannot rescan from height {start_height}.")),
-                RewindError::DataSource(e) => {
-                    LegacyCode::Database.with_message(format!("Rescan failed: {e}"))
-                }
-                // `RewindError` is `#[non_exhaustive]`; don't blame the caller for new variants.
-                _ => LegacyCode::Database.with_static("Rescan failed."),
-            })?;
-    }
 
     // Reload viewing keys so the key is scanned without a restart. Run this unconditionally:
     // a re-import must be able to repair an account the sync engine never loaded. Don't wait
@@ -276,10 +285,16 @@ pub(crate) async fn call<C: Chain>(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use sapling::zip32::ExtendedSpendingKey;
+    use tempfile::{TempDir, tempdir};
     use zcash_address::constants as address_constants;
+    use zcash_client_backend::data_api::{chain::ChainState, scanning::ScanRange};
     use zcash_keys::constants as key_constants;
     use zcash_keys::encoding::encode_extended_spending_key;
+    use zcash_primitives::block::BlockHash;
+
+    use super::*;
+    use crate::components::keystore::testing::{keystore_and_database_with_config, run_async};
 
     // Test vector: ExtendedSpendingKey derived from master key with seed [0; 32].
     // From zcash_keys::encoding tests.
@@ -352,6 +367,198 @@ mod tests {
                 "unhandled rescan value {validated:?}",
             );
         }
+    }
+
+    // -- store_key_with_account tests --
+
+    /// Seed of the Sapling key the transaction tests import.
+    const SEED: [u8; 32] = [7; 32];
+
+    /// Birthday the account is first imported with.
+    const BIRTHDAY: BlockHeight = BlockHeight::from_u32(2_000_000);
+    /// Height a rescan is requested from, below `BIRTHDAY` so that it lowers the birthday.
+    const RESCAN_FROM: BlockHeight = BlockHeight::from_u32(1_999_000);
+    /// Chain tip the wallet knows of, above `BIRTHDAY` so that there is a range to rescan.
+    const CHAIN_TIP: BlockHeight = BlockHeight::from_u32(2_000_500);
+
+    /// The birthday of an account whose first block is `height`.
+    fn birthday_at(height: BlockHeight) -> AccountBirthday {
+        AccountBirthday::from_parts(ChainState::empty(height - 1, BlockHash([0; 32])), None)
+    }
+
+    /// What a rescan may change in the wallet, read back through the wallet API.
+    #[derive(Debug, PartialEq)]
+    struct WalletState {
+        birthday: Option<BlockHeight>,
+        scan_ranges: Vec<ScanRange>,
+        key: Option<String>,
+    }
+
+    struct Fixture {
+        keystore: KeyStore,
+        db: Database,
+        extsk: ExtendedSpendingKey,
+        ufvk: UnifiedFullViewingKey,
+    }
+
+    impl Fixture {
+        async fn new(datadir: &TempDir) -> Self {
+            let (keystore, db) = keystore_and_database_with_config(datadir, None, |_| {}).await;
+            let extsk = ExtendedSpendingKey::master(&SEED).expect("the seed yields a valid key");
+            #[allow(deprecated)]
+            let extfvk = extsk.to_extended_full_viewing_key();
+            let ufvk =
+                UnifiedFullViewingKey::from_sapling_extended_full_viewing_key(extfvk).unwrap();
+            Self {
+                keystore,
+                db,
+                extsk,
+                ufvk,
+            }
+        }
+
+        /// Runs the import transaction, storing the key and then failing if `fail` is set.
+        async fn import(
+            &self,
+            birthday: Option<&AccountBirthday>,
+            rescan: &str,
+            fail: bool,
+        ) -> Result<(), ImportError> {
+            let encrypted_key = self
+                .keystore
+                .encrypt_standalone_sapling_key(&self.extsk)
+                .await
+                .unwrap();
+            self.db.handle().await.unwrap().with_mut(|db_data| {
+                store_key_with_account(db_data, &self.ufvk, "test", birthday, rescan, |ext| {
+                    encrypted_key.insert(ext)?;
+                    if fail {
+                        Err(rusqlite::Error::InvalidQuery)
+                    } else {
+                        Ok(())
+                    }
+                })
+            })
+        }
+
+        async fn state(&self) -> WalletState {
+            let (birthday, scan_ranges) = {
+                let handle = self.db.handle().await.unwrap();
+                let wallet = handle.as_ref();
+                let birthday = wallet
+                    .get_account_for_ufvk(&self.ufvk)
+                    .unwrap()
+                    .map(|account| wallet.get_account_birthday(account.id()).unwrap());
+                (birthday, wallet.suggest_scan_ranges().unwrap())
+            };
+            let (_, address) = self.extsk.default_address();
+            let key = self
+                .keystore
+                .decrypt_standalone_sapling_key(&address)
+                .await
+                .unwrap()
+                .map(|extsk| {
+                    encode_extended_spending_key(
+                        key_constants::testnet::HRP_SAPLING_EXTENDED_SPENDING_KEY,
+                        &extsk,
+                    )
+                });
+            WalletState {
+                birthday,
+                scan_ranges,
+                key,
+            }
+        }
+
+        /// Imports the account at `BIRTHDAY` and tells the wallet of `CHAIN_TIP`.
+        async fn import_known_account(&self) {
+            self.import(Some(&birthday_at(BIRTHDAY)), "no", false)
+                .await
+                .unwrap();
+            self.db
+                .handle()
+                .await
+                .unwrap()
+                .with_mut(|mut db_data| db_data.update_chain_tip(CHAIN_TIP))
+                .unwrap();
+        }
+    }
+
+    #[test]
+    fn failed_import_of_a_new_key_persists_nothing() {
+        let datadir = tempdir().unwrap();
+        run_async(|| async {
+            let fixture = Fixture::new(&datadir).await;
+            let before = fixture.state().await;
+
+            let result = fixture
+                .import(Some(&birthday_at(BIRTHDAY)), "whenkeyisnew", true)
+                .await;
+
+            assert!(matches!(result, Err(ImportError::Keystore(_))));
+            assert_eq!(fixture.state().await, before);
+        });
+    }
+
+    #[test]
+    fn failed_rescan_of_a_known_key_persists_nothing() {
+        let datadir = tempdir().unwrap();
+        run_async(|| async {
+            let fixture = Fixture::new(&datadir).await;
+            fixture.import_known_account().await;
+            let before = fixture.state().await;
+
+            let result = fixture
+                .import(Some(&birthday_at(RESCAN_FROM)), "yes", true)
+                .await;
+
+            assert!(matches!(result, Err(ImportError::Keystore(_))));
+            assert_eq!(fixture.state().await, before);
+        });
+    }
+
+    #[test]
+    fn rescan_of_a_known_key_lowers_its_birthday_and_queues_the_range() {
+        let datadir = tempdir().unwrap();
+        run_async(|| async {
+            let fixture = Fixture::new(&datadir).await;
+            fixture.import_known_account().await;
+            let before = fixture.state().await;
+            assert_eq!(before.birthday, Some(BIRTHDAY));
+
+            fixture
+                .import(Some(&birthday_at(RESCAN_FROM)), "yes", false)
+                .await
+                .unwrap();
+
+            let after = fixture.state().await;
+            assert_eq!(after.birthday, Some(RESCAN_FROM));
+            assert_eq!(after.key, before.key);
+            let queued_from = after
+                .scan_ranges
+                .iter()
+                .map(|range| range.block_range().start)
+                .min();
+            assert_eq!(queued_from, Some(RESCAN_FROM));
+        });
+    }
+
+    #[test]
+    fn known_key_is_not_rewound_unless_rescan_is_yes() {
+        let datadir = tempdir().unwrap();
+        run_async(|| async {
+            let fixture = Fixture::new(&datadir).await;
+            fixture.import_known_account().await;
+            let before = fixture.state().await;
+
+            for rescan in ["no", "whenkeyisnew"] {
+                fixture
+                    .import(Some(&birthday_at(RESCAN_FROM)), rescan, false)
+                    .await
+                    .unwrap();
+                assert_eq!(fixture.state().await, before, "rescan={rescan}");
+            }
+        });
     }
 
     // -- decode_key_and_address tests --

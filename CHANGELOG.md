@@ -51,7 +51,9 @@ be considered breaking changes.
   the wallet; previously it scanned nothing. The account's birthday is lowered to
   `startHeight`, so the rescan reaches blocks below the wallet's previous earliest
   birthday. This rewinds the **entire wallet** to `startHeight`: the note commitment
-  trees are shared, so every account re-scans from there.
+  trees are shared, so every account re-scans from there. The key is stored only
+  together with the rescan: if the chain state at `startHeight` is unavailable or
+  the rewind fails, the call fails and leaves the wallet unchanged.
 - Accounts representing legacy Sapling child keys are no longer mistaken for
   their parent ZIP 32 account (#1014). They are excluded from legacy-pool
   resolution and numeric account selection; numeric selection with no eligible
