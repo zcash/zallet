@@ -21,9 +21,13 @@ use crate::components::{
 #[cfg(zallet_build = "wallet")]
 use {
     super::asyncop::{OperationId, OperationQueue},
-    crate::components::{
-        json_rpc::payments::AmountParameter, keystore::KeyStore, sync::WalletDecryptorHandle,
+    crate::{
+        components::{
+            json_rpc::payments::AmountParameter, keystore::KeyStore, sync::WalletDecryptorHandle,
+        },
+        prelude::APP,
     },
+    abscissa_core::Application,
 };
 
 /// The JSON-RPC methods that are only available when Zallet is running on the regtest
@@ -1463,6 +1467,7 @@ impl<C: Chain> WalletRpcServer for WalletRpcImpl<C> {
             recipients,
             minconf,
             privacy_policy,
+            APP.config().builder.tx_expiry_delta(),
         )
         .await
     }
@@ -1520,6 +1525,7 @@ impl<C: Chain> WalletRpcServer for WalletRpcImpl<C> {
             minconf,
             privacy_policy,
             fund_source,
+            APP.config().builder.tx_expiry_delta(),
         )
         .await
     }

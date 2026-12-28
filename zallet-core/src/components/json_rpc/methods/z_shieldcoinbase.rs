@@ -45,13 +45,15 @@ use crate::{
         json_rpc::{
             asyncop::{ContextInfo, OperationId},
             payments::{
-                PrivacyPolicy, SendResult, broadcast_transactions, parse_memo, verify_transactions,
+                PrivacyPolicy, SendResult, broadcast_transactions, expiry_height_override,
+                parse_memo, verify_transactions,
             },
             server::LegacyCode,
             utils::{JsonZec, ensure_account_level_derivation, value_from_zatoshis, wallet_handle},
         },
         keystore::KeyStore,
     },
+    config::TxExpiryDelta,
     fl,
     prelude::*,
 };
@@ -400,6 +402,7 @@ pub(crate) async fn call<C: Chain>(
             SpendingKeys::new(usk, standalone_keys),
             #[cfg(not(all(zallet_build = "wallet", feature = "transparent-key-import")))]
             SpendingKeys::from_unified_spending_key(usk),
+            APP.config().builder.tx_expiry_delta(),
         ),
     ))
 }
@@ -587,6 +590,8 @@ fn enumerate_eligible(
 /// `ufvk` must be derived from the wallet seed: the built transactions' transparent
 /// outputs are verified against it before broadcast, because their addresses come from
 /// wallet database records that are not integrity-protected.
+///
+/// `tx_expiry_delta` is the caller's `builder.tx_expiry_delta` setting.
 #[expect(
     clippy::await_holding_invalid_type,
     reason = "transaction construction writes through this connection inside the blocking \
@@ -600,6 +605,7 @@ async fn run<C: Chain>(
     ufvk: UnifiedFullViewingKey,
     proposal: Proposal<StandardFeeRule, Infallible>,
     spending_keys: SpendingKeys,
+    tx_expiry_delta: Option<TxExpiryDelta>,
 ) -> RpcResult<SendResult> {
     // Transaction construction is CPU-bound proving, so it runs under a proving slot.
     // The permit is taken BEFORE the connection, for the same reasons as `pczt_extract`:
@@ -615,6 +621,7 @@ async fn run<C: Chain>(
     let prover = LocalTxProver::bundled();
     let (wallet, proposal, txids) = crate::spawn_blocking!("z_shieldcoinbase runner", move || {
         let params = *wallet.params();
+        let expiry_height = expiry_height_override(wallet.as_ref(), &proposal, tx_expiry_delta);
         create_proposed_transactions::<_, _, Infallible, _, Infallible, _>(
             wallet.as_mut(),
             &params,
@@ -625,8 +632,7 @@ async fn run<C: Chain>(
             &spending_keys,
             OvkPolicy::Sender,
             &proposal,
-            // No expiry-height override; the transaction keeps its builder-derived expiry.
-            None,
+            expiry_height,
         )
         .map(|txids| (wallet, proposal, txids))
     })
