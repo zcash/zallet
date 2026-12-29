@@ -160,10 +160,11 @@ address:
    $ zallet rpc z_listunspent 1
    ```
 
-   The account's funds are all the entries with its `account_uuid`. Their `address` is
-   the old address; an entry without one holds change. Wait until
-   `zallet rpc z_getbalances 1` shows their total as `spendable` under the account's
-   `sapling`: until then, a send is refused.
+   The account's Sapling funds are the entries with its `account_uuid` and
+   `"pool": "sapling"`; only these count in the steps below. Their `address` is the old
+   address; an entry without one holds change. Wait until `zallet rpc z_getbalances 1`
+   shows their total as `spendable` under the account's `sapling`: until then, a send is
+   refused.
 
 2. **Get an address that receives in Ironwood** from one of the wallet's own accounts:
    in a migrated wallet, one named `Account #` and a number, or `Legacy`. An old
@@ -197,23 +198,27 @@ address:
    ```
 
    `"status": "success"` comes with the transaction's `txid`; `"failed"` with the
-   reason.
+   reason. A successful send must also say `"broadcast": true`. If it says `false`,
+   Zallet kept the transaction and did not send it, because `external.broadcast` is
+   `false` in `zallet.toml`: set it to `true`, restart Zallet, and go on as after a
+   failed send (below).
 
 6. **Check that nothing is left.** Once the transaction is mined,
    `zallet rpc z_getbalances 1` shows the amount as `spendable` under `ironwood` in the
-   account you sent to, and `zallet rpc z_listunspent 1` lists no entry with the old
-   account's `account_uuid`.
+   account you sent to, and `zallet rpc z_listunspent 1` lists no `sapling` entry with
+   the old account's `account_uuid`.
 
 Repeat these steps for every old address.
 
 - **More than 50 notes:** one send spends at most 50 notes
-  (`builder.limits.orchard_actions`), the oldest first. Send the total of the 50 entries
-  with the most `confirmations`, less their fee, and start again at step 1. If that
-  amount is zero or less, raise the limit above the number of notes (at most about 300),
-  restart Zallet, and send everything at once.
-- **A failed send:** if `z_listunspent` then lists none of the account's notes, its
-  transaction holds them until it expires, about 50 minutes (120 blocks) later; then
-  start again at step 1.
+  (`builder.limits.orchard_actions`), the oldest first. Pick the 50 entries with the most
+  `confirmations`; of those with the same number, the smallest first. Send their total,
+  less their fee, and start again at step 1. If that amount is zero or less, raise the
+  limit above the number of notes (at most about 300), restart Zallet, and send
+  everything at once.
+- **A failed send, or one that was not broadcast:** if `z_listunspent` then lists none of
+  the account's notes, its transaction holds them until it expires, about 50 minutes
+  (120 blocks) later; then start again at step 1.
 - **A `tex1…` address** cannot be paid from an old address. Send the funds to your
   Ironwood address first, then pay from there with the privacy policy
   `AllowFullyTransparent`.
