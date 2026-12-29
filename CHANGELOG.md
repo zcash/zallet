@@ -53,6 +53,8 @@ be considered breaking changes.
   returns change to the key's internal address, and answers -13 while the wallet
   is locked. `z_sendfromaccount` and the PCZT methods still cannot spend these
   funds.
+- `z_sendmany` now answers -13 instead of -20 when the wallet is locked, for
+  accounts with a mnemonic too.
 - Accounts representing legacy Sapling child keys are no longer mistaken for
   their parent ZIP 32 account (#1014). They are excluded from legacy-pool
   resolution and numeric account selection; numeric selection with no eligible

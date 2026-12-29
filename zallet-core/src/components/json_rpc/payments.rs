@@ -1389,17 +1389,14 @@ pub(super) async fn account_spending_key(
     match spending_key_source(account.source(), account.ufvk(), &mnemonic_seeds) {
         Some(SpendingKeySource::Seed(derivation)) => {
             ensure_account_level_derivation(&derivation)?;
-            let seed = keystore
-                .decrypt_seed(derivation.seed_fingerprint())
-                .await
-                .map_err(|e| match e.kind() {
-                    // TODO: Improve internal error types.
-                    //       https://github.com/zcash/zallet/issues/256
-                    crate::error::ErrorKind::Generic if e.to_string() == "Wallet is locked" => {
-                        LegacyCode::WalletUnlockNeeded.with_message(e.to_string())
-                    }
-                    _ => LegacyCode::Database.with_message(e.to_string()),
-                })?;
+            let seed = match keystore.decrypt_seed(derivation.seed_fingerprint()).await {
+                Ok(seed) => seed,
+                Err(e) => {
+                    // As for a stored key, a locked wallet answers that it is locked.
+                    ensure_wallet_is_unlocked(keystore).await?;
+                    return Err(LegacyCode::Database.with_message(e.to_string()));
+                }
+            };
             UnifiedSpendingKey::from_seed(params, seed.expose_secret(), derivation.account_index())
                 .map_err(|e| LegacyCode::InvalidAddressOrKey.with_message(e.to_string()))
         }
@@ -1766,6 +1763,18 @@ mod account_spending_key_tests {
                     accounts.insert(name, id);
                     mnemonic_seeds.push(mnemonic_seed);
                 }
+                // A second account of a mnemonic signs as itself, not as the first.
+                if let Some(mnemonic_seed) = mnemonic_seeds.first() {
+                    let (id, usk) = database
+                        .handle()
+                        .await
+                        .unwrap()
+                        .create_account("second seed account", mnemonic_seed, &birthday(), None)
+                        .unwrap();
+                    let ufvk = usk.to_unified_full_viewing_key();
+                    expected.insert("second seed account".into(), signs_with(&database, &ufvk, id));
+                    accounts.insert("second seed account".into(), id);
+                }
 
                 // A seed account whose mnemonic is missing signs from its seed or not at
                 // all, even with its own Sapling key stored.
@@ -1870,6 +1879,12 @@ mod account_spending_key_tests {
                 // A key of a legacy seed, which no mnemonic covers: `seed` itself.
                 let legacy_seed_key = sapling_key(&seed, 1);
                 store_key(&database, &keystore, &legacy_seed_key).await;
+                // Its seed is stored as the migration stores it, which makes it no mnemonic.
+                #[cfg(feature = "zcashd-import")]
+                keystore
+                    .encrypt_and_store_legacy_seed(&secrecy::SecretVec::new(seed.to_vec()))
+                    .await
+                    .unwrap();
                 let legacy_derivation = Zip32Derivation::new(
                     SeedFingerprint::from_seed(&seed).expect("a valid seed"),
                     AccountId::try_from(1).expect("a valid account"),
@@ -1953,15 +1968,32 @@ mod account_spending_key_tests {
     }
 
     #[test]
-    fn account_spending_key_of_a_stored_key_needs_the_wallet_unlocked() {
+    fn account_spending_key_needs_the_wallet_unlocked() {
         let datadir = tempdir().unwrap();
         run_async(|| async {
             let (keystore, database) = locked_keystore_and_database(&datadir, PASSPHRASE).await;
             let key = sapling_key(&[0x11; 32], 0);
             store_key(&database, &keystore, &key).await;
-            let id = import_account(&database, "imported key", &key, spending(None)).await;
+            let stored = import_account(&database, "imported key", &key, spending(None)).await;
+            // A seed account whose mnemonic is stored; its seed comes from the phrase, as
+            // the locked keystore cannot decrypt it.
+            let entropy = [0x22; 32];
+            keystore
+                .encrypt_and_store_mnemonic(phrase(entropy), BackupStatus::Confirmed)
+                .await
+                .unwrap();
+            let seed = secrecy::SecretVec::new(phrase(entropy).to_seed("").to_vec());
+            let (seeded, usk) = database
+                .handle()
+                .await
+                .unwrap()
+                .create_account("seed account", &seed, &birthday(), None)
+                .unwrap();
 
-            let locked = spending_key_outcome(&database, &keystore, id).await;
+            let locked = [
+                spending_key_outcome(&database, &keystore, stored).await,
+                spending_key_outcome(&database, &keystore, seeded).await,
+            ];
             keystore
                 .unlock(
                     age::secrecy::SecretString::from(PASSPHRASE.to_owned()),
@@ -1969,16 +2001,22 @@ mod account_spending_key_tests {
                 )
                 .await
                 .unwrap();
-            let unlocked = spending_key_outcome(&database, &keystore, id).await;
+            let unlocked = [
+                spending_key_outcome(&database, &keystore, stored).await,
+                spending_key_outcome(&database, &keystore, seeded).await,
+            ];
+            let needs_unlock = Err((
+                LegacyCode::WalletUnlockNeeded as i32,
+                "Error: Please enter the wallet passphrase with walletpassphrase first.".to_owned(),
+            ));
             assert_eq!(
                 (locked, unlocked),
                 (
-                    Err((
-                        LegacyCode::WalletUnlockNeeded as i32,
-                        "Error: Please enter the wallet passphrase with walletpassphrase first."
-                            .into(),
-                    )),
-                    signs_with(&database, &sapling_only_ufvk(&key), id),
+                    [needs_unlock.clone(), needs_unlock],
+                    [
+                        signs_with(&database, &sapling_only_ufvk(&key), stored),
+                        signs_with(&database, &usk.to_unified_full_viewing_key(), seeded),
+                    ],
                 ),
             );
         });
