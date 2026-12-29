@@ -329,7 +329,7 @@ pub(super) fn build_pczt(
 
 #[cfg(test)]
 mod legacy_account_tests {
-    use zcash_client_backend::data_api::{AccountBirthday, WalletRead, chain::ChainState};
+    use zcash_client_backend::data_api::{AccountBirthday, chain::ChainState};
     use zcash_keys::encoding::encode_payment_address;
     use zcash_primitives::block::BlockHash;
     use zcash_protocol::consensus::H0;
@@ -350,12 +350,11 @@ mod legacy_account_tests {
         clippy::await_holding_invalid_type,
         reason = "the connection is transferred to pczt_create::call, which does not await or acquire another pooled connection"
     )]
-    fn legacy_sapling_child_spending_and_pczt_creation_are_rejected() {
+    fn legacy_sapling_child_pczt_creation_is_rejected() {
         let datadir = tempfile::tempdir().unwrap();
 
         run_async(|| async {
-            let (keystore, database) =
-                keystore_and_database_with_config(&datadir, None, |_| {}).await;
+            let (_, database) = keystore_and_database_with_config(&datadir, None, |_| {}).await;
 
             let birthday =
                 AccountBirthday::from_parts(ChainState::empty(H0, BlockHash([0; 32])), None);
@@ -373,17 +372,6 @@ mod legacy_account_tests {
                 &address,
             );
 
-            // Use the account's stored UA as the direct spending source.
-            let from = wallet
-                .as_ref()
-                .list_addresses(account_id)
-                .unwrap()
-                .into_iter()
-                .find(|info| matches!(info.address(), zcash_keys::address::Address::Unified(_)))
-                .expect("the imported account has a default UA")
-                .address()
-                .encode(database.params());
-
             let amounts = serde_json::json!([
                 {"address": address, "amount": 0.0001}
             ]);
@@ -391,35 +379,13 @@ mod legacy_account_tests {
             let err = super::call(
                 wallet,
                 account_id.expose_uuid().to_string(),
-                serde_json::from_value(amounts.clone()).unwrap(),
+                serde_json::from_value(amounts).unwrap(),
                 Some(1),
                 Some("FullPrivacy".into()),
                 Some(serde_json::json!("sapling")),
             )
             .await
             .expect_err("legacy Sapling PCZT creation must be rejected");
-
-            assert_eq!(err.code(), super::LegacyCode::Wallet as i32);
-            assert_eq!(
-                err.message(),
-                "Account-level key derivation is not supported for legacy Sapling child accounts.",
-            );
-
-            // A valid request from the child account must be refused
-            // before input selection, even when the account is unfunded.
-            let err = super::super::z_send_many::call(
-                database,
-                keystore,
-                crate::components::chain::MockChain::reporting(Vec::new(), 0),
-                from,
-                serde_json::from_value(amounts).unwrap(),
-                Some(1),
-                None,
-                Some("FullPrivacy".into()),
-            )
-            .await
-            .err()
-            .expect("direct spending from a legacy Sapling child must be rejected");
 
             assert_eq!(err.code(), super::LegacyCode::Wallet as i32);
             assert_eq!(

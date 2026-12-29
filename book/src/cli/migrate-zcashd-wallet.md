@@ -192,9 +192,9 @@ of these means for you.
 
 Sapling addresses that do not belong to one of `zcashd`'s unified accounts (from
 `z_getnewaddress`, `z_importkey` or `z_importviewingkey`) each get an account of
-their own, so their funds are detected. Spending from those accounts is not
-implemented yet ([#582](https://github.com/zcash/zallet/issues/582)); see the
-[warning in the migration guide](../zcashd/README.md#what-is-migrated).
+their own, so their funds are detected. The funds of those with a spending key can be
+sent only with `z_sendmany` ([#582](https://github.com/zcash/zallet/issues/582)); see the
+[note in the migration guide](../zcashd/README.md#what-is-migrated).
 
 [ZeWIF]: https://github.com/zcash/zewif
 
