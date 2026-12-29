@@ -197,8 +197,11 @@ jobs:
       version: ${{ needs.set_env.outputs.ref_name }}
       git-sha: ${{ github.sha }}
       oci-artifact-name: ${{ needs.container.outputs.oci-artifact-name }}
-      source-image-ref: ${{ needs.container.outputs.image-ref }}
+      # Use the same public repository as the manifest job. GitHub can
+      # suppress the build job's image-ref output when it matches a secret.
+      source-image-ref: docker.io/zodlinc/zallet
       source-image-digest: ${{ needs.container.outputs.image-digest }}
+      source-image-digest-arm64: ${{ needs.container_arm64.outputs.image-digest }}
       # Build BOTH arch .debs from the shared runtime artifact (amd64 from StageX,
       # arm64 from Nix). This drives only the deb matrix, not the StageX build.
       platforms: linux/amd64,linux/arm64

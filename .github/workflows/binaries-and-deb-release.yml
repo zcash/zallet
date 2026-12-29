@@ -16,12 +16,16 @@ on:
         required: true
         type: string
       source-image-ref:
-        description: "Full Docker image reference (e.g. docker.io/org/image)"
+        description: "Docker repository without tag or digest (e.g. docker.io/org/image)"
         required: true
         type: string
       source-image-digest:
-        description: "Content digest of the source Docker image (sha256:...)"
+        description: "Image digest for the requested platform, or amd64 when building both"
         required: true
+        type: string
+      source-image-digest-arm64:
+        description: "arm64 image digest (required when building both platforms)"
+        required: false
         type: string
       platforms:
         description: "Comma- or newline-separated list of linux/ARCH platforms to package"
@@ -55,12 +59,16 @@ on:
         required: true
         type: string
       source-image-ref:
-        description: "Full Docker image reference (e.g. docker.io/org/image)"
+        description: "Docker repository without tag or digest (e.g. docker.io/org/image)"
         required: true
         type: string
       source-image-digest:
-        description: "Content digest of the source Docker image (sha256:...)"
+        description: "Image digest for the requested platform, or amd64 when building both"
         required: true
+        type: string
+      source-image-digest-arm64:
+        description: "arm64 image digest (required when building both platforms)"
+        required: false
         type: string
       platforms:
         description: "Comma- or newline-separated list of linux/ARCH platforms to package"
@@ -96,6 +104,9 @@ jobs:
       - id: compute
         env:
           PLATFORM_SPEC: ${{ inputs.platforms || 'linux/amd64' }}
+          SOURCE_IMAGE_REF: ${{ inputs.source-image-ref }}
+          SOURCE_IMAGE_DIGEST: ${{ inputs.source-image-digest }}
+          ARM64_IMAGE_DIGEST: ${{ inputs.source-image-digest-arm64 }}
           MATRIX_DEBIAN: ${{ inputs['smoke-distro'] || 'bookworm' }}
         run: |
           set -euo pipefail
@@ -103,6 +114,7 @@ jobs:
           python3 << 'PY'
           import json
           import os
+          import re
 
           raw = os.environ.get("PLATFORM_SPEC", "").replace("\r", "")
           debian_fallback = os.environ.get("MATRIX_DEBIAN", "bookworm").strip() or "bookworm"
@@ -124,6 +136,19 @@ jobs:
               },
           }
 
+          image_ref = os.environ["SOURCE_IMAGE_REF"]
+          if not re.fullmatch(r"[a-z0-9][a-z0-9._-]*(?::[0-9]+)?(?:/[a-z0-9][a-z0-9._-]*)+", image_ref):
+              raise SystemExit("Expected an image repository such as docker.io/org/image")
+
+          # A single-platform caller can still supply just source-image-digest,
+          # even for arm64. Never reuse the amd64 digest for a dual release.
+          digest = os.environ["SOURCE_IMAGE_DIGEST"]
+          arm64_digest = os.environ["ARM64_IMAGE_DIGEST"]
+          if set(tokens) == {"linux/arm64"}:
+              arm64_digest = arm64_digest or digest
+          elif "linux/arm64" in tokens and arm64_digest == digest:
+              raise SystemExit("amd64 and arm64 must have distinct image digests")
+
           entries = []
           for platform in tokens:
               parts = platform.split("/")
@@ -133,8 +158,12 @@ jobs:
               if arch not in arch_map:
                   raise SystemExit(f"Unsupported architecture '{arch}' in platform '{platform}'")
               mapping = arch_map[arch]
+              image_digest = arm64_digest if arch == "arm64" else digest
+              if not re.fullmatch(r"sha256:[0-9a-f]{64}", image_digest):
+                  raise SystemExit(f"Missing or invalid image digest for {platform}")
               entries.append({
                   "platform": platform,
+                  "image_digest": image_digest,
                   "platform_key": platform.replace("/", "-"),
                   "arch": mapping["arch"],
                   "target": mapping["target"],
@@ -176,7 +205,7 @@ jobs:
       RELEASE_SHA: ${{ inputs.git-sha }}
       OCI_ARTIFACT_NAME: ${{ inputs.oci-artifact-name }}
       SOURCE_IMAGE_REF: ${{ inputs.source-image-ref }}
-      SOURCE_IMAGE_DIGEST: ${{ inputs.source-image-digest }}
+      SOURCE_IMAGE_DIGEST: ${{ matrix.image_digest }}
       SMOKE_TEST_DISTRO: ${{ inputs.smoke-distro }}
       APT_DISTRIBUTIONS: ${{ inputs.apt-distributions }}
 
@@ -351,7 +380,7 @@ jobs:
             },
             "verification": {
               "docker_image_attestation": "${SOURCE_IMAGE_REF}@${SOURCE_IMAGE_DIGEST}",
-              "note": "This tarball's binaries were extracted from the Docker image above. Verify the image attestation for full build provenance."
+              "note": "The tarball and image share the same build output (StageX on amd64, Nix on arm64). Verify the tarball with its own attestation."
             }
           }
           EOF
@@ -532,7 +561,7 @@ jobs:
             },
             "verification": {
               "docker_image_attestation": "${SOURCE_IMAGE_REF}@${SOURCE_IMAGE_DIGEST}",
-              "note": "This package was built from binaries extracted from the Docker image above. Verify the image attestation for full build provenance."
+              "note": "The package and image share the same build output (StageX on amd64, Nix on arm64). Verify the package with its own attestation."
             }
           }
           EOF
@@ -946,8 +975,17 @@ jobs:
           merge-multiple: true
           artifact-ids: ${{ needs.release_artifacts.outputs.ids }}
 
+      # softprops/action-gh-release does create-or-update + generate_release_notes
+      # + append_body + clobber in a single declarative step. `gh` has no
+      # equivalent for the update path: `gh release edit` lacks --generate-notes
+      # and any append, so a script replacement would have to reimplement notes
+      # generation via the releases/generate-notes API plus manual body concat,
+      # and hand-roll the create-vs-update idempotency the re-release flow relies
+      # on. The action is already SHA-pinned and runs under a job-scoped
+      # contents:write token, so the supply-chain gain from dropping it is small
+      # relative to that added, lossier script. Keep the action.
       - name: Publish/Update GitHub Release (incremental)
-        uses: softprops/action-gh-release@6cbd405e2c4e67a21c47fa9e383d020e4e28b836 # v2.3.3
+        uses: softprops/action-gh-release@6cbd405e2c4e67a21c47fa9e383d020e4e28b836 # v2.3.3 # zizmor: ignore[superfluous-actions]
         with:
           tag_name: ${{ env.RELEASE_VERSION }}
           generate_release_notes: true
