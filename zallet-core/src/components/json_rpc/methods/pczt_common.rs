@@ -151,7 +151,8 @@ pub(super) fn read_signing_hints(pczt: &Pczt) -> RpcResult<Option<SigningHints>>
 ///
 /// Returns `None` when this wallet does not hold the named seed: the PCZT was
 /// created by another wallet, which is the multi-party case rather than a
-/// server fault. A locked wallet is an error, because the caller can fix it.
+/// server fault. A locked wallet that does hold the seed is an error, because
+/// the caller can fix it.
 #[cfg(zallet_build = "wallet")]
 pub(super) async fn spending_key_for_hints(
     params: &Network,
@@ -167,11 +168,29 @@ pub(super) async fn spending_key_for_hints(
             }),
         // TODO: Improve internal error types.
         //       https://github.com/zcash/zallet/issues/256
+        //
+        // The keystore reports a locked wallet as the source of a generic error.
+        // The error's own `Display` appends bug-report text, so it never equals
+        // the bare message.
         Err(e)
             if matches!(e.kind(), crate::error::ErrorKind::Generic)
-                && e.to_string() == "Wallet is locked" =>
+                && std::error::Error::source(&e)
+                    .is_some_and(|source| source.to_string() == fl!("err-wallet-locked")) =>
         {
-            Err(LegacyCode::WalletUnlockNeeded.with_message(e.to_string()))
+            // A locked keystore refuses before it looks the seed up. Unlocking
+            // only helps if the seed is this wallet's, which the fingerprints,
+            // stored unencrypted, tell.
+            let held = keystore
+                .list_seed_fingerprints()
+                .await
+                .map_err(|e| LegacyCode::Database.with_message(e.to_string()))?
+                .contains(&hints.seed_fp);
+            if held {
+                Err(LegacyCode::WalletUnlockNeeded.with_message(fl!("err-wallet-locked")))
+            } else {
+                tracing::info!("Seed named by the PCZT's signing hints is not in this wallet");
+                Ok(None)
+            }
         }
         Err(e) => {
             tracing::info!("Seed named by the PCZT's signing hints is not in this wallet: {e}");
@@ -180,11 +199,12 @@ pub(super) async fn spending_key_for_hints(
     }
 }
 
-/// Whether each Sapling spend in the PCZT carries a proof generation key.
+/// Reads, for each Sapling spend in the PCZT, whether it carries a proof
+/// generation key and whether it carries a proof.
 ///
-/// The key is not readable from the encoded PCZT, only from the parsed Sapling
+/// Neither is readable from the encoded PCZT, only from the parsed Sapling
 /// bundle the Updater role exposes, so this runs a read-only update on a copy.
-pub(super) fn sapling_proof_generation_key_presence(pczt: &Pczt) -> Result<Vec<bool>, PcztError> {
+fn sapling_spend_key_and_proof_presence(pczt: &Pczt) -> Result<Vec<(bool, bool)>, PcztError> {
     if pczt.sapling().spends().is_empty() {
         return Ok(vec![]);
     }
@@ -196,7 +216,12 @@ pub(super) fn sapling_proof_generation_key_presence(pczt: &Pczt) -> Result<Vec<b
                 .bundle()
                 .spends()
                 .iter()
-                .map(|spend| spend.proof_generation_key().is_some())
+                .map(|spend| {
+                    (
+                        spend.proof_generation_key().is_some(),
+                        spend.zkproof().is_some(),
+                    )
+                })
                 .collect();
             Ok(())
         })
@@ -205,13 +230,25 @@ pub(super) fn sapling_proof_generation_key_presence(pczt: &Pczt) -> Result<Vec<b
     Ok(presence)
 }
 
-/// Whether any Sapling spend in the PCZT still lacks the proof generation key
-/// that the Prover role requires.
+/// Whether each Sapling spend in the PCZT carries a proof generation key.
+pub(super) fn sapling_proof_generation_key_presence(pczt: &Pczt) -> Result<Vec<bool>, PcztError> {
+    Ok(sapling_spend_key_and_proof_presence(pczt)?
+        .into_iter()
+        .map(|(has_key, _)| has_key)
+        .collect())
+}
+
+/// Whether the Prover role cannot prove some Sapling spend in the PCZT as it
+/// stands: the spend has no proof yet, and lacks the proof generation key
+/// needed to create one.
+///
+/// A spend that is already proved needs no key, so proving an already proved
+/// PCZT again never requires the keystore.
 #[cfg(zallet_build = "wallet")]
 pub(super) fn lacks_sapling_proof_generation_keys(pczt: &Pczt) -> Result<bool, PcztError> {
-    Ok(sapling_proof_generation_key_presence(pczt)?
+    Ok(sapling_spend_key_and_proof_presence(pczt)?
         .iter()
-        .any(|present| !present))
+        .any(|(has_key, has_proof)| !has_key && !has_proof))
 }
 
 /// Records the Sapling proof generation key on every spend of a note that
@@ -991,6 +1028,141 @@ mod tests {
                 );
 
                 extracts(&signed.pczt);
+            });
+        }
+
+        /// A locked wallet is reported as such when its seed is needed: by
+        /// `pczt_prove` for a spend with neither a proof nor a proof generation
+        /// key, and by `pczt_sign` always.
+        #[test]
+        fn prove_and_sign_report_a_locked_wallet() {
+            use crate::components::{
+                json_rpc::methods::{pczt_prove, pczt_sign},
+                keystore::testing::{run_async, simulate_relock},
+            };
+
+            let datadir = tempfile::tempdir().unwrap();
+            run_async(|| async {
+                let (keystore, seed_fp, extsk) = keystore_with_seed(&datadir).await;
+                let params = Network::RegTest(network());
+                let pczt = encode_pczt_base64(with_signing_hints(
+                    pczt_spending(&extsk, &RPC_TEST_SCOPES),
+                    &seed_fp,
+                ))
+                .unwrap();
+
+                simulate_relock(&keystore).await;
+
+                let error = pczt_prove::call_with_keystore(&params, &keystore, &pczt)
+                    .await
+                    .expect_err("`pczt_prove` needs the locked seed");
+                assert_eq!(error.code(), LegacyCode::WalletUnlockNeeded as i32);
+                assert_eq!(error.message(), fl!("err-wallet-locked"));
+
+                let error = pczt_sign::call(&params, keystore, &pczt, None, None)
+                    .await
+                    .expect_err("`pczt_sign` needs the locked seed");
+                assert_eq!(error.code(), LegacyCode::WalletUnlockNeeded as i32);
+                assert_eq!(error.message(), fl!("err-wallet-locked"));
+            });
+        }
+
+        /// `pczt_prove` reads the seed only for spends it still has to prove, so
+        /// a locked wallet proves again a PCZT it already proved, and proves a
+        /// PCZT whose keys the caller supplied.
+        #[test]
+        fn prove_on_a_locked_wallet_needs_no_seed_for_proved_or_keyed_spends() {
+            use crate::components::{
+                json_rpc::methods::pczt_prove,
+                keystore::testing::{run_async, simulate_relock},
+            };
+
+            let datadir = tempfile::tempdir().unwrap();
+            run_async(|| async {
+                let (keystore, seed_fp, extsk) = keystore_with_seed(&datadir).await;
+                let params = Network::RegTest(network());
+                let unproved =
+                    with_signing_hints(pczt_spending(&extsk, &RPC_TEST_SCOPES), &seed_fp);
+                let (keyed, _) =
+                    add_sapling_proof_generation_keys(unproved.clone(), &extsk).unwrap();
+
+                let proved = pczt_prove::call_with_keystore(
+                    &params,
+                    &keystore,
+                    &encode_pczt_base64(unproved).unwrap(),
+                )
+                .await
+                .unwrap();
+                assert!(proved.sapling_proven);
+
+                simulate_relock(&keystore).await;
+
+                let again = pczt_prove::call_with_keystore(&params, &keystore, &proved.pczt)
+                    .await
+                    .expect("an already proved PCZT needs nothing from the keystore");
+                assert!(!again.sapling_proven);
+                assert_eq!(
+                    encoded_spends_with_keys(&again.pczt),
+                    vec![false; RPC_TEST_SCOPES.len()],
+                );
+
+                let from_keys = pczt_prove::call_with_keystore(
+                    &params,
+                    &keystore,
+                    &encode_pczt_base64(keyed).unwrap(),
+                )
+                .await
+                .expect("a PCZT carrying its keys needs nothing from the keystore");
+                assert!(from_keys.sapling_proven);
+                assert_eq!(
+                    encoded_spends_with_keys(&from_keys.pczt),
+                    vec![true; RPC_TEST_SCOPES.len()],
+                );
+            });
+        }
+
+        /// A seed this wallet does not hold is not mistaken for a locked wallet,
+        /// whether or not the wallet is locked: `pczt_prove` leaves the spends
+        /// to the prover, which reports the missing key, and `pczt_sign` signs
+        /// nothing.
+        #[test]
+        fn prove_reports_a_missing_key_for_spends_of_another_seed() {
+            use crate::components::{
+                json_rpc::methods::{pczt_prove, pczt_sign},
+                keystore::testing::{phrase, run_async, simulate_relock},
+            };
+
+            let datadir = tempfile::tempdir().unwrap();
+            run_async(|| async {
+                let (keystore, _, _) = keystore_with_seed(&datadir).await;
+                let params = Network::RegTest(network());
+
+                let foreign_seed = phrase(FOREIGN_ENTROPY).to_seed("");
+                let foreign_fp = SeedFingerprint::from_seed(&foreign_seed).unwrap();
+                let foreign_usk =
+                    UnifiedSpendingKey::from_seed(&params, &foreign_seed, AccountId::ZERO).unwrap();
+                let pczt = with_signing_hints(
+                    pczt_spending(foreign_usk.sapling().unwrap(), &RPC_TEST_SCOPES),
+                    &foreign_fp,
+                );
+
+                let pczt = encode_pczt_base64(pczt).unwrap();
+
+                // Unlocking would not help, so a locked wallet answers the same.
+                for relock in [false, true] {
+                    if relock {
+                        simulate_relock(&keystore).await;
+                    }
+                    let error = pczt_prove::call_with_keystore(&params, &keystore, &pczt)
+                        .await
+                        .expect_err("the prover has no key for these spends");
+                    assert_ne!(error.code(), LegacyCode::WalletUnlockNeeded as i32);
+
+                    let signed = pczt_sign::call(&params, keystore.clone(), &pczt, None, None)
+                        .await
+                        .unwrap();
+                    assert_eq!(signed.sapling_signed, 0);
+                }
             });
         }
 
