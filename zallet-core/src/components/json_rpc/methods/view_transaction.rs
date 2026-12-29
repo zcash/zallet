@@ -13,7 +13,7 @@ use zcash_address::{
     ToAddress, ZcashAddress,
     unified::{self, Encoding},
 };
-use zcash_client_backend::data_api::WalletRead;
+use zcash_client_backend::data_api::{Account as _, WalletRead};
 use zcash_client_sqlite::{AccountUuid, error::SqliteClientError};
 use zcash_keys::address::TransparentReceiver;
 use zcash_keys::encoding::AddressCodec;
@@ -331,7 +331,9 @@ pub(crate) async fn call<C: Chain>(
     // queries below (which acquire their own connection; see `Database::handle`). The
     // block contains no await point, which is what lets
     // `clippy::await_holding_invalid_type` check the staging.
-    let (tx, account_ids, ufvks, mined_height) = {
+    // `account_deltas` is only reported by wallet builds.
+    #[cfg_attr(zallet_build = "merchant_terminal", allow(unused_variables))]
+    let (tx, account_ids, ufvks, mined_height, account_deltas) = {
         let staged = wallet_handle(wallet).await?;
         let wallet = staged.as_ref();
 
@@ -342,20 +344,46 @@ pub(crate) async fn call<C: Chain>(
                 LegacyCode::InvalidAddressOrKey.with_static("Invalid or non-wallet transaction id"),
             )?;
 
-        // Collect account IDs for transparent coin relevance detection.
-        let account_ids = wallet
-            .get_account_ids()
+        // Only the accounts the wallet has recorded for this transaction are relevant.
+        // Deriving keys for every account would make the cost of this call grow with
+        // the size of the wallet.
+        let account_deltas = wallet
+            .with_raw(|conn, _| {
+                conn.prepare(
+                    "SELECT account_uuid, account_balance_delta
+                FROM v_transactions
+                WHERE txid = :txid",
+                )?
+                .query_map(named_params! { ":txid": txid.as_ref() }, |row| {
+                    Ok((
+                        AccountUuid::from_uuid(row.get("account_uuid")?),
+                        row.get::<_, i64>("account_balance_delta")?,
+                    ))
+                })?
+                .collect::<Result<Vec<_>, _>>()
+            })
             .map_err(|e| LegacyCode::Database.with_message(e.to_string()))?;
 
-        let ufvks = wallet
-            .get_unified_full_viewing_keys()
-            .map_err(|e| LegacyCode::Database.with_message(e.to_string()))?;
+        let account_ids = account_deltas
+            .iter()
+            .map(|(account_id, _)| *account_id)
+            .collect::<Vec<_>>();
+
+        let mut ufvks = Vec::with_capacity(account_ids.len());
+        for account_id in &account_ids {
+            let account = wallet
+                .get_account(*account_id)
+                .map_err(|e| LegacyCode::Database.with_message(e.to_string()))?;
+            if let Some(ufvk) = account.as_ref().and_then(|a| a.ufvk()) {
+                ufvks.push((*account_id, ufvk.clone()));
+            }
+        }
 
         let mined_height = wallet
             .get_tx_height(txid)
             .map_err(|e| LegacyCode::Database.with_message(e.to_string()))?;
 
-        (tx, account_ids, ufvks, mined_height)
+        (tx, account_ids, ufvks, mined_height, account_deltas)
     };
 
     // TODO: Should we enforce ZIP 212 when viewing outputs of a transaction that is
@@ -1050,42 +1078,20 @@ pub(crate) async fn call<C: Chain>(
         .map_err(|e| LegacyCode::Database.with_message(format!("Failed to compute fee: {e}")))?;
 
     #[cfg(zallet_build = "wallet")]
-    let accounts = wallet.with_raw(|conn, _| {
-        let mut stmt = conn
-            .prepare(
-                "SELECT account_uuid, account_balance_delta
-                FROM v_transactions
-                WHERE txid = :txid",
-            )
-            .map_err(|e| LegacyCode::Database.with_message(e.to_string()))?;
-        stmt.query_map(
-            named_params! {
-                ":txid": txid.as_ref(),
-            },
-            |row| {
-                Ok((
-                    AccountUuid::from_uuid(row.get("account_uuid")?),
-                    row.get("account_balance_delta")?,
-                ))
-            },
-        )
-        .map_err(|e| LegacyCode::Database.with_message(e.to_string()))?
-        .map(|res| {
-            res.map_err(|e| LegacyCode::Database.with_message(e.to_string()))
-                .and_then(|(account_id, delta_zat)| {
-                    let delta = ZatBalance::from_i64(delta_zat)
-                        .map_err(|e| LegacyCode::Database.with_message(e.to_string()))?;
-                    Ok((
-                        account_id.expose_uuid().to_string(),
-                        AccountEffect {
-                            delta: value_from_zat_balance(delta),
-                            delta_zat,
-                        },
-                    ))
-                })
+    let accounts = account_deltas
+        .into_iter()
+        .map(|(account_id, delta_zat)| {
+            let delta = ZatBalance::from_i64(delta_zat)
+                .map_err(|e| LegacyCode::Database.with_message(e.to_string()))?;
+            Ok((
+                account_id.expose_uuid().to_string(),
+                AccountEffect {
+                    delta: value_from_zat_balance(delta),
+                    delta_zat,
+                },
+            ))
         })
-        .collect::<Result<_, _>>()
-    })?;
+        .collect::<RpcResult<_>>()?;
 
     Ok(Transaction {
         txid: txid_str.to_ascii_lowercase(),
