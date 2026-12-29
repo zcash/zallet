@@ -30,7 +30,7 @@ Artifact details:
   see [Supply Chain Security (SLSA)](../slsa/slsa.md) for the reproducibility model
   and verification commands.
 - **Debian packages** — published to the project APT repository for Debian
-  `bullseye` and `bookworm` (and their Ubuntu contemporaries); the release pipeline
+  `bookworm` (and its Ubuntu contemporaries); the release pipeline
   smoke-tests the packaged binaries in a `bookworm` container on both
   architectures. See [Debian packages](installation/debian.md).
 - **Docker images** — a multi-arch (`linux/amd64`, `linux/arm64`) manifest on
