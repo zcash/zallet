@@ -55,7 +55,8 @@ struct WalletTxOutput {
 impl WalletTxOutput {
     fn parse_pool_code(pool_code: i64) -> Option<PoolType> {
         match pool_code {
-            0 => Some(PoolType::Transparent),
+            // 5 marks post-quantum transparent outputs (zcash/librustzcash#3792).
+            0 | 5 => Some(PoolType::Transparent),
             2 => Some(PoolType::SAPLING),
             3 => Some(PoolType::ORCHARD),
             4 => Some(PoolType::Shielded(ShieldedPool::Ironwood)),
@@ -401,6 +402,22 @@ mod tests {
     /// Hex of the full 512-byte memo, as the other RPC methods report `memo`.
     fn full_memo_hex(bytes: &[u8]) -> String {
         hex::encode(MemoBytes::from_bytes(bytes).unwrap().as_array())
+    }
+
+    #[test]
+    fn every_stored_pool_code_is_accepted() {
+        for code in [0, 2, 3, 4, 5] {
+            assert!(
+                WalletTxOutput::parse_pool_code(code).is_some(),
+                "pool code {code} was rejected",
+            );
+        }
+        for code in [1, 6] {
+            assert!(
+                WalletTxOutput::parse_pool_code(code).is_none(),
+                "pool code {code} was accepted",
+            );
+        }
     }
 
     #[test]
