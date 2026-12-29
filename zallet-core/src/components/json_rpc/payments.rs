@@ -3,13 +3,15 @@ use std::{collections::HashSet, convert::Infallible, fmt, num::NonZeroU32};
 use abscissa_core::Application;
 use jsonrpsee::core::JsonValue;
 use jsonrpsee::{core::RpcResult, types::ErrorObjectOwned};
+use sapling::zip32::DiversifiableFullViewingKey;
 use schemars::JsonSchema;
+use secrecy::ExposeSecret;
 use serde::{Deserialize, Serialize};
 use transparent::address::TransparentAddress;
 use zcash_address::{ZcashAddress, unified};
 use zcash_client_backend::{
     data_api::{
-        Account as _, WalletRead, Zip32Derivation,
+        Account as _, AccountPurpose, AccountSource, WalletRead, Zip32Derivation,
         wallet::{
             ConfirmationsPolicy,
             input_selection::{GreedyInputSelector, SpendPolicy, TransparentSpendPolicy},
@@ -28,7 +30,7 @@ use zcash_client_sqlite::{AccountUuid, ReceivedNoteId, wallet::Account};
 use zcash_keys::keys::transparent::AccountPubKey;
 use zcash_keys::{
     address::{Address, TransparentReceiver, UnifiedAddress},
-    keys::UnifiedFullViewingKey,
+    keys::{UnifiedFullViewingKey, UnifiedSpendingKey},
 };
 use zcash_primitives::transaction::Transaction;
 use zcash_protocol::{
@@ -40,7 +42,7 @@ use zcash_protocol::{
 use zip32::fingerprint::SeedFingerprint;
 
 use crate::{
-    components::{chain::Chain, database::DbConnection},
+    components::{chain::Chain, database::DbConnection, keystore::KeyStore},
     fl,
     network::Network,
     prelude::APP,
@@ -48,7 +50,10 @@ use crate::{
 
 use super::{
     server::LegacyCode,
-    utils::{ZCASH_LEGACY_ACCOUNT, zatoshis_from_value},
+    utils::{
+        ZCASH_LEGACY_ACCOUNT, ensure_account_level_derivation, ensure_wallet_is_unlocked,
+        zatoshis_from_value,
+    },
 };
 
 // `deny_unknown_fields` matches `zcashd`, which rejects unknown keys in the
@@ -1317,6 +1322,669 @@ pub(super) fn get_account_for_address(
     Err(LegacyCode::InvalidAddressOrKey.with_message(fl!("err-from-address-no-payment-source")))
 }
 
+/// Where the key that signs for an account comes from.
+// Only tests compare or print it: its Sapling variant holds a viewing key.
+#[cfg_attr(test, derive(Debug, PartialEq, Eq))]
+pub(super) enum SpendingKeySource {
+    /// Derived from the seed the account's derivation names.
+    Seed(Zip32Derivation),
+    /// The standalone Sapling key stored for the account's own Sapling viewing key.
+    StandaloneSapling(Box<DiversifiableFullViewingKey>),
+}
+
+/// Classifies an account by where its spending key comes from. `None` if the wallet
+/// cannot sign for it.
+///
+/// A key imported with `z_importkey`, or held by `zcashd` outside a unified account, is not
+/// an account-level key of the wallet's mnemonics: its account records no derivation, a
+/// legacy child index, or the fingerprint of a legacy seed. Its key is the stored one, and
+/// its viewing key holds that Sapling key alone. Any other account signs from the seed its
+/// derivation names, or not at all.
+pub(super) fn spending_key_source(
+    source: &AccountSource,
+    ufvk: Option<&UnifiedFullViewingKey>,
+    mnemonic_seeds: &HashSet<SeedFingerprint>,
+) -> Option<SpendingKeySource> {
+    if matches!(
+        source,
+        AccountSource::Imported {
+            purpose: AccountPurpose::ViewOnly,
+            ..
+        }
+    ) {
+        return None;
+    }
+
+    match (source.key_derivation(), ufvk.and_then(sapling_only_key)) {
+        (Some(derivation), _)
+            if derivation.legacy_address_index().is_none()
+                && mnemonic_seeds.contains(derivation.seed_fingerprint()) =>
+        {
+            Some(SpendingKeySource::Seed(derivation.clone()))
+        }
+        (_, Some(dfvk)) => Some(SpendingKeySource::StandaloneSapling(Box::new(dfvk.clone()))),
+        (derivation, None) => derivation.cloned().map(SpendingKeySource::Seed),
+    }
+}
+
+/// The Sapling key of a viewing key that holds no Orchard or transparent key.
+fn sapling_only_key(ufvk: &UnifiedFullViewingKey) -> Option<&DiversifiableFullViewingKey> {
+    ufvk.sapling()
+        .filter(|_| !ufvk.has_orchard() && ufvk.p2pkh().is_none() && ufvk.p2sh().is_none())
+}
+
+/// The spending key that signs for `account`.
+///
+/// The caller must not hold a wallet database connection: the keystore takes its own.
+pub(super) async fn account_spending_key(
+    keystore: &KeyStore,
+    params: &Network,
+    account: &Account,
+) -> RpcResult<UnifiedSpendingKey> {
+    let mnemonic_seeds = keystore
+        .list_seed_fingerprints()
+        .await
+        .map_err(|e| LegacyCode::Database.with_message(e.to_string()))?;
+
+    match spending_key_source(account.source(), account.ufvk(), &mnemonic_seeds) {
+        Some(SpendingKeySource::Seed(derivation)) => {
+            ensure_account_level_derivation(&derivation)?;
+            let seed = keystore
+                .decrypt_seed(derivation.seed_fingerprint())
+                .await
+                .map_err(|e| match e.kind() {
+                    // TODO: Improve internal error types.
+                    //       https://github.com/zcash/zallet/issues/256
+                    crate::error::ErrorKind::Generic if e.to_string() == "Wallet is locked" => {
+                        LegacyCode::WalletUnlockNeeded.with_message(e.to_string())
+                    }
+                    _ => LegacyCode::Database.with_message(e.to_string()),
+                })?;
+            UnifiedSpendingKey::from_seed(params, seed.expose_secret(), derivation.account_index())
+                .map_err(|e| LegacyCode::InvalidAddressOrKey.with_message(e.to_string()))
+        }
+        Some(SpendingKeySource::StandaloneSapling(dfvk)) => {
+            match keystore
+                .decrypt_standalone_sapling_key_for_dfvk(&dfvk)
+                .await
+            {
+                Ok(Some(extsk)) => Ok(UnifiedSpendingKey::from_parts(None, Some(extsk), None)
+                    .expect("a Sapling key is a valid spending key")),
+                Ok(None) => Err(LegacyCode::InvalidAddressOrKey
+                    .with_message(fl!("err-from-address-no-sapling-spending-key"))),
+                Err(e) => {
+                    // A locked wallet fails the lookup too: answer that as for any other
+                    // key, not with how the lookup failed.
+                    ensure_wallet_is_unlocked(keystore).await?;
+                    Err(LegacyCode::Wallet.with_message(e.to_string()))
+                }
+            }
+        }
+        None => {
+            Err(LegacyCode::InvalidAddressOrKey
+                .with_message(fl!("err-from-address-no-payment-source")))
+        }
+    }
+}
+
+/// Refuses a proposal that spends transparent funds when `usk` has no transparent key:
+/// an account that signs with its stored Sapling key can send only its Sapling funds.
+pub(super) fn ensure_key_spends_inputs<FeeRuleT, NoteRef>(
+    usk: &UnifiedSpendingKey,
+    proposal: &Proposal<FeeRuleT, NoteRef>,
+) -> RpcResult<()> {
+    if usk.transparent().is_none()
+        && proposal
+            .steps()
+            .iter()
+            .any(|step| step.input_in_pool(PoolType::Transparent))
+    {
+        return Err(LegacyCode::InvalidAddressOrKey
+            .with_message(fl!("err-from-address-sapling-funds-only")));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod account_spending_key_tests {
+    use std::collections::{BTreeMap, HashSet};
+
+    use proptest::prelude::*;
+    use sapling::zip32::ExtendedSpendingKey;
+    use secrecy::ExposeSecret as _;
+    use tempfile::tempdir;
+    use zcash_client_backend::data_api::{
+        Account as _, AccountBirthday, AccountPurpose, AccountSource, WalletRead as _,
+        WalletWrite as _, Zip32Derivation, chain::ChainState,
+    };
+    use zcash_client_sqlite::AccountUuid;
+    use zcash_keys::keys::{UnifiedFullViewingKey, UnifiedSpendingKey};
+    use zcash_primitives::block::BlockHash;
+    use zcash_protocol::{
+        consensus::{H0, Network},
+        constants::testnet::COIN_TYPE,
+    };
+    use zip32::{AccountId, ChildIndex, fingerprint::SeedFingerprint};
+
+    use super::{SpendingKeySource, account_spending_key, spending_key_source};
+    use crate::components::{
+        database::Database,
+        json_rpc::{
+            server::LegacyCode, testing::import_legacy_sapling_child, utils::ZCASH_LEGACY_ACCOUNT,
+        },
+        keystore::{
+            BackupStatus, KeyStore,
+            testing::{
+                keystore_and_database_with_config, locked_keystore_and_database, phrase, run_async,
+            },
+        },
+    };
+
+    /// The number of ZIP 32 account indices: they are hardened, so below 2^31.
+    const ACCOUNT_INDICES: u32 = 1 << 31;
+
+    /// The most mnemonics a wallet holds in these tests: none, one and two are the cases
+    /// that matter, since a stored key must not depend on any seed.
+    const MAX_MNEMONICS: usize = 2;
+
+    /// The passphrase that locks the wallet in the lock test.
+    const PASSPHRASE: &str = "correct horse battery staple";
+
+    /// How long the lock test unlocks the wallet for, in seconds: longer than the test.
+    const UNLOCK_SECONDS: u64 = 600;
+
+    /// The Sapling key of ZIP 32 account `account` of `seed`, on the test network.
+    fn sapling_key(seed: &[u8], account: u32) -> ExtendedSpendingKey {
+        zcash_keys::keys::sapling::spending_key(
+            seed,
+            COIN_TYPE,
+            AccountId::try_from(account).expect("a valid account"),
+        )
+        .expect("a valid key")
+    }
+
+    /// The Sapling-only viewing key that `z_importkey` and the migration give a key's
+    /// account.
+    fn sapling_only_ufvk(key: &ExtendedSpendingKey) -> UnifiedFullViewingKey {
+        UnifiedSpendingKey::from_parts(None, Some(key.clone()), None)
+            .expect("a Sapling key")
+            .to_unified_full_viewing_key()
+    }
+
+    fn spending(derivation: Option<Zip32Derivation>) -> AccountPurpose {
+        AccountPurpose::Spending { derivation }
+    }
+
+    fn birthday() -> AccountBirthday {
+        AccountBirthday::from_parts(ChainState::empty(H0, BlockHash([0; 32])), None)
+    }
+
+    proptest! {
+        #[test]
+        fn spending_key_source_follows_the_account_kind(
+            seed in any::<[u8; 32]>(),
+            legacy_seed_fp in any::<[u8; 32]>(),
+            account in 0..ACCOUNT_INDICES,
+            child in 0..ACCOUNT_INDICES,
+        ) {
+            let mnemonic_fp = SeedFingerprint::from_seed(&seed).expect("a valid seed");
+            let legacy_seed_fp = SeedFingerprint::from_bytes(legacy_seed_fp);
+            prop_assume!(legacy_seed_fp != mnemonic_fp);
+            let account = AccountId::try_from(account).expect("a valid account");
+            let usk = UnifiedSpendingKey::from_seed(&Network::TestNetwork, &seed, account)
+                .expect("a valid seed");
+            let with_parts = |transparent, orchard| {
+                UnifiedSpendingKey::from_parts(transparent, usk.sapling().cloned(), orchard)
+                    .expect("a Sapling key")
+                    .to_unified_full_viewing_key()
+            };
+            let full = usk.to_unified_full_viewing_key();
+            let ufvk = with_parts(None, None);
+            let with_orchard = with_parts(None, usk.orchard().cloned());
+            let with_transparent = with_parts(usk.transparent().cloned(), None);
+            let stored = || {
+                Some(SpendingKeySource::StandaloneSapling(Box::new(
+                    ufvk.sapling().expect("a Sapling key").clone(),
+                )))
+            };
+            let seed_derivation = Zip32Derivation::new(mnemonic_fp, account, None);
+            let legacy_child = Zip32Derivation::new(
+                mnemonic_fp,
+                AccountId::try_from(ZCASH_LEGACY_ACCOUNT).expect("a valid account"),
+                Some(child.try_into().expect("a valid index")),
+            );
+            let mnemonics = HashSet::from([mnemonic_fp]);
+            let no_mnemonics = HashSet::new();
+            let imported = |purpose, key_source: Option<&str>| AccountSource::Imported {
+                purpose,
+                key_source: key_source.map(String::from),
+            };
+            let derived = AccountSource::Derived {
+                derivation: seed_derivation.clone(),
+                key_source: None,
+            };
+
+            let cases = [
+                ("seed account", derived.clone(), Some(&full), &mnemonics),
+                ("seed account without its mnemonic", derived, Some(&full), &no_mnemonics),
+                (
+                    "imported account at a seed account's index",
+                    imported(spending(Some(seed_derivation.clone())), None),
+                    Some(&ufvk),
+                    &mnemonics,
+                ),
+                ("z_importkey key", imported(spending(None), None), Some(&ufvk), &mnemonics),
+                (
+                    "migrated standalone key",
+                    imported(spending(None), Some("zcashd_sapling_key")),
+                    Some(&ufvk),
+                    &mnemonics,
+                ),
+                (
+                    "migrated legacy child",
+                    imported(spending(Some(legacy_child.clone())), Some("zcashd_sapling_key")),
+                    Some(&ufvk),
+                    &mnemonics,
+                ),
+                (
+                    "migrated legacy seed key",
+                    imported(
+                        spending(Some(Zip32Derivation::new(legacy_seed_fp, account, None))),
+                        Some("zcashd_sapling_key"),
+                    ),
+                    Some(&ufvk),
+                    &mnemonics,
+                ),
+                (
+                    "key with an Orchard key too",
+                    imported(spending(None), None),
+                    Some(&with_orchard),
+                    &mnemonics,
+                ),
+                (
+                    "key with a transparent key too",
+                    imported(spending(None), None),
+                    Some(&with_transparent),
+                    &mnemonics,
+                ),
+                (
+                    "legacy child with more than a Sapling key",
+                    imported(spending(Some(legacy_child.clone())), None),
+                    Some(&full),
+                    &mnemonics,
+                ),
+                ("view-only", imported(AccountPurpose::ViewOnly, None), Some(&ufvk), &mnemonics),
+                ("no viewing key", imported(spending(None), None), None, &mnemonics),
+            ];
+            let classified = cases
+                .iter()
+                .map(|(name, source, ufvk, mnemonics)| {
+                    (*name, spending_key_source(source, *ufvk, mnemonics))
+                })
+                .collect::<Vec<_>>();
+            prop_assert_eq!(
+                classified,
+                vec![
+                    ("seed account", Some(SpendingKeySource::Seed(seed_derivation.clone()))),
+                    (
+                        "seed account without its mnemonic",
+                        Some(SpendingKeySource::Seed(seed_derivation.clone())),
+                    ),
+                    (
+                        "imported account at a seed account's index",
+                        Some(SpendingKeySource::Seed(seed_derivation)),
+                    ),
+                    ("z_importkey key", stored()),
+                    ("migrated standalone key", stored()),
+                    ("migrated legacy child", stored()),
+                    ("migrated legacy seed key", stored()),
+                    ("key with an Orchard key too", None),
+                    ("key with a transparent key too", None),
+                    (
+                        "legacy child with more than a Sapling key",
+                        Some(SpendingKeySource::Seed(legacy_child)),
+                    ),
+                    ("view-only", None),
+                    ("no viewing key", None),
+                ]
+            );
+        }
+    }
+
+    /// Stores `key` in the keystore, as `z_importkey` and the migration do.
+    async fn store_key(database: &Database, keystore: &KeyStore, key: &ExtendedSpendingKey) {
+        let row = keystore.encrypt_standalone_sapling_key(key).await.unwrap();
+        database
+            .handle()
+            .await
+            .unwrap()
+            .with_mut(|mut db| db.transactionally_with_extension(|_, ext| row.insert(ext)))
+            .unwrap();
+    }
+
+    /// Imports `key`'s Sapling-only viewing key as an account with `purpose`.
+    async fn import_account(
+        database: &Database,
+        name: &str,
+        key: &ExtendedSpendingKey,
+        purpose: AccountPurpose,
+    ) -> AccountUuid {
+        database
+            .handle()
+            .await
+            .unwrap()
+            .import_account_ufvk(name, &sapling_only_ufvk(key), &birthday(), purpose, None)
+            .unwrap()
+            .id()
+    }
+
+    /// What `account_spending_key` gives for the account `id`: the encoded viewing key of
+    /// the spending key, and the account that viewing key belongs to; or the error's code
+    /// and message.
+    async fn spending_key_outcome(
+        database: &Database,
+        keystore: &KeyStore,
+        id: AccountUuid,
+    ) -> Result<(String, Option<AccountUuid>), (i32, String)> {
+        let params = *database.params();
+        let account = database
+            .handle()
+            .await
+            .unwrap()
+            .get_account(id)
+            .unwrap()
+            .expect("present");
+        let ufvk = account_spending_key(keystore, &params, &account)
+            .await
+            .map_err(|e| (e.code(), e.message().to_owned()))?
+            .to_unified_full_viewing_key();
+        let owner = database
+            .handle()
+            .await
+            .unwrap()
+            .get_account_for_ufvk(&ufvk)
+            .unwrap()
+            .map(|account| account.id());
+        Ok((
+            ufvk.encode(&params).expect("a Sapling viewing key encodes"),
+            owner,
+        ))
+    }
+
+    /// What `account_spending_key` gives for an account that signs with `ufvk`.
+    fn signs_with(
+        database: &Database,
+        ufvk: &UnifiedFullViewingKey,
+        id: AccountUuid,
+    ) -> Result<(String, Option<AccountUuid>), (i32, String)> {
+        Ok((
+            ufvk.encode(database.params())
+                .expect("a Sapling viewing key encodes"),
+            Some(id),
+        ))
+    }
+
+    proptest! {
+        // Each case opens a wallet database and stretches each mnemonic more than once.
+        #![proptest_config(ProptestConfig::with_cases(8))]
+
+        #[test]
+        fn account_spending_key_is_the_accounts_own_key(
+            seed in any::<[u8; 32]>(),
+            lost_seed in any::<[u8; 32]>(),
+            entropies in proptest::collection::vec(any::<[u8; 32]>(), 0..=MAX_MNEMONICS),
+            child in 0..ACCOUNT_INDICES,
+        ) {
+            prop_assume!(entropies.iter().collect::<HashSet<_>>().len() == entropies.len());
+            prop_assume!(lost_seed != seed);
+            let datadir = tempdir().unwrap();
+            run_async(|| async {
+                let (keystore, database) =
+                    keystore_and_database_with_config(&datadir, None, |_| {}).await;
+                let mut accounts = BTreeMap::new();
+                let mut expected = BTreeMap::new();
+
+                let mut mnemonic_seeds = vec![];
+                for (i, entropy) in entropies.iter().enumerate() {
+                    let fp = keystore
+                        .encrypt_and_store_mnemonic(phrase(*entropy), BackupStatus::Confirmed)
+                        .await
+                        .unwrap();
+                    let mnemonic_seed = keystore.decrypt_seed(&fp).await.unwrap();
+                    let name = format!("seed account {i}");
+                    let (id, usk) = database
+                        .handle()
+                        .await
+                        .unwrap()
+                        .create_account(&name, &mnemonic_seed, &birthday(), None)
+                        .unwrap();
+                    // Its own Sapling key imported with `z_importkey` does not replace the
+                    // key derived from its mnemonic.
+                    store_key(&database, &keystore, usk.sapling().expect("a Sapling key")).await;
+                    let ufvk = usk.to_unified_full_viewing_key();
+                    expected.insert(name.clone(), signs_with(&database, &ufvk, id));
+                    accounts.insert(name, id);
+                    mnemonic_seeds.push(mnemonic_seed);
+                }
+
+                // A seed account whose mnemonic is missing signs from its seed or not at
+                // all, even with its own Sapling key stored.
+                let lost_seed = secrecy::SecretVec::new(lost_seed.to_vec());
+                let (id, usk) = database
+                    .handle()
+                    .await
+                    .unwrap()
+                    .create_account(
+                        "seed account without its mnemonic",
+                        &lost_seed,
+                        &birthday(),
+                        None,
+                    )
+                    .unwrap();
+                store_key(&database, &keystore, usk.sapling().expect("a Sapling key")).await;
+                let lost_fp =
+                    SeedFingerprint::from_seed(lost_seed.expose_secret()).expect("a valid seed");
+                let missing = keystore
+                    .decrypt_seed(&lost_fp)
+                    .await
+                    .err()
+                    .expect("the mnemonic is not stored");
+                expected.insert(
+                    "seed account without its mnemonic".into(),
+                    Err((LegacyCode::Database as i32, missing.to_string())),
+                );
+                accounts.insert("seed account without its mnemonic".into(), id);
+
+                // A legacy child whose viewing key holds more than a Sapling key is refused as
+                // a legacy child, before its seed is looked for.
+                let name = "legacy child with more than a Sapling key";
+                let full_ufvk = UnifiedSpendingKey::from_seed(
+                    database.params(),
+                    lost_seed.expose_secret(),
+                    AccountId::try_from(1).expect("a valid account"),
+                )
+                .expect("a valid seed")
+                .to_unified_full_viewing_key();
+                let derivation = Zip32Derivation::new(
+                    lost_fp,
+                    AccountId::try_from(ZCASH_LEGACY_ACCOUNT).expect("a valid account"),
+                    Some(child.try_into().expect("a valid index")),
+                );
+                let id = database
+                    .handle()
+                    .await
+                    .unwrap()
+                    .import_account_ufvk(
+                        name,
+                        &full_ufvk,
+                        &birthday(),
+                        spending(Some(derivation)),
+                        None,
+                    )
+                    .unwrap()
+                    .id();
+                expected.insert(
+                    name.into(),
+                    Err((
+                        LegacyCode::Wallet as i32,
+                        "Account-level key derivation is not supported for legacy Sapling child \
+                         accounts."
+                            .into(),
+                    )),
+                );
+                accounts.insert(name.into(), id);
+
+                // A key and its change key, whose default address is the key's change
+                // address, each imported as its own account (#582 R-8).
+                let key = sapling_key(&seed, 0);
+                let change_key = key.derive_internal().expect("a valid change key");
+                for (name, key) in [("imported key", &key), ("its change key", &change_key)] {
+                    store_key(&database, &keystore, key).await;
+                    let id = import_account(&database, name, key, spending(None)).await;
+                    let ufvk = sapling_only_ufvk(key);
+                    expected.insert(name.into(), signs_with(&database, &ufvk, id));
+                    accounts.insert(name.into(), id);
+                }
+
+                // A legacy child of the first mnemonic, or of a seed the wallet lacks.
+                let child_seed = mnemonic_seeds
+                    .first()
+                    .map_or(&seed[..], |mnemonic_seed| mnemonic_seed.expose_secret());
+                let child_key = ExtendedSpendingKey::from_path(
+                    &sapling_key(child_seed, ZCASH_LEGACY_ACCOUNT),
+                    &[ChildIndex::hardened(child)],
+                )
+                .expect("a valid child");
+                store_key(&database, &keystore, &child_key).await;
+                let (id, _) = import_legacy_sapling_child(
+                    &mut database.handle().await.unwrap(),
+                    "legacy child",
+                    child_seed,
+                    child,
+                    &birthday(),
+                );
+                let ufvk = sapling_only_ufvk(&child_key);
+                expected.insert("legacy child".into(), signs_with(&database, &ufvk, id));
+                accounts.insert("legacy child".into(), id);
+
+                // A key of a legacy seed, which no mnemonic covers: `seed` itself.
+                let legacy_seed_key = sapling_key(&seed, 1);
+                store_key(&database, &keystore, &legacy_seed_key).await;
+                let legacy_derivation = Zip32Derivation::new(
+                    SeedFingerprint::from_seed(&seed).expect("a valid seed"),
+                    AccountId::try_from(1).expect("a valid account"),
+                    None,
+                );
+                let id = import_account(
+                    &database,
+                    "legacy seed key",
+                    &legacy_seed_key,
+                    spending(Some(legacy_derivation)),
+                )
+                .await;
+                let ufvk = sapling_only_ufvk(&legacy_seed_key);
+                expected.insert("legacy seed key".into(), signs_with(&database, &ufvk, id));
+                accounts.insert("legacy seed key".into(), id);
+
+                let missing_key = sapling_key(&seed, 2);
+                let id = import_account(&database, "key not stored", &missing_key, spending(None))
+                    .await;
+                expected.insert(
+                    "key not stored".into(),
+                    Err((
+                        LegacyCode::InvalidAddressOrKey as i32,
+                        crate::fl!("err-from-address-no-sapling-spending-key"),
+                    )),
+                );
+                accounts.insert("key not stored".into(), id);
+
+                let view_only_key = sapling_key(&seed, 3);
+                store_key(&database, &keystore, &view_only_key).await;
+                let id =
+                    import_account(&database, "view-only", &view_only_key, AccountPurpose::ViewOnly)
+                        .await;
+                expected.insert(
+                    "view-only".into(),
+                    Err((
+                        LegacyCode::InvalidAddressOrKey as i32,
+                        crate::fl!("err-from-address-no-payment-source"),
+                    )),
+                );
+                accounts.insert("view-only".into(), id);
+
+                let mut outcomes = BTreeMap::new();
+                for (name, id) in &accounts {
+                    let outcome = spending_key_outcome(&database, &keystore, *id).await;
+                    outcomes.insert(name.clone(), outcome);
+                }
+                assert_eq!(outcomes, expected);
+
+                // A row that holds another key's ciphertext is refused for its account.
+                database
+                    .handle()
+                    .await
+                    .unwrap()
+                    .with_raw_mut(|conn, _| {
+                        conn.execute(
+                            "UPDATE ext_zallet_keystore_standalone_sapling_keys
+                             SET encrypted_sapling_extsk = (
+                                 SELECT encrypted_sapling_extsk
+                                 FROM ext_zallet_keystore_standalone_sapling_keys
+                                 WHERE dfvk = :other
+                             )
+                             WHERE dfvk = :dfvk",
+                            rusqlite::named_params! {
+                                ":dfvk": key.to_diversifiable_full_viewing_key().to_bytes(),
+                                ":other": change_key.to_diversifiable_full_viewing_key().to_bytes(),
+                            },
+                        )
+                    })
+                    .unwrap();
+                let mismatch = crate::error::Error::from(
+                    crate::error::ErrorKind::Generic
+                        .context(crate::fl!("err-keystore-key-material-mismatch")),
+                );
+                assert_eq!(
+                    spending_key_outcome(&database, &keystore, accounts["imported key"]).await,
+                    Err((LegacyCode::Wallet as i32, mismatch.to_string())),
+                );
+            });
+        }
+    }
+
+    #[test]
+    fn account_spending_key_of_a_stored_key_needs_the_wallet_unlocked() {
+        let datadir = tempdir().unwrap();
+        run_async(|| async {
+            let (keystore, database) = locked_keystore_and_database(&datadir, PASSPHRASE).await;
+            let key = sapling_key(&[0x11; 32], 0);
+            store_key(&database, &keystore, &key).await;
+            let id = import_account(&database, "imported key", &key, spending(None)).await;
+
+            let locked = spending_key_outcome(&database, &keystore, id).await;
+            keystore
+                .unlock(
+                    age::secrecy::SecretString::from(PASSPHRASE.to_owned()),
+                    UNLOCK_SECONDS,
+                )
+                .await
+                .unwrap();
+            let unlocked = spending_key_outcome(&database, &keystore, id).await;
+            assert_eq!(
+                (locked, unlocked),
+                (
+                    Err((
+                        LegacyCode::WalletUnlockNeeded as i32,
+                        "Error: Please enter the wallet passphrase with walletpassphrase first."
+                            .into(),
+                    )),
+                    signs_with(&database, &sapling_only_ufvk(&key), id),
+                ),
+            );
+        });
+    }
+}
+
 /// Whether an account with this ZIP 32 derivation holds the legacy `zcashd` pool of funds
 /// belonging to the wallet identified by `legacy_seed_fp`.
 ///
@@ -1556,12 +2224,12 @@ fn proposed_transparent_payments<FeeRuleT, NoteRef>(
 }
 
 /// Reads the built transactions from the wallet and verifies their transparent outputs
-/// against the proposal and the account's seed-derived key material.
+/// against the proposal and the key material of the spending key that signed them.
 ///
 /// A transaction containing a transparent output that verifies neither as a payment
 /// requested by the proposal nor as an address derived from `ufvk` (see
 /// [`check_transparent_outputs`]) is rejected rather than returned for broadcast. `ufvk`
-/// must be derived from the wallet seed, not read from the database.
+/// must be derived from that spending key, not read from the database.
 ///
 /// This is the database half of sending: it is synchronous, so the caller's pooled
 /// connection cannot be held across an await here. Release that connection before the
@@ -2466,8 +3134,8 @@ mod privacy_policy_tests {
 #[cfg(test)]
 mod proposal_policy_tests {
     //! Tests for the pure proposal checks — [`enforce_privacy_policy`],
-    //! [`required_privacy_policy`], [`check_shielded_action_limits`], and
-    //! [`check_sapling_pool_deposit`] — over
+    //! [`required_privacy_policy`], [`check_shielded_action_limits`],
+    //! [`check_sapling_pool_deposit`], and [`ensure_key_spends_inputs`] — over
     //! in-memory proposals built from dummy notes. Note contents beyond pool and value
     //! are irrelevant to the code under test, so fixed keys and randomness suffice.
 
@@ -2482,14 +3150,25 @@ mod proposal_policy_tests {
     };
     use zcash_address::unified::{PqP2shReceiver, PqScheme};
     use zcash_client_backend::{
-        data_api::wallet::{ConfirmationsPolicy, TargetHeight},
-        fees::{ChangeValue, TransactionBalance},
+        data_api::{
+            AccountMeta, ChangeReceivers,
+            anchor_retention::{AnchorRetentionInterval, PoolMigrationParams},
+            wallet::{ConfirmationsPolicy, TargetHeight},
+        },
+        fees::{ChangeError, ChangeStrategy, ChangeValue, TransactionBalance},
         proposal::ShieldedInputs,
         wallet::{Note, ReceivedNote, WalletTransparentOutput},
     };
-    use zcash_protocol::consensus::{self, BlockHeight};
+    use zcash_primitives::transaction::{
+        TxVersion, components::orchard::bundle_version_for_branch,
+    };
+    use zcash_protocol::{
+        consensus::{self, BlockHeight},
+        zip318::BlockSpacing,
+    };
 
     use super::*;
+    use crate::config::ZalletConfig;
 
     /// The value of every dummy input note.
     const NOTE_VALUE: u64 = 20_000;
@@ -2953,6 +3632,121 @@ mod proposal_policy_tests {
         assert_eq!(check_shielded_action_limits(&proposal, 2), Ok(()));
     }
 
+    /// Sending all the notes of an account that holds only a Sapling key, for their total
+    /// less the fee worked out as in the section "Moving the funds of old Sapling addresses"
+    /// of `book/src/zcashd/README.md`, spends them all with nothing left over and pays exactly
+    /// that fee, and one zatoshi more is refused; by default one send spends at most 50 notes,
+    /// as that section says. When this fails, correct that section. The change strategy and the
+    /// configuration are those of [`propose_and_check`], and must stay so.
+    #[test]
+    fn sending_every_sapling_note_leaves_nothing() {
+        // The fee, in zatoshis: 1,000 for each note, but at least 2,000, plus 2,000 for a
+        // payment to an Ironwood address or 1,000 for one to a transparent address.
+        const PER_NOTE: u64 = 1_000;
+        const LEAST_FOR_NOTES: u64 = 2_000;
+        const IRONWOOD_PAYMENT: u64 = 2_000;
+        const TRANSPARENT_PAYMENT: u64 = 1_000;
+        // One note of `NOTE` zatoshis sends `AMOUNT` to an Ironwood address.
+        const NOTE: u64 = 10_020_000;
+        const AMOUNT: u64 = 10_016_000;
+        // The most notes one send spends.
+        const MOST_NOTES: u16 = 50;
+        // After every network upgrade known today, so that a fee change in a later one fails
+        // this test.
+        const HEIGHT: u32 = 10_000_000;
+
+        /// A Sapling note of the given value, as a change strategy sees it.
+        struct SaplingInput(u64);
+        impl zcash_client_backend::fees::sapling::InputView<()> for SaplingInput {
+            fn note_id(&self) -> &() {
+                &()
+            }
+            fn value(&self) -> Zatoshis {
+                Zatoshis::const_from_u64(self.0)
+            }
+        }
+
+        let fee_for = |n: usize, payment| (PER_NOTE * n as u64).max(LEAST_FOR_NOTES) + payment;
+        assert_eq!(NOTE - fee_for(1, IRONWOOD_PAYMENT), AMOUNT);
+
+        let config = ZalletConfig::default();
+        assert_eq!(config.builder.limits.orchard_actions(), MOST_NOTES);
+        let strategy = MultiOutputChangeStrategy::<DbConnection>::new(
+            StandardFeeRule::Zip317,
+            None,
+            ShieldedPool::Orchard,
+            DustOutputPolicy::default(),
+            config.note_management.split_policy(),
+        )
+        .with_transparent_change_policy(TransparentChangePolicy::ShieldChange);
+
+        let params = Network::Consensus(consensus::Network::MainNetwork);
+        let height = BlockHeight::from_u32(HEIGHT);
+        let version = |pool| {
+            bundle_version_for_branch(consensus::BranchId::for_height(&params, height), pool)
+                .expect("NU6.3 is active at the test height")
+        };
+        let zip318 = PoolMigrationParams::new(
+            BlockSpacing::for_network(&params),
+            AnchorRetentionInterval::ZIP_318,
+        );
+        let meta = AccountMeta::new(None, None, None, ChangeReceivers::new(true, false, None));
+        let empty: &[Infallible] = &[];
+        let zat = Zatoshis::const_from_u64;
+        let script = TransparentAddress::PublicKeyHash([0; 20]).script();
+        let to_transparent = |amount| TxOut::new(zat(amount), script.clone().into());
+
+        // 50 notes of uneven values.
+        let fifty: Vec<_> = (1..=u64::from(MOST_NOTES)).map(|i| NOTE / i).collect();
+        let ironwood = PoolType::Shielded(ShieldedPool::Ironwood);
+        for (notes, pool, payment) in [
+            (&[NOTE][..], ironwood, IRONWOOD_PAYMENT),
+            (&fifty[..], ironwood, IRONWOOD_PAYMENT),
+            (&[NOTE][..], PoolType::Transparent, TRANSPARENT_PAYMENT),
+        ] {
+            let inputs: Vec<_> = notes.iter().copied().map(SaplingInput).collect();
+            let balance = |amount| {
+                let (transparent, shielded) = match pool {
+                    PoolType::Transparent => (vec![to_transparent(amount)], vec![]),
+                    PoolType::Shielded(_) => (vec![], vec![zat(amount)]),
+                };
+                strategy
+                    .compute_balance(
+                        &params,
+                        TargetHeight::from(height),
+                        TxVersion::suggested_for_height(&params, height),
+                        height - 1,
+                        &zip318,
+                        empty,
+                        &transparent[..],
+                        &(sapling::builder::BundleType::DEFAULT, &inputs[..], empty),
+                        &(version(orchard::ValuePool::Orchard), empty, empty),
+                        &(version(orchard::ValuePool::Ironwood), empty, &shielded[..]),
+                        None,
+                        &meta,
+                    )
+                    .map(|balance| {
+                        let change = balance.proposed_change().iter().map(ChangeValue::value);
+                        (change.map(u64::from).sum::<u64>(), balance.fee_required())
+                    })
+            };
+            let total: u64 = notes.iter().sum();
+            let fee = fee_for(notes.len(), payment);
+            let case = format!("{} notes to {pool}", notes.len());
+            // Nothing is left over: the change, if the strategy makes an output for it, is
+            // worth 0.
+            assert_eq!(balance(total - fee), Ok((0, zat(fee))), "{case}");
+            assert_eq!(
+                balance(total - fee + 1),
+                Err(ChangeError::InsufficientFunds {
+                    available: zat(total),
+                    required: zat(total + 1),
+                }),
+                "{case}",
+            );
+        }
+    }
+
     /// The height every proposal built by [`build_proposal`] targets.
     const TARGET_HEIGHT: u32 = 101;
 
@@ -3148,5 +3942,56 @@ mod proposal_policy_tests {
         let err = ErrorObjectOwned::from(SaplingPoolDeposit);
         assert_eq!(err.code(), LegacyCode::InvalidParameter as i32);
         assert!(err.message().contains("ZIP 219"), "{}", err.message());
+    }
+
+    proptest! {
+        /// A key without a transparent part is refused for a proposal that spends
+        /// transparent funds, and for nothing else.
+        #[test]
+        fn key_without_transparent_part_spends_no_transparent_inputs(
+            seed in any::<[u8; 32]>(),
+        ) {
+            let usk = UnifiedSpendingKey::from_seed(
+                &consensus::Network::TestNetwork,
+                &seed,
+                zip32::AccountId::ZERO,
+            )
+            .expect("a valid seed");
+            let sapling_only = UnifiedSpendingKey::from_parts(None, usk.sapling().cloned(), None)
+                .expect("a Sapling key");
+            let shielded = build_proposal(
+                &[ShieldedPool::Sapling],
+                sapling_payment(NOTE_VALUE / 2),
+                sapling_payment_pools(),
+                vec![],
+            );
+            let transparent = transparent_funded_proposal(
+                NOTE_VALUE,
+                sapling_payment(NOTE_VALUE / 2),
+                sapling_payment_pools(),
+                vec![],
+            );
+            let outcome = |usk, proposal| {
+                ensure_key_spends_inputs(usk, proposal)
+                    .map_err(|e| (e.code(), e.message().to_owned()))
+            };
+            prop_assert_eq!(
+                [
+                    outcome(&usk, &shielded),
+                    outcome(&usk, &transparent),
+                    outcome(&sapling_only, &shielded),
+                    outcome(&sapling_only, &transparent),
+                ],
+                [
+                    Ok(()),
+                    Ok(()),
+                    Ok(()),
+                    Err((
+                        LegacyCode::InvalidAddressOrKey as i32,
+                        crate::fl!("err-from-address-sapling-funds-only"),
+                    )),
+                ],
+            );
+        }
     }
 }

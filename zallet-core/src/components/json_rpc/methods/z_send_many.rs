@@ -4,7 +4,6 @@ use abscissa_core::Application;
 
 use jsonrpsee::core::{JsonValue, RpcResult};
 use rand::{rand_core::UnwrapErr, rngs::SysRng};
-use secrecy::ExposeSecret;
 use serde_json::json;
 use zcash_client_backend::data_api::wallet::SpendingKeys;
 use zcash_client_backend::proposal::Proposal;
@@ -20,10 +19,7 @@ use zcash_client_backend::{
     wallet::OvkPolicy,
 };
 use zcash_client_sqlite::{AccountUuid, ReceivedNoteId, util::SystemClock};
-use zcash_keys::{
-    address::Address,
-    keys::{UnifiedFullViewingKey, UnifiedSpendingKey},
-};
+use zcash_keys::{address::Address, keys::UnifiedFullViewingKey};
 use zcash_proofs::prover::LocalTxProver;
 use zcash_protocol::TxId;
 
@@ -35,12 +31,13 @@ use crate::{
         json_rpc::{
             asyncop::{ContextInfo, OperationId},
             payments::{
-                AmountParameter, SendResult, broadcast_transactions, build_request,
-                confirmations_policy_for_minconf, get_account_for_address, get_legacy_pool_account,
-                parse_privacy_policy, propose_and_check, spend_policy_for, verify_transactions,
+                AmountParameter, SendResult, account_spending_key, broadcast_transactions,
+                build_request, confirmations_policy_for_minconf, ensure_key_spends_inputs,
+                get_account_for_address, get_legacy_pool_account, parse_privacy_policy,
+                propose_and_check, spend_policy_for, verify_transactions,
             },
             server::LegacyCode,
-            utils::{ensure_account_level_derivation, wallet_handle},
+            utils::wallet_handle,
         },
         keystore::KeyStore,
     },
@@ -143,10 +140,6 @@ pub(crate) async fn call<C: Chain>(
             }
         };
 
-        if let Some(derivation) = account.source().key_derivation() {
-            ensure_account_level_derivation(derivation)?;
-        }
-
         let privacy_policy = parse_privacy_policy(privacy_policy.as_deref())?;
 
         // Reject an oversized recipient set before input selection and proving, which
@@ -197,25 +190,9 @@ pub(crate) async fn call<C: Chain>(
     #[cfg(not(all(zallet_build = "wallet", feature = "transparent-key-import")))]
     let (account, proposal) = staged;
 
-    let derivation = account.source().key_derivation().ok_or_else(|| {
-        LegacyCode::InvalidAddressOrKey.with_message(fl!("err-from-address-no-payment-source"))
-    })?;
-
     // Fetch spending key last, to avoid a keystore decryption if unnecessary.
-    let seed = keystore
-        .decrypt_seed(derivation.seed_fingerprint())
-        .await
-        .map_err(|e| match e.kind() {
-            // TODO: Improve internal error types.
-            //       https://github.com/zcash/zallet/issues/256
-            crate::error::ErrorKind::Generic if e.to_string() == "Wallet is locked" => {
-                LegacyCode::WalletUnlockNeeded.with_message(e.to_string())
-            }
-            _ => LegacyCode::Database.with_message(e.to_string()),
-        })?;
-    let usk =
-        UnifiedSpendingKey::from_seed(&params, seed.expose_secret(), derivation.account_index())
-            .map_err(|e| LegacyCode::InvalidAddressOrKey.with_message(e.to_string()))?;
+    let usk = account_spending_key(&keystore, &params, &account).await?;
+    ensure_key_spends_inputs(&usk, &proposal)?;
 
     #[cfg(all(zallet_build = "wallet", feature = "transparent-key-import"))]
     let standalone_keys =
@@ -249,9 +226,10 @@ pub(crate) async fn call<C: Chain>(
 /// Construct and send the transaction, returning the resulting txid.
 /// Errors in transaction construction will throw.
 ///
-/// `ufvk` must be derived from the wallet seed: the built transactions' transparent
-/// outputs are verified against it before broadcast, because their addresses come from
-/// wallet database records that are not integrity-protected.
+/// `ufvk` must be derived from the spending key that signs, not read from the wallet
+/// database: the built transactions' transparent outputs are verified against it before
+/// broadcast, because their addresses come from wallet database records that are not
+/// integrity-protected.
 ///
 /// Notes:
 /// 1. #1159 Currently there is no limit set on the number of elements, which could

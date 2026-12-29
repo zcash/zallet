@@ -497,6 +497,13 @@ Imports a spending key into the wallet.
 
 Only Sapling extended spending keys are supported.
 
+Funds the key receives can be sent with `z_sendmany` from one of its addresses.
+`z_sendfromaccount` and the `pczt_*` methods cannot spend them yet. After the
+import, restart Zallet, then wait until `z_getbalances` shows the key's funds as
+spendable. If the key's viewing key was imported first, with `z_importviewingkey`,
+its account stays view-only and cannot send; import the spending key into a new
+wallet instead.
+
 #### Arguments
 
 - `key` (string, required) The spending key to import.
@@ -678,6 +685,10 @@ Send a transaction with multiple recipients.
 
 This is an async operation; it returns an operation ID string that you can pass to
 `z_getoperationstatus` or `z_getoperationresult`.
+
+The address of a Sapling key that no mnemonic covers (one imported with
+`z_importkey`, or one that `zcashd` held outside a unified account) can be sent
+from too. `z_sendfromaccount` and the `pczt_*` methods cannot spend such funds yet.
 
 Amounts are decimal numbers with at most 8 digits of precision.
 

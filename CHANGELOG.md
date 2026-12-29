@@ -33,8 +33,8 @@ be considered breaking changes.
   `z_getnewaddress` or `z_importkey`, and a view-only account for each key from
   `z_importviewingkey`. Funds received by these addresses are now detected and
   attributed to their account. Previously no account held a viewing key for
-  them, so the funds appeared in no balance. Spending from these accounts is
-  not supported yet.
+  them, so the funds appeared in no balance. `z_sendmany` can send the funds of
+  the spending accounts; `z_sendfromaccount` and the PCZT methods cannot yet.
 - `migrate-zcashd-wallet` now reads the legacy HD seed of a wallet that `zcashd`
   v4.6.0 or earlier last wrote, and gives the migrated wallet the mnemonic that
   `zcashd` would have derived from that seed on upgrade. Previously it did not
@@ -47,11 +47,18 @@ be considered breaking changes.
 
 ### Fixed
 
+- `z_sendmany` can now send from the address of a key imported with
+  `z_importkey` (#582). Previously it refused with "Invalid from address, no
+  payment source found for address." (-5). It needs no mnemonic in the wallet,
+  returns change to the key's internal address, and answers -13 while the wallet
+  is locked. `z_sendfromaccount` and the PCZT methods still cannot spend these
+  funds.
 - Accounts representing legacy Sapling child keys are no longer mistaken for
   their parent ZIP 32 account (#1014). They are excluded from legacy-pool
   resolution and numeric account selection; numeric selection with no eligible
-  seeds reports that the account has not been generated. Spending, PCZT
-  creation and bare Sapling extended full viewing-key export refuse unsupported
+  seeds reports that the account has not been generated. `z_sendmany` spends
+  from them with their own stored key; the other send methods, PCZT creation
+  and bare Sapling extended full viewing-key export refuse unsupported
   account-level derivation instead of deriving the parent key. `z_listaccounts`,
   `z_getaccount` and `listaddresses` distinguish these accounts using their
   legacy address index; Sapling derivation paths include the hardened child index.
