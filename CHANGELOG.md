@@ -77,6 +77,10 @@ be considered breaking changes.
 - The `.provenance.json` files for Linux archives and Debian packages now
   identify the image for the matching architecture (#1068). In beta.5 the
   image name was missing and arm64 packages referenced the amd64 image.
+- Zallet no longer shuts down when it cannot store the data it fetched for one
+  transaction (#568). Previously the failed request stayed queued, so Zallet
+  could exit again on every start. It now logs a warning, continues with the
+  other requests, and retries the failed one later.
 
 ## [0.1.0-beta.5] - 2026-12-17
 
