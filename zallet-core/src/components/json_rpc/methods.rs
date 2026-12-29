@@ -22,7 +22,7 @@ use crate::components::{
 use {
     super::asyncop::{OperationId, OperationQueue},
     crate::components::{
-        json_rpc::payments::AmountParameter, keystore::KeyStore, sync::WalletDecryptorHandle,
+        json_rpc::payments::AmountParameter, keystore::KeyStore, sync::WalletSyncReconfiguration,
     },
 };
 
@@ -1063,7 +1063,7 @@ impl<C: Chain> RpcImpl<C> {
 pub(crate) struct WalletRpcImpl<C: Chain> {
     general: RpcImpl<C>,
     keystore: KeyStore,
-    decryptor: WalletDecryptorHandle,
+    reconfiguration: WalletSyncReconfiguration,
     async_ops: OperationQueue,
 }
 
@@ -1074,14 +1074,14 @@ impl<C: Chain> WalletRpcImpl<C> {
         wallet: Database,
         keystore: KeyStore,
         chain_view: C,
-        decryptor: WalletDecryptorHandle,
+        reconfiguration: WalletSyncReconfiguration,
         sync_status: SyncStatusReader,
         async_operation_limit: usize,
     ) -> Self {
         Self {
             general: RpcImpl::new(wallet, keystore.clone(), chain_view, sync_status),
             keystore,
-            decryptor,
+            reconfiguration,
             async_ops: OperationQueue::new(async_operation_limit),
         }
     }
@@ -1294,7 +1294,7 @@ impl<C: Chain> WalletRpcServer for WalletRpcImpl<C> {
             &self.general.wallet,
             &self.keystore,
             self.chain().await?,
-            &self.decryptor,
+            &self.reconfiguration,
             account_name,
             seedfp,
         )
@@ -1309,7 +1309,7 @@ impl<C: Chain> WalletRpcServer for WalletRpcImpl<C> {
             &self.general.wallet,
             &self.keystore,
             self.chain().await?,
-            &self.decryptor,
+            &self.reconfiguration,
             accounts,
         )
         .await
@@ -1351,11 +1351,6 @@ impl<C: Chain> WalletRpcServer for WalletRpcImpl<C> {
         .await
     }
 
-    #[expect(
-        clippy::await_holding_invalid_type,
-        reason = "held across chain-view awaits only; this method never acquires another \
-                  pooled connection or touches the keystore (see `Database::handle`)"
-    )]
     async fn import_viewing_key(
         &self,
         vkey: &str,
@@ -1363,8 +1358,9 @@ impl<C: Chain> WalletRpcServer for WalletRpcImpl<C> {
         start_height: Option<u64>,
     ) -> import_viewing_key::Response {
         import_viewing_key::call(
-            self.wallet().await?.as_mut(),
+            &self.general.wallet,
             self.chain().await?,
+            &self.reconfiguration,
             vkey,
             rescan,
             start_height,
@@ -1423,7 +1419,7 @@ impl<C: Chain> WalletRpcServer for WalletRpcImpl<C> {
             &self.general.wallet,
             &self.keystore,
             self.chain().await?,
-            &self.decryptor,
+            &self.reconfiguration,
             key,
             rescan,
             start_height,
