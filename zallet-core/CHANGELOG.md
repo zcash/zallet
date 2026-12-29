@@ -21,6 +21,13 @@ should be considered breaking changes.
 
 ## [Unreleased]
 
+### Changed
+
+- `config::IndexerSection::validator_password` is now an
+  `Option<secrecy::SecretString>` instead of an `Option<String>`. Its `Debug`
+  output is redacted and the password is zeroized on drop. A backend reads it
+  with `secrecy::ExposeSecret`.
+
 ## [0.1.0-beta.5] - 2026-12-17
 
 ### Changed
