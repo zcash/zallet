@@ -932,6 +932,8 @@ mod tests {
         tip: ChainBlock,
         /// See [`MockChain::before_tree_state`].
         before_tree_state: Option<TreeStateHook>,
+        /// See [`MockChain::with_transaction`].
+        transaction: Option<Vec<u8>>,
         #[cfg(not(feature = "spend-index"))]
         missing_address_history_transaction: Option<TxId>,
     }
@@ -999,8 +1001,13 @@ mod tests {
             Ok(None)
         }
 
-        async fn get_transaction(&self, _txid: TxId) -> Result<Option<ChainTx>, ChainError> {
-            Ok(None)
+        async fn get_transaction(&self, txid: TxId) -> Result<Option<ChainTx>, ChainError> {
+            Ok(self.transaction.as_ref().and_then(|raw| {
+                let tx = Transaction::read(raw.as_slice(), BranchId::Sprout)
+                    .expect("the served transaction is valid");
+                (tx.txid() == txid)
+                    .then(|| ChainTx::new(tx, raw.clone(), None, Some(self.tip.height()), None))
+            }))
         }
 
         async fn get_transaction_status(
@@ -1053,6 +1060,7 @@ mod tests {
         let view = MockChainView {
             tip,
             before_tree_state: None,
+            transaction: None,
             #[cfg(not(feature = "spend-index"))]
             missing_address_history_transaction: None,
         };
@@ -1462,6 +1470,7 @@ mod tests {
         /// snapshots see while an earlier snapshot keeps the tip it was taken at.
         tip: Arc<AtomicU32>,
         before_tree_state: Option<TreeStateHook>,
+        transaction: Option<Vec<u8>>,
         #[cfg(not(feature = "spend-index"))]
         missing_address_history_transaction: Option<TxId>,
     }
@@ -1473,9 +1482,17 @@ mod tests {
                 upgrades,
                 tip: Arc::new(AtomicU32::new(tip)),
                 before_tree_state: None,
+                transaction: None,
                 #[cfg(not(feature = "spend-index"))]
                 missing_address_history_transaction: None,
             }
+        }
+
+        /// Serves the transaction with these raw bytes, which must be of a version before
+        /// v5, as mined at the tip.
+        pub(crate) fn with_transaction(mut self, raw: Vec<u8>) -> Self {
+            self.transaction = Some(raw);
+            self
         }
 
         /// Runs `hook` inside every snapshot's `tree_state_as_of`, before it answers.
@@ -1547,6 +1564,7 @@ mod tests {
                     hash: BlockHash([0u8; 32]),
                 },
                 before_tree_state: self.before_tree_state.clone(),
+                transaction: self.transaction.clone(),
                 #[cfg(not(feature = "spend-index"))]
                 missing_address_history_transaction: self.missing_address_history_transaction,
             })

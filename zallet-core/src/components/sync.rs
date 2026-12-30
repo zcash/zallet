@@ -1381,104 +1381,127 @@ async fn data_requests<C: Chain>(
         let view_tip = chain_view.tip().await.map_err(SyncError::Chain)?.height();
         info!("{} transaction data requests to service", requests.len());
         for request in requests {
-            match request {
-                TransactionDataRequest::GetStatus(txid) => {
-                    if txid.is_null() {
-                        continue;
-                    }
-
-                    info!("Getting status of {txid}");
-                    match chain_view.get_transaction_status(txid).await {
-                        Ok(status) => db_data.set_transaction_status(txid, status)?,
-                        // Invalid data from the chain source indicates a bug, corruption,
-                        // or a version mismatch; retrying cannot help.
-                        Err(e @ ChainError::InvalidData(_)) => return Err(SyncError::Chain(e)),
-                        Err(e) => warn!("Failed to get status of {txid} (will retry): {e}"),
-                    }
-                }
-                TransactionDataRequest::Enhancement(txid) => {
-                    if txid.is_null() {
-                        continue;
-                    }
-
-                    info!("Enhancing {txid}");
-                    match chain_view.get_transaction(txid).await {
-                        Ok(Some(tx)) => {
-                            // TODO: Route individual-transaction scanning through the batch
-                            // decryptor (`Handle::queue_tx`) once a single-tx store path
-                            // exists. See zcash/zallet#477.
-                            decrypt_and_store_transaction(
-                                params,
-                                db_data,
-                                tx.inner(),
-                                tx.mined_height(),
-                            )?;
-                        }
-                        Ok(None) => {
-                            db_data.set_transaction_status(
-                                txid,
-                                TransactionStatus::TxidNotRecognized,
-                            )?;
-                        }
-                        // Invalid data from the chain source indicates a bug, corruption,
-                        // or a version mismatch; retrying cannot help.
-                        Err(e @ ChainError::InvalidData(_)) => return Err(SyncError::Chain(e)),
-                        Err(e) => warn!("Failed to enhance {txid} (will retry): {e}"),
-                    }
-                }
-                // With `spend-index`, spend detection uses `GetSpendingTx` (below) and any
-                // remaining `TransactionsInvolvingAddress` requests are ephemeral-address
-                // discovery, covered by full-block scanning. Without `spend-index`,
-                // these carry the spend-search requests and are serviced via address queries.
-                #[cfg(feature = "spend-index")]
-                TransactionDataRequest::TransactionsInvolvingAddress(_) => (),
-                #[cfg(not(feature = "spend-index"))]
-                TransactionDataRequest::TransactionsInvolvingAddress(request) => {
-                    match service_address_request(&chain_view, params, db_data, request, view_tip)
-                        .await
-                    {
-                        Ok(()) => {}
-                        Err(e @ SyncError::Chain(ChainError::InvalidData(_))) => return Err(e),
-                        Err(e) => {
-                            warn!("Failed to service transparent-address data request: {e}");
-                        }
-                    }
-                }
-                #[cfg(feature = "spend-index")]
-                TransactionDataRequest::GetSpendingTx(outpoint) => {
-                    use crate::components::chain::SpendStatus;
-                    match chain_view.outpoint_spend_status(&outpoint).await {
-                        Ok(SpendStatus::Unspent) => {
-                            // Confirmed unspent through the snapshot tip; record so the request
-                            // is not re-issued for this range.
-                            db_data.notify_output_verified_unspent(outpoint, view_tip)?;
-                        }
-                        Ok(SpendStatus::SpentBy(txid)) => {
-                            info!("Recovering spend of {outpoint:?} by {txid}");
-                            if let Some(tx) = chain_view
-                                .get_transaction(txid)
-                                .await
-                                .map_err(SyncError::Chain)?
-                            {
-                                decrypt_and_store_transaction(
-                                    params,
-                                    db_data,
-                                    tx.inner(),
-                                    tx.mined_height(),
-                                )?;
-                            }
-                        }
-                        Ok(SpendStatus::SpentSpenderUnknown) => {
-                            // Spent, but the spend index has not yet recorded the spender
-                            // (ZcashFoundation/zebra#10806); leave queued to retry later.
-                            debug!("Spend of {outpoint:?} not yet resolvable; will retry");
-                        }
-                        Err(e) => warn!("Failed to service spend query for {outpoint:?}: {e}"),
-                    }
-                }
+            let description = describe_data_request(&request);
+            match service_data_request(&chain_view, params, db_data, request, view_tip).await {
+                Ok(()) => {}
+                // Invalid data from the chain source indicates a bug, corruption, or a version
+                // mismatch; retrying cannot help.
+                Err(e @ SyncError::Chain(ChainError::InvalidData(_))) => return Err(e),
+                // Any other failure concerns this request alone. Returning it would end this
+                // task and shut Zallet down, and because the request stays queued, the next
+                // start would fail in the same way (#568). The remaining requests may also
+                // record the state that this one needs in order to succeed.
+                Err(e) => warn!("Failed to service {description} (will retry): {e}"),
             }
         }
     }
+}
+
+/// Describes a request for the log, without naming the address it concerns.
+fn describe_data_request(request: &TransactionDataRequest) -> String {
+    match request {
+        TransactionDataRequest::GetStatus(txid) => format!("status request for {txid}"),
+        TransactionDataRequest::Enhancement(txid) => format!("enhancement request for {txid}"),
+        TransactionDataRequest::TransactionsInvolvingAddress(_) => {
+            "transparent-address data request".into()
+        }
+        #[cfg(feature = "spend-index")]
+        TransactionDataRequest::GetSpendingTx(outpoint) => {
+            format!("spend query for {outpoint:?}")
+        }
+    }
+}
+
+/// Fetches the information that a single request asks for, and records it in the wallet.
+///
+/// Each request is recorded in its own database transactions, so an error leaves the
+/// request queued.
+async fn service_data_request<V: ChainView>(
+    chain_view: &V,
+    params: &Network,
+    db_data: &mut DbConnection,
+    request: TransactionDataRequest,
+    view_tip: BlockHeight,
+) -> Result<(), SyncError> {
+    match request {
+        TransactionDataRequest::GetStatus(txid) => {
+            if txid.is_null() {
+                return Ok(());
+            }
+
+            info!("Getting status of {txid}");
+            let status = chain_view
+                .get_transaction_status(txid)
+                .await
+                .map_err(SyncError::Chain)?;
+            db_data.set_transaction_status(txid, status)?;
+        }
+        TransactionDataRequest::Enhancement(txid) => {
+            if txid.is_null() {
+                return Ok(());
+            }
+
+            info!("Enhancing {txid}");
+            match chain_view
+                .get_transaction(txid)
+                .await
+                .map_err(SyncError::Chain)?
+            {
+                Some(tx) => {
+                    // TODO: Route individual-transaction scanning through the batch
+                    // decryptor (`Handle::queue_tx`) once a single-tx store path
+                    // exists. See zcash/zallet#477.
+                    decrypt_and_store_transaction(params, db_data, tx.inner(), tx.mined_height())?;
+                }
+                None => {
+                    db_data.set_transaction_status(txid, TransactionStatus::TxidNotRecognized)?;
+                }
+            }
+        }
+        // With `spend-index`, spend detection uses `GetSpendingTx` (below) and any
+        // remaining `TransactionsInvolvingAddress` requests are ephemeral-address
+        // discovery, covered by full-block scanning. Without `spend-index`,
+        // these carry the spend-search requests and are serviced via address queries.
+        #[cfg(feature = "spend-index")]
+        TransactionDataRequest::TransactionsInvolvingAddress(_) => (),
+        #[cfg(not(feature = "spend-index"))]
+        TransactionDataRequest::TransactionsInvolvingAddress(request) => {
+            service_address_request(chain_view, params, db_data, request, view_tip).await?;
+        }
+        #[cfg(feature = "spend-index")]
+        TransactionDataRequest::GetSpendingTx(outpoint) => {
+            use crate::components::chain::SpendStatus;
+            match chain_view.outpoint_spend_status(&outpoint).await {
+                Ok(SpendStatus::Unspent) => {
+                    // Confirmed unspent through the snapshot tip; record so the request
+                    // is not re-issued for this range.
+                    db_data.notify_output_verified_unspent(outpoint, view_tip)?;
+                }
+                Ok(SpendStatus::SpentBy(txid)) => {
+                    info!("Recovering spend of {outpoint:?} by {txid}");
+                    if let Some(tx) = chain_view
+                        .get_transaction(txid)
+                        .await
+                        .map_err(SyncError::Chain)?
+                    {
+                        decrypt_and_store_transaction(
+                            params,
+                            db_data,
+                            tx.inner(),
+                            tx.mined_height(),
+                        )?;
+                    }
+                }
+                Ok(SpendStatus::SpentSpenderUnknown) => {
+                    // Spent, but the spend index has not yet recorded the spender
+                    // (ZcashFoundation/zebra#10806); leave queued to retry later.
+                    debug!("Spend of {outpoint:?} not yet resolvable; will retry");
+                }
+                Err(e) => warn!("Failed to service spend query for {outpoint:?}: {e}"),
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Processes the queue of transactions that need to be scanned with the wallet's viewing
@@ -2238,6 +2261,219 @@ mod address_history_tests {
             required_address_history_transaction(transaction_id, None),
             Err(ChainError::InvalidData(_))
         ));
+    }
+}
+
+#[cfg(test)]
+mod data_request_containment_tests {
+    use std::sync::Arc;
+
+    use futures::FutureExt as _;
+    use rusqlite::named_params;
+    use secrecy::SecretVec;
+    use tokio::sync::Notify;
+    use transparent::address::TransparentAddress;
+    use zcash_client_backend::data_api::{
+        AccountBirthday, TransactionDataRequest, WalletRead, WalletWrite, chain::ChainState,
+        wallet::decrypt_and_store_transaction,
+    };
+    use zcash_client_sqlite::AccountUuid;
+    use zcash_primitives::{block::BlockHash, transaction::Transaction};
+    use zcash_protocol::{
+        TxId,
+        consensus::{BlockHeight, BranchId},
+    };
+
+    use super::{DbConnection, data_requests};
+    use crate::{
+        components::{
+            chain::MockChain,
+            database::{Database, DbHandle},
+        },
+        config::ZalletConfig,
+    };
+
+    /// `query_type` codes of `tx_retrieval_queue` (see `TxQueryType` in
+    /// `zcash_client_sqlite`).
+    const STATUS_QUERY: i64 = 0;
+    const ENHANCEMENT_QUERY: i64 = 1;
+
+    /// The tip that both the wallet and the mock chain report. The wallet records only tips
+    /// at which Sapling is active, and this Mainnet height is one.
+    const TIP: u32 = 2_000_000;
+
+    /// A transaction that neither the wallet nor the mock chain knows. The wallet returns
+    /// requests in order of transaction ID, so its request is always serviced last.
+    const UNKNOWN_TXID: TxId = TxId::from_bytes([0xff; 32]);
+
+    /// Creates a wallet that has an account and knows the chain tip, without which it issues
+    /// no requests.
+    async fn wallet_at_tip(datadir: &tempfile::TempDir) -> (DbHandle, AccountUuid) {
+        crate::i18n::load_languages(&[]);
+        let config = ZalletConfig {
+            datadir: Some(datadir.path().to_path_buf()),
+            ..Default::default()
+        };
+        let database = Database::open(&config)
+            .await
+            .expect("creates wallet database");
+        let mut wallet = database.handle().await.expect("opens wallet database");
+        let (account_id, _) = wallet
+            .create_account(
+                "data request test",
+                &SecretVec::new(vec![0; 32]),
+                &AccountBirthday::from_parts(
+                    ChainState::empty(BlockHeight::from_u32(TIP - 1), BlockHash([0; 32])),
+                    None,
+                ),
+                None,
+            )
+            .expect("creates test account");
+        wallet
+            .update_chain_tip(BlockHeight::from_u32(TIP))
+            .expect("records chain tip");
+        (wallet, account_id)
+    }
+
+    /// Replaces the queue with one `query_type` request for each of `txids`.
+    fn queue_requests(wallet: &DbConnection, query_type: i64, txids: &[TxId]) {
+        wallet.with_raw_mut(|conn, _| {
+            conn.execute("DELETE FROM tx_retrieval_queue", [])
+                .expect("clears the queue");
+            for txid in txids {
+                conn.execute(
+                    "INSERT INTO tx_retrieval_queue (txid, query_type)
+                     VALUES (:txid, :query_type)",
+                    named_params! {":txid": txid.as_ref(), ":query_type": query_type},
+                )
+                .expect("queues a request");
+            }
+        });
+        assert_eq!(queued_transactions(wallet), txids);
+    }
+
+    /// The transactions with a status or enhancement request in the queue.
+    fn queued_transactions(wallet: &DbConnection) -> Vec<TxId> {
+        wallet
+            .transaction_data_requests()
+            .expect("reads transaction data requests")
+            .into_iter()
+            .filter_map(|request| match request {
+                TransactionDataRequest::GetStatus(txid)
+                | TransactionDataRequest::Enhancement(txid) => Some(txid),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Runs [`data_requests`] until it has serviced the queue once, and checks that it is
+    /// then waiting for the next signal rather than having exited.
+    fn run_one_pass(wallet: &mut DbConnection, chain: MockChain) {
+        let params = *wallet.params();
+        let signal = Arc::new(Notify::new());
+        signal.notify_one();
+        // The mock chain and the wallet database never yield, so the first poll services
+        // every queued request.
+        let exited = data_requests(chain, &params, wallet, signal).now_or_never();
+        assert!(
+            exited.is_none(),
+            "the data-requests task exited: {exited:?}"
+        );
+    }
+
+    /// The raw bytes of a v1 transaction with one output, which pays `address`.
+    fn raw_v1_tx_paying(address: &TransparentAddress) -> Vec<u8> {
+        let TransparentAddress::PublicKeyHash(hash) = address else {
+            panic!("the wallet derives P2PKH addresses");
+        };
+        let mut raw = vec![];
+        raw.extend_from_slice(&1u32.to_le_bytes()); // version
+        raw.push(1); // vin count
+        raw.extend_from_slice(&[9; 32]); // prevout txid
+        raw.extend_from_slice(&0u32.to_le_bytes()); // prevout index
+        raw.push(0); // empty script_sig
+        raw.extend_from_slice(&u32::MAX.to_le_bytes()); // sequence
+        raw.push(1); // vout count
+        raw.extend_from_slice(&100_000u64.to_le_bytes()); // value
+        raw.extend_from_slice(&[25, 0x76, 0xa9, 20]); // DUP HASH160 <hash>
+        raw.extend_from_slice(hash);
+        raw.extend_from_slice(&[0x88, 0xac]); // EQUALVERIFY CHECKSIG
+        raw.extend_from_slice(&0u32.to_le_bytes()); // lock_time
+        raw
+    }
+
+    /// One transaction whose status the wallet cannot record must neither end the task, which
+    /// shuts Zallet down, nor keep the requests queued behind it from being serviced (#568).
+    #[tokio::test(flavor = "multi_thread")]
+    async fn failing_status_request_does_not_block_others() {
+        let failing = TxId::from_bytes([1; 32]);
+        let datadir = tempfile::tempdir().expect("creates temporary data directory");
+        let (mut wallet, _) = wallet_at_tip(&datadir).await;
+        queue_requests(&wallet, STATUS_QUERY, &[failing, UNKNOWN_TXID]);
+        wallet.with_raw_mut(|conn, _| {
+            conn.execute_batch(&format!(
+                "CREATE TRIGGER fail_one_transaction
+                 BEFORE DELETE ON tx_retrieval_queue
+                 WHEN OLD.txid = X'{}'
+                 BEGIN SELECT RAISE(ABORT, 'cannot process this transaction'); END",
+                hex::encode(failing.as_ref()),
+            ))
+            .expect("creates trigger");
+        });
+
+        run_one_pass(&mut wallet, MockChain::reporting(Vec::new(), TIP));
+
+        assert_eq!(queued_transactions(&wallet), [failing]);
+    }
+
+    /// Storing a transaction re-reads the stored transactions that spend its outputs. One of
+    /// those that cannot be read must have no wider effect than a failing status request
+    /// (#568).
+    #[tokio::test(flavor = "multi_thread")]
+    async fn unreadable_stored_transaction_does_not_block_others() {
+        let datadir = tempfile::tempdir().expect("creates temporary data directory");
+        let (mut wallet, account_id) = wallet_at_tip(&datadir).await;
+        let address = wallet
+            .get_transparent_receivers(account_id, false, false)
+            .expect("reads transparent receivers")
+            .into_keys()
+            .find_map(|receiver| receiver.legacy().copied())
+            .expect("the account has a transparent address");
+        let raw = raw_v1_tx_paying(&address);
+        let received = Transaction::read(raw.as_slice(), BranchId::Sprout).expect("is valid");
+        let params = *wallet.params();
+        decrypt_and_store_transaction(
+            &params,
+            wallet.as_mut(),
+            &received,
+            Some(BlockHeight::from_u32(TIP)),
+        )
+        .expect("stores the received transaction");
+        queue_requests(&wallet, ENHANCEMENT_QUERY, &[received.txid(), UNKNOWN_TXID]);
+        wallet.with_raw_mut(|conn, _| {
+            conn.execute(
+                "INSERT INTO transactions (txid, raw, min_observed_height)
+                 VALUES (:txid, X'00', :height)",
+                named_params! {":txid": [3u8; 32], ":height": TIP},
+            )
+            .expect("stores an unreadable transaction");
+            let linked = conn
+                .execute(
+                    "INSERT INTO transparent_received_output_spends
+                        (transparent_received_output_id, transaction_id)
+                     SELECT id, :spender FROM transparent_received_outputs",
+                    named_params! {":spender": conn.last_insert_rowid()},
+                )
+                .expect("records the spend");
+            assert_eq!(linked, 1);
+        });
+
+        run_one_pass(
+            &mut wallet,
+            MockChain::reporting(Vec::new(), TIP).with_transaction(raw),
+        );
+
+        assert_eq!(queued_transactions(&wallet), [received.txid()]);
     }
 }
 
