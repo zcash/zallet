@@ -149,11 +149,12 @@ stands as it is.
   height of each one it can resolve as that transaction's mined height. Hashes
   the backend does not know are ignored, and those transactions count through
   their expiry heights instead. The birthday is then the estimate above, capped
-  at the current chain tip; a wallet with no usable evidence at all gets the
-  chain tip. The height up to which the wallet considers itself recovered is
-  the chain tip in every case. The note commitment tree state as of the block
-  before the birthday is then fetched from the backend and stored with the
-  accounts.
+  at the current chain tip; a wallet with no usable evidence at all gets
+  genesis, so the scan covers the whole chain. This is the case for a
+  `wallet.dat` that was backed up before its addresses received anything. The
+  height up to which the wallet considers itself recovered is the chain tip in
+  every case. The note commitment tree state as of the block before the
+  birthday is then fetched from the backend and stored with the accounts.
 - **With `--no-scan`**, no lookups happen: only the mined heights `zcashd`
   itself recorded (those of transactions that added Orchard notes) are known,
   and every other transaction counts through its expiry height. An account
@@ -167,9 +168,9 @@ the blocks the wallet's transactions are in, those hashes do not resolve; a
 transaction with an expiry height still bounds the birthday, but one without
 (a pre-NU5 coinbase transaction, or any transaction from before Overwinter)
 then contributes nothing, so a wallet whose earliest activity is only such
-transactions gets a birthday later than its history, with nothing in the
-output to say so. Letting `zebrad` sync to the chain tip before migrating
-avoids it.
+transactions, but which has later evidence, gets a birthday later than its
+history, with nothing in the output to say so. Letting `zebrad` sync to the
+chain tip before migrating avoids it.
 
 Separately, the migration can fail with `missing tree state for height N` if
 the backend cannot supply the tree state for the block before the birthday.
@@ -192,9 +193,9 @@ of these means for you.
 
 Sapling addresses that do not belong to one of `zcashd`'s unified accounts (from
 `z_getnewaddress`, `z_importkey` or `z_importviewingkey`) each get an account of
-their own, so their funds are detected. Spending from those accounts is not
-implemented yet ([#582](https://github.com/zcash/zallet/issues/582)); see the
-[warning in the migration guide](../zcashd/README.md#what-is-migrated).
+their own, so their funds are detected. The funds of those with a spending key can be
+sent only with `z_sendmany` ([#582](https://github.com/zcash/zallet/issues/582)); see the
+[note in the migration guide](../zcashd/README.md#what-is-migrated).
 
 [ZeWIF]: https://github.com/zcash/zewif
 

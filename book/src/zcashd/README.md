@@ -138,6 +138,101 @@ you need.
    every method you use against the [method status matrix](rpc_status.md). The
    [`zallet rpc`](../cli/rpc.md) command replaces `zcash-cli`.
 
+## Moving the funds of old Sapling addresses
+
+Each Sapling address that `zcashd` held outside a unified account (from
+`z_getnewaddress` or `z_importkey`) is now an account of its own. Its funds stay in the
+Sapling pool until you send them, and each address needs its own send. Zallet can send
+them straight to an address of yours that receives in the Ironwood pool. For one old
+address:
+
+1. **See its funds.** List the accounts:
+
+   ```
+   $ zallet rpc z_listaccounts
+   ```
+
+   Each old address's account is named `zcashd legacy sapling` and a number.
+   (`listaddresses` lists these accounts under `imported_watchonly`, but you can send
+   from them.) Pick one, note its `account_uuid`, and list the notes:
+
+   ```
+   $ zallet rpc z_listunspent 1
+   ```
+
+   The account's Sapling funds are the entries with its `account_uuid` and
+   `"pool": "sapling"`; only these count in the steps below. Their `address` is the old
+   address; an entry without one holds change. Wait until `zallet rpc z_getbalances 1`
+   shows their total as `spendable` under the account's `sapling`: until then, a send is
+   refused.
+
+2. **Get an address that receives in Ironwood** from one of the wallet's own accounts:
+   in a migrated wallet, one named `Account #` and a number, or `Legacy`. An old
+   address's account cannot receive in Ironwood.
+
+   ```
+   $ zallet rpc z_getaddressforaccount '"<own account_uuid>"' '["orchard"]'
+   ```
+
+   The `address` in the answer is your Ironwood address.
+
+3. **Work out the amount:** the total, less the [ZIP 317] fee. The fee is 1,000
+   zatoshis for each note, but at least 2,000, plus 2,000 for the payment. For example,
+   one note of `"valueZat": 10020000` pays 2,000 + 2,000 = 4,000 zatoshis, so the amount
+   is 10,016,000 zatoshis: `0.10016`.
+
+4. **Send it** from the old address, with the same `1` as in step 1. If the wallet is
+   locked, unlock it first with `zallet rpc walletpassphrase @- 600`, which asks for the
+   passphrase and unlocks the wallet for 600 seconds.
+
+   ```
+   $ zallet rpc z_sendmany "<old address>" '[{"address": "<Ironwood address>", "amount": 0.10016}]' 1 null AllowRevealedAmounts
+   ```
+
+   The answer is an operation ID, `opid-…`.
+
+5. **Check the send:**
+
+   ```
+   $ zallet rpc z_getoperationstatus '["<operation ID>"]'
+   ```
+
+   `"status": "success"` comes with the transaction's `txid`; `"failed"` with the
+   reason. A successful send must also say `"broadcast": true`. If it says `false`,
+   Zallet kept the transaction and did not send it, because `external.broadcast` is
+   `false` in `zallet.toml`: set it to `true`, restart Zallet, and go on as after a
+   failed send (below).
+
+6. **Check that nothing is left.** Once the transaction is mined,
+   `zallet rpc z_getbalances 1` shows the amount as `spendable` under `ironwood` in the
+   account you sent to, and `zallet rpc z_listunspent 1` lists no `sapling` entry with
+   the old account's `account_uuid`.
+
+Repeat these steps for every old address.
+
+- **More than 50 notes:** one send spends at most 50 notes
+  (`builder.limits.orchard_actions`), the oldest first. Pick the 50 entries with the most
+  `confirmations`; of those with the same number, the smallest first. Send their total,
+  less their fee, and start again at step 1. If that amount is zero or less, raise the
+  limit above the number of notes (at most about 300), restart Zallet, and send
+  everything at once.
+- **A failed send, or one that was not broadcast:** if `z_listunspent` then lists none of
+  the account's notes, its transaction holds them until it expires, about 50 minutes
+  (120 blocks) later; then start again at step 1.
+- **A `tex1…` address** cannot be paid from an old address. Send the funds to your
+  Ironwood address first, then pay from there with the privacy policy
+  `AllowFullyTransparent`.
+- **A transparent address** is paid with the privacy policy `AllowRevealedRecipients`,
+  and its payment counts 1,000 zatoshis instead of 2,000.
+- **A `zs…` address, or a unified address without an Orchard receiver,** receives in
+  Sapling, so the funds stay in Sapling.
+- **Notes of 1,000 zatoshis or less** are not listed and cannot be spent;
+  `z_getbalances` reports them as `dust`.
+- **A key imported with `z_importkey`** gets an account too, named
+  `Imported Sapling key` and the start of its address. Leave the start height out of the
+  import, then restart Zallet and follow the same steps. If the wallet has no account of
+  its own yet, make one with `z_getnewaccount`.
+
 ## What is migrated
 
 - Mnemonic seeds and the keys derived from them. Accounts are re-created following the
@@ -149,12 +244,13 @@ you need.
 - Transparent watch-only entries that include their public key or redeem script.
 - Account birthdays, so that chain scanning starts from the right height.
 
-> **⚠️ Funds in the per-key Sapling accounts cannot be spent from Zallet yet.** Zallet
-> detects them, but spending from an account created for a
-> standalone Sapling key is not implemented ([#582]). Until it is, keep `zcashd` and your
-> `wallet.dat` if you need to move those funds.
+> **Funds in the per-key Sapling spending accounts can be sent only with `z_sendmany`**,
+> from one of the account's addresses; see
+> [Moving the funds of old Sapling addresses](#moving-the-funds-of-old-sapling-addresses).
+> `z_sendfromaccount` and the `pczt_*` methods cannot spend them yet ([#582]).
 
 [#582]: https://github.com/zcash/zallet/issues/582
+[ZIP 317]: https://zips.z.cash/zip-0317
 
 ## What is not migrated
 

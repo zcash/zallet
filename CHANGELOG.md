@@ -33,8 +33,8 @@ be considered breaking changes.
   `z_getnewaddress` or `z_importkey`, and a view-only account for each key from
   `z_importviewingkey`. Funds received by these addresses are now detected and
   attributed to their account. Previously no account held a viewing key for
-  them, so the funds appeared in no balance. Spending from these accounts is
-  not supported yet.
+  them, so the funds appeared in no balance. `z_sendmany` can send the funds of
+  the spending accounts; `z_sendfromaccount` and the PCZT methods cannot yet.
 - `migrate-zcashd-wallet` now reads the legacy HD seed of a wallet that `zcashd`
   v4.6.0 or earlier last wrote, and gives the migrated wallet the mnemonic that
   `zcashd` would have derived from that seed on upgrade. Previously it did not
@@ -54,14 +54,30 @@ be considered breaking changes.
   trees are shared, so every account re-scans from there. The key is stored only
   together with the rescan: if the chain state at `startHeight` is unavailable or
   the rewind fails, the call fails and leaves the wallet unchanged.
+- `z_sendmany` can now send from the address of a key imported with
+  `z_importkey` (#582). Previously it refused with "Invalid from address, no
+  payment source found for address." (-5). It needs no mnemonic in the wallet,
+  returns change to the key's internal address, and answers -13 while the wallet
+  is locked. `z_sendfromaccount` and the PCZT methods still cannot spend these
+  funds.
+- `z_sendmany` now answers -13 instead of -20 when the wallet is locked, for
+  accounts with a mnemonic too.
 - Accounts representing legacy Sapling child keys are no longer mistaken for
   their parent ZIP 32 account (#1014). They are excluded from legacy-pool
   resolution and numeric account selection; numeric selection with no eligible
-  seeds reports that the account has not been generated. Spending, PCZT
-  creation and bare Sapling extended full viewing-key export refuse unsupported
+  seeds reports that the account has not been generated. `z_sendmany` spends
+  from them with their own stored key; the other send methods, PCZT creation
+  and bare Sapling extended full viewing-key export refuse unsupported
   account-level derivation instead of deriving the parent key. `z_listaccounts`,
   `z_getaccount` and `listaddresses` distinguish these accounts using their
   legacy address index; Sapling derivation paths include the hardened child index.
+- Address-based transparent-history recovery now fails before advancing its
+  scan watermark when the selected chain view omits a referenced transaction.
+- `migrate-zcashd-wallet` now scans from genesis when nothing in the
+  `wallet.dat` shows when the wallet was first used, for example because it was
+  backed up before its addresses received anything (#1082). Previously it
+  scanned from the chain tip, so funds received before the migration did not
+  appear in any balance, unless `--no-scan` was given.
 
 ## [0.1.0-beta.5] - 2026-12-17
 

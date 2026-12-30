@@ -1107,6 +1107,62 @@ impl KeyStore {
         Ok(None)
     }
 
+    /// Decrypts the standalone Sapling spending key stored under exactly `dfvk`, if the
+    /// keystore holds one.
+    ///
+    /// Spending needs the key of an account's own viewing key. An address lookup cannot
+    /// give that: a key's change address is another stored key's default address.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the wallet is locked, if the keystore database cannot be read,
+    /// if the stored key cannot be decrypted, or if it does not reproduce `dfvk`.
+    pub(crate) async fn decrypt_standalone_sapling_key_for_dfvk(
+        &self,
+        dfvk: &DiversifiableFullViewingKey,
+    ) -> Result<Option<ExtendedSpendingKey>, Error> {
+        // Acquire a read lock on the identities for decryption.
+        let identities = self.identities.read().await;
+        if identities.is_empty() {
+            return Err(ErrorKind::Generic.context(fl!("err-wallet-locked")).into());
+        }
+
+        let dfvk_bytes = dfvk.to_bytes();
+        let encrypted_extsk = self
+            .with_db(|conn, _| {
+                conn.query_row(
+                    "SELECT encrypted_sapling_extsk
+                     FROM ext_zallet_keystore_standalone_sapling_keys
+                     WHERE dfvk = :dfvk",
+                    named_params! { ":dfvk": dfvk_bytes.as_slice() },
+                    |row| row.get::<_, Vec<u8>>(0),
+                )
+                .optional()
+                .map_err(|e| ErrorKind::Generic.context(e).into())
+            })
+            .await?;
+
+        let Some(encrypted_extsk) = encrypted_extsk else {
+            return Ok(None);
+        };
+        let extsk = decrypt_standalone_sapling_extsk(&identities, &encrypted_extsk)?;
+
+        // The ciphertext is not bound to the DFVK the row is keyed by, so verify that the
+        // decrypted key reproduces it.
+        if !bool::from(
+            extsk
+                .to_diversifiable_full_viewing_key()
+                .to_bytes()
+                .ct_eq(&dfvk_bytes),
+        ) {
+            return Err(ErrorKind::Generic
+                .context(fl!("err-keystore-key-material-mismatch"))
+                .into());
+        }
+
+        Ok(Some(extsk))
+    }
+
     /// Decrypts the standalone (non-HD) transparent spending keys corresponding to the
     /// given public keys.
     ///
@@ -1523,17 +1579,60 @@ pub(crate) mod testing {
         max_connections: Option<std::num::NonZeroUsize>,
         configure: impl FnOnce(&mut ZalletConfig),
     ) -> (KeyStore, Database) {
+        keystore_and_database_with_identity_file(datadir, max_connections, configure, None).await
+    }
+
+    /// Builds a keystore whose age identity file is encrypted under `passphrase`, so it
+    /// starts locked, as a wallet does after `zallet init-wallet-encryption`.
+    pub(crate) async fn locked_keystore_and_database(
+        datadir: &TempDir,
+        passphrase: &str,
+    ) -> (KeyStore, Database) {
+        keystore_and_database_with_identity_file(datadir, None, |_| {}, Some(passphrase)).await
+    }
+
+    /// The scrypt work factor of a test identity file's passphrase encryption: as low as
+    /// age allows, because these tests exercise the lock, not the key stretching.
+    const TEST_IDENTITY_SCRYPT_LOG_N: u8 = 1;
+
+    async fn keystore_and_database_with_identity_file(
+        datadir: &TempDir,
+        max_connections: Option<std::num::NonZeroUsize>,
+        configure: impl FnOnce(&mut ZalletConfig),
+        passphrase: Option<&str>,
+    ) -> (KeyStore, Database) {
         crate::i18n::load_languages(&[]);
 
         let identity = age::x25519::Identity::generate();
         let identity_path = datadir.path().join("encryption-identity.txt");
-        let mut identity_file = std::fs::File::create(&identity_path).unwrap();
-        writeln!(
-            identity_file,
-            "{}",
-            age::secrecy::ExposeSecret::expose_secret(&identity.to_string()),
-        )
-        .unwrap();
+        let identity_file = std::fs::File::create(&identity_path).unwrap();
+        let identity_line =
+            age::secrecy::ExposeSecret::expose_secret(&identity.to_string()).to_owned();
+        match passphrase {
+            None => writeln!(&identity_file, "{identity_line}").unwrap(),
+            Some(passphrase) => {
+                let mut recipient = age::scrypt::Recipient::new(age::secrecy::SecretString::from(
+                    passphrase.to_owned(),
+                ));
+                recipient.set_work_factor(TEST_IDENTITY_SCRYPT_LOG_N);
+                let armored = age::armor::ArmoredWriter::wrap_output(
+                    &identity_file,
+                    age::armor::Format::AsciiArmor,
+                )
+                .unwrap();
+                let mut writer = age::Encryptor::with_recipients(std::iter::once(
+                    &recipient as &dyn age::Recipient,
+                ))
+                .unwrap()
+                .wrap_output(armored)
+                .unwrap();
+                writeln!(writer, "{identity_line}").unwrap();
+                writer
+                    .finish()
+                    .and_then(|armored| armored.finish())
+                    .unwrap();
+            }
+        }
         drop(identity_file);
 
         let mut config = ZalletConfig {
@@ -1608,7 +1707,8 @@ mod tests {
     use zip32::fingerprint::SeedFingerprint;
 
     use super::{
-        BackupStatus, KeystoreError, canonicalize_recipients_file, mnemonic_matches_fingerprint,
+        BackupStatus, EncryptedStandaloneSaplingKey, ErrorKind, ExtendedSpendingKey, KeyStore,
+        KeystoreError, canonicalize_recipients_file, mnemonic_matches_fingerprint,
         seed_matches_fingerprint,
         testing::{keystore as test_keystore, phrase, run_async},
     };
@@ -1867,6 +1967,137 @@ mod tests {
                 "@/etc/age/recipients.txt".into()
             )),
         );
+    }
+
+    /// How many ZIP 32 accounts the standalone Sapling key tests derive keys for. Each
+    /// gives two keys: the account's key and its change key.
+    const SAPLING_TEST_ACCOUNTS: usize = 2;
+
+    /// How many keys [`sapling_test_keys`] derives.
+    const SAPLING_TEST_KEYS: usize = 2 * SAPLING_TEST_ACCOUNTS;
+
+    /// Where the outgoing viewing key lies in the ZIP 32 encoding of a Sapling extended
+    /// spending key: after depth (1 byte), parent tag (4), child index (4), chain code (32),
+    /// `ask` (32) and `nsk` (32), and before `dk` (32).
+    const EXTSK_OVK_BYTES: std::ops::Range<usize> = 105..137;
+
+    /// For each test account of `seed`, its Sapling key and its change key, whose default
+    /// address is the first key's change address.
+    fn sapling_test_keys(seed: &[u8; 32]) -> Vec<ExtendedSpendingKey> {
+        (0..SAPLING_TEST_ACCOUNTS)
+            .flat_map(|account| {
+                let account = u32::try_from(account).expect("few accounts");
+                let key = zcash_keys::keys::sapling::spending_key(
+                    seed,
+                    zcash_protocol::constants::testnet::COIN_TYPE,
+                    zip32::AccountId::try_from(account).expect("a valid account"),
+                )
+                .expect("a valid key");
+                let change_key = key.derive_internal().expect("a valid change key");
+                [key, change_key]
+            })
+            .collect()
+    }
+
+    /// Writes `row` to the standalone Sapling key table as it is.
+    async fn store_sapling_row(keystore: &KeyStore, row: EncryptedStandaloneSaplingKey) {
+        keystore
+            .with_db_mut(|conn, _| {
+                row.store_with(|sql, params| conn.execute(sql, params))
+                    .map_err(|e| ErrorKind::Generic.context(e).into())
+            })
+            .await
+            .unwrap();
+    }
+
+    /// Looks up each of `keys` by its viewing key: the key found, or the error's message.
+    async fn lookup_sapling_keys(
+        keystore: &KeyStore,
+        keys: &[ExtendedSpendingKey],
+    ) -> Vec<Result<Option<[u8; 169]>, String>> {
+        let mut found = vec![];
+        for key in keys {
+            found.push(
+                keystore
+                    .decrypt_standalone_sapling_key_for_dfvk(
+                        &key.to_diversifiable_full_viewing_key(),
+                    )
+                    .await
+                    .map(|key| key.map(|key| key.to_bytes()))
+                    .map_err(|e| std::error::Error::source(&e).unwrap().to_string()),
+            );
+        }
+        found
+    }
+
+    proptest! {
+        // Each case opens a wallet database, so run fewer cases than the default.
+        #![proptest_config(ProptestConfig::with_cases(16))]
+
+        #[test]
+        fn standalone_sapling_key_lookup_by_dfvk_finds_exactly_the_stored_key(
+            seed in any::<[u8; 32]>(),
+            stored in proptest::sample::subsequence(
+                (0..SAPLING_TEST_KEYS).collect::<Vec<_>>(),
+                0..=SAPLING_TEST_KEYS,
+            )
+            .prop_shuffle(),
+            target in 0..SAPLING_TEST_KEYS,
+            offset in 1..SAPLING_TEST_KEYS,
+            twin_ovk in any::<[u8; 32]>(),
+            damaged in any::<Vec<u8>>(),
+        ) {
+            let keys = sapling_test_keys(&seed);
+            // The target key with its `ask` and `nsk` but another outgoing viewing key.
+            let mut twin = keys[target].to_bytes();
+            twin[EXTSK_OVK_BYTES].copy_from_slice(&twin_ovk);
+            prop_assume!(twin != keys[target].to_bytes());
+            let twin = ExtendedSpendingKey::from_bytes(&twin).expect("any ovk is valid");
+            let datadir = tempdir().unwrap();
+            run_async(|| async {
+                let keystore = test_keystore(&datadir).await;
+
+                for &i in &stored {
+                    let row = keystore.encrypt_standalone_sapling_key(&keys[i]).await.unwrap();
+                    store_sapling_row(&keystore, row).await;
+                }
+                let mut expected = (0..SAPLING_TEST_KEYS)
+                    .map(|i| Ok(stored.contains(&i).then(|| keys[i].to_bytes())))
+                    .collect::<Vec<_>>();
+                assert_eq!(lookup_sapling_keys(&keystore, &keys).await, expected);
+
+                // A row holding another key's ciphertext, or no ciphertext at all, is
+                // refused rather than returned for the viewing key it is stored under.
+                let other = (target + offset) % SAPLING_TEST_KEYS;
+                let mut swapped =
+                    keystore.encrypt_standalone_sapling_key(&keys[other]).await.unwrap();
+                swapped.dfvk = keys[target].to_diversifiable_full_viewing_key();
+                store_sapling_row(&keystore, swapped).await;
+                expected[target] = Err(crate::fl!("err-keystore-key-material-mismatch"));
+                assert_eq!(lookup_sapling_keys(&keystore, &keys).await, expected);
+
+                let mut twinned = keystore.encrypt_standalone_sapling_key(&twin).await.unwrap();
+                twinned.dfvk = keys[target].to_diversifiable_full_viewing_key();
+                store_sapling_row(&keystore, twinned).await;
+                assert_eq!(lookup_sapling_keys(&keystore, &keys).await, expected);
+
+                let mut broken =
+                    keystore.encrypt_standalone_sapling_key(&keys[target]).await.unwrap();
+                broken.encrypted_sapling_extsk = damaged;
+                store_sapling_row(&keystore, broken).await;
+                let found = lookup_sapling_keys(&keystore, &keys).await;
+                assert!(found[target].is_err(), "a damaged row yields no key: {found:?}");
+                expected[target] = found[target].clone();
+                assert_eq!(found, expected);
+
+                // Simulate the relock task clearing the cached identities.
+                keystore.identities.write().await.clear();
+                assert_eq!(
+                    lookup_sapling_keys(&keystore, &keys).await,
+                    vec![Err(crate::fl!("err-wallet-locked")); SAPLING_TEST_KEYS],
+                );
+            });
+        }
     }
 
     #[cfg(feature = "zcashd-import")]

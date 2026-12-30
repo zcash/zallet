@@ -505,6 +505,11 @@ err-invalid-from-address =
     Invalid from address: should be a taddr, zaddr, or UA.
 err-from-address-no-payment-source =
     Invalid from address, no payment source found for address.
+err-from-address-no-sapling-spending-key =
+    The wallet does not hold the Sapling spending key of the account this address belongs to.
+err-from-address-sapling-funds-only =
+    This account has only a Sapling spending key.
+    It can send only its Sapling funds, from one of its Sapling addresses.
 # “Zallet” here is the product name, so it is not the lowercase `{-zallet}`
 # command-name term.
 err-privacy-policy-legacy-compat =

@@ -395,15 +395,7 @@ impl MigrateZcashdWalletCmd {
                 block_heights.len(),
             );
 
-            // The estimate never exceeds the tip, which also stands in for it when
-            // the wallet records no transactions at all. A zcashd wallet may predate
-            // Sapling, so an estimate below Sapling activation stands as-is, and
-            // with no evidence at all the birthday falls back to genesis.
-            let birthday_height = earliest_activity_estimate(&document)
-                .into_iter()
-                .chain(chain_tip)
-                .min()
-                .unwrap_or(H0);
+            let birthday_height = wallet_birthday(&document, chain_tip);
 
             // Fetch the tree state corresponding to the last block prior to the
             // wallet's birthday height.
@@ -421,7 +413,7 @@ impl MigrateZcashdWalletCmd {
             (None, None)
         };
         let no_scan_birthday_estimate = if chain_view.is_none() {
-            Some(earliest_activity_estimate(&document).unwrap_or(H0))
+            Some(wallet_birthday(&document, None))
         } else {
             None
         };
@@ -1285,6 +1277,19 @@ fn earliest_activity_estimate(document: &zewif::Zewif) -> Option<BlockHeight> {
         .map(BlockHeight::from_u32)
 }
 
+/// The height the post-migration scan starts from: the wallet's earliest known
+/// activity, capped at `chain_tip` if there is one.
+///
+/// A zcashd wallet may predate Sapling, so an estimate below Sapling activation stands
+/// as-is. With no evidence of activity the birthday is genesis and not the tip: a
+/// `wallet.dat` backed up before its addresses received anything records no transactions,
+/// and starting from the tip would skip the funds they received since.
+fn wallet_birthday(document: &zewif::Zewif, chain_tip: Option<BlockHeight>) -> BlockHeight {
+    earliest_activity_estimate(document).map_or(H0, |estimate| {
+        chain_tip.map_or(estimate, |tip| estimate.min(tip))
+    })
+}
+
 fn backfill_mined_heights(
     document: &mut zewif::Zewif,
     block_heights: &HashMap<BlockHash, BlockHeight>,
@@ -1740,12 +1745,12 @@ mod tests {
     use zcash_protocol::consensus::{BlockHeight, BranchId, NetworkType, NetworkUpgrade};
 
     use super::{
-        BDBDump, BlockHash, EXPIRY_HEIGHT_MARGIN, HashMap, HashSet, MigrateError,
+        BDBDump, BlockHash, EXPIRY_HEIGHT_MARGIN, H0, HashMap, HashSet, MigrateError,
         MigrateZcashdWalletCmd, SeedFingerprint, TrackedReceiver, ZCASHD_LEGACY_ACCOUNT_INDEX,
         ZCASHD_LEGACY_SOURCE, backfill_mined_heights, check_import_report, check_reimport,
         collect_records, derive_regtest_activations, describe_skipped_items,
         earliest_activity_estimate, enriched_document, has_seedless_legacy_account,
-        mint_legacy_mnemonic, mnemonic_fingerprint, to_zewif_frontier,
+        mint_legacy_mnemonic, mnemonic_fingerprint, to_zewif_frontier, wallet_birthday,
     };
 
     /// Upper bound (exclusive) on how many `zcashd` wallets the generated wallet
@@ -2894,5 +2899,49 @@ mod tests {
             earliest_activity_estimate(&document),
             Some(BlockHeight::from_u32(0))
         );
+    }
+
+    #[test]
+    fn birthday_without_activity_evidence_is_genesis() {
+        let tip = BlockHeight::from_u32(2_000_000);
+        let mut document = zewif::Zewif::new(
+            zewif::BlockHeight::from_u32(2_000_000),
+            zewif::BlockHash::from_bytes([9u8; 32]),
+        );
+
+        // A `wallet.dat` backed up before it received anything has no transactions. Its
+        // addresses may have received funds since, so the tip must not be its birthday.
+        assert_eq!(wallet_birthday(&document, Some(tip)), H0);
+        assert_eq!(wallet_birthday(&document, None), H0);
+
+        // The same holds if none of its transactions bounds the wallet's activity.
+        let txid = zewif::TxId::from_bytes([1u8; 32]);
+        let mut tx = zewif::Transaction::new(txid);
+        tx.set_expiry_height(zewif::BlockHeight::from_u32(0));
+        document.add_transaction(txid, tx);
+        assert_eq!(wallet_birthday(&document, Some(tip)), H0);
+    }
+
+    #[test]
+    fn birthday_is_the_activity_estimate_capped_at_the_tip() {
+        let mut document = zewif::Zewif::new(
+            zewif::BlockHeight::from_u32(2_000_000),
+            zewif::BlockHash::from_bytes([9u8; 32]),
+        );
+        let txid = zewif::TxId::from_bytes([1u8; 32]);
+        let mut tx = zewif::Transaction::new(txid);
+        tx.set_mined_height(zewif::BlockHeight::from_u32(500_000));
+        document.add_transaction(txid, tx);
+
+        for (chain_tip, expected) in [
+            (Some(2_000_000), 500_000),
+            (Some(400_000), 400_000),
+            (None, 500_000),
+        ] {
+            assert_eq!(
+                wallet_birthday(&document, chain_tip.map(BlockHeight::from_u32)),
+                BlockHeight::from_u32(expected),
+            );
+        }
     }
 }
