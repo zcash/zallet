@@ -26,6 +26,8 @@ be considered breaking changes.
 
 ## [Unreleased]
 
+## [0.1.0-beta.6] - 2026-12-30
+
 ### Changed
 
 - `migrate-zcashd-wallet` now creates an account for each Sapling key that
@@ -35,6 +37,11 @@ be considered breaking changes.
   attributed to their account. Previously no account held a viewing key for
   them, so the funds appeared in no balance. `z_sendmany` can send the funds of
   the spending accounts; `z_sendfromaccount` and the PCZT methods cannot yet.
+  Upgrading does not add these accounts to a wallet that 0.1.0-beta.5 or earlier
+  migrated: migrate it again from the original `wallet.dat`, following "Wallets
+  migrated with 0.1.0-beta.5 or earlier" in the book. The release packages do
+  not include the `db_dump` tool that the migration needs (#1059); install it
+  separately.
 - `migrate-zcashd-wallet` now reads the legacy HD seed of a wallet that `zcashd`
   v4.6.0 or earlier last wrote, and gives the migrated wallet the mnemonic that
   `zcashd` would have derived from that seed on upgrade. Previously it did not
@@ -64,11 +71,11 @@ be considered breaking changes.
   seeds reports that the account has not been generated. `z_sendmany` spends
   from them with their own stored key; the other send methods, PCZT creation
   and bare Sapling extended full viewing-key export refuse unsupported
-  account-level derivation instead of deriving the parent key. `z_listaccounts`,
-  `z_getaccount` and `listaddresses` distinguish these accounts using their
-  legacy address index; Sapling derivation paths include the hardened child index.
-- Address-based transparent-history recovery now fails before advancing its
-  scan watermark when the selected chain view omits a referenced transaction.
+  account-level derivation instead of deriving the parent key. For these
+  accounts, `z_listaccounts`, `z_getaccount` and `listaddresses` now return a
+  new `legacy_address_index` field and omit the account index (`account`,
+  `zip32_account_index`). Sapling derivation paths include the hardened child
+  index.
 - `migrate-zcashd-wallet` now scans from genesis when nothing in the
   `wallet.dat` shows when the wallet was first used, for example because it was
   backed up before its addresses received anything (#1082). Previously it
