@@ -6425,6 +6425,7 @@ dependencies = [
  "orchard",
  "regex",
  "sapling-crypto",
+ "secrecy 0.8.0",
  "serde",
  "tempfile",
  "tokio",

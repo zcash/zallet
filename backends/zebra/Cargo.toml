@@ -37,6 +37,7 @@ i18n-embed = { version = "0.16", features = ["fluent-system", "desktop-requester
 incrementalmerkletree = { version = "0.9", features = ["legacy-api"] }
 orchard = "0.17"
 sapling = { package = "sapling-crypto", version = "0.10" }
+secrecy = "0.8"
 serde = { version = "1", features = ["serde_derive"] }
 jsonrpsee = { version = "0.24", features = ["async-client"] }
 jsonrpsee-http-client = { version = "0.24", default-features = false }

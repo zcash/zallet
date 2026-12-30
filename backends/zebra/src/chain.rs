@@ -13,6 +13,7 @@ use std::time::Duration;
 use futures::{StreamExt as _, stream::BoxStream};
 use incrementalmerkletree::frontier::CommitmentTree;
 use jsonrpsee::tracing::warn;
+use secrecy::ExposeSecret;
 use zcash_client_backend::data_api::{
     TransactionStatus,
     chain::{ChainState, CommitmentTreeRoot},
@@ -92,7 +93,8 @@ impl ZebraChain {
             config
                 .indexer
                 .validator_password
-                .as_deref()
+                .as_ref()
+                .map(|password| password.expose_secret().as_str())
                 .unwrap_or_default(),
             config.indexer.validator_cookie_path.as_deref(),
         )?;

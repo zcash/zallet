@@ -633,7 +633,8 @@ pub struct IndexerSection {
     pub validator_user: Option<String>,
 
     /// Full node / validator Password.
-    pub validator_password: Option<String>,
+    #[serde(serialize_with = "serialize_rpc_password")]
+    pub validator_password: Option<SecretString>,
 
     /// Deprecated and ignored. Formerly the Zaino indexer's state directory.
     pub db_path: Option<PathBuf>,
@@ -961,7 +962,13 @@ impl ZalletConfig {
             indexer("validator_address", &conf.indexer.validator_address),
             indexer("validator_cookie_path", &conf.indexer.validator_cookie_path),
             indexer("validator_user", &conf.indexer.validator_user),
-            indexer("validator_password", &conf.indexer.validator_password),
+            indexer(
+                "validator_password",
+                conf.indexer
+                    .validator_password
+                    .as_ref()
+                    .map(ExposeSecret::expose_secret),
+            ),
             read_state_service("grpc_address", "127.0.0.1:8230"),
             read_state_service("zebra_state_path", "/home/<username>/.cache/zebra"),
             #[cfg(zallet_build = "wallet")]
@@ -1322,7 +1329,7 @@ impl ZalletConfig {
 
 #[cfg(test)]
 mod tests {
-    use super::{BackendName, ZalletConfig};
+    use super::{BackendName, IndexerSection, ZalletConfig};
     use zcash_protocol::consensus::NetworkType;
 
     /// A descending `regtest_nuparams` schedule is refused with the config error that
@@ -1408,6 +1415,15 @@ mod tests {
             toml::from_str(&document).expect("generated example is a complete config document");
         assert_eq!(config.consensus.network, NetworkType::Main);
         assert_eq!(config.features.as_of_version, env!("CARGO_PKG_VERSION"));
+    }
+
+    #[test]
+    fn indexer_section_debug_redacts_the_validator_password() {
+        const PASSWORD: &str = "validator-rpc-password";
+        let section: IndexerSection =
+            toml::from_str(&format!("validator_password = \"{PASSWORD}\""))
+                .expect("a valid indexer section");
+        assert!(!format!("{section:?}").contains(PASSWORD), "{section:?}");
     }
 
     #[test]
