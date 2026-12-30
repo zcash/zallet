@@ -55,6 +55,9 @@ be considered breaking changes.
   funds.
 - `z_sendmany` now answers -13 instead of -20 when the wallet is locked, for
   accounts with a mnemonic too.
+- Debian packages now install the dependency license notices in
+  `/usr/share/doc/zallet/copyright`. In beta.5 a duplicate archive entry
+  overwrote those notices during extraction (#1084).
 - Accounts representing legacy Sapling child keys are no longer mistaken for
   their parent ZIP 32 account (#1014). They are excluded from legacy-pool
   resolution and numeric account selection; numeric selection with no eligible
