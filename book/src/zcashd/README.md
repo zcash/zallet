@@ -143,8 +143,10 @@ you need.
 Each Sapling address that `zcashd` held outside a unified account (from
 `z_getnewaddress` or `z_importkey`) is now an account of its own. Its funds stay in the
 Sapling pool until you send them, and each address needs its own send. Zallet can send
-them straight to an address of yours that receives in the Ironwood pool. For one old
-address:
+them straight to an address of yours that receives in the Ironwood pool. (A wallet
+migrated with 0.1.0-beta.5 or earlier has no such accounts; see
+[Wallets migrated with 0.1.0-beta.5 or earlier](#wallets-migrated-with-010-beta5-or-earlier).)
+For one old address:
 
 1. **See its funds.** List the accounts:
 
@@ -251,6 +253,55 @@ Repeat these steps for every old address.
 
 [#582]: https://github.com/zcash/zallet/issues/582
 [ZIP 317]: https://zips.z.cash/zip-0317
+
+## Wallets migrated with 0.1.0-beta.5 or earlier
+
+Up to 0.1.0-beta.5, the migration created no account for a Sapling key that `zcashd`
+held outside a unified account. A wallet migrated by one of those releases does not
+detect funds sent to those addresses: they appear in no balance or listing, and cannot be
+sent. Upgrading Zallet does not add the accounts, and no command repairs such a wallet.
+
+If your `zcashd` wallet had Sapling addresses from `z_getnewaddress` or `z_importkey`, or
+viewing keys from `z_importviewingkey`, migrate it again from the original `wallet.dat`:
+
+1. With the release you run now, and Zallet running, save what only the existing wallet
+   holds. Do this before upgrading: a newer release can change `wallet.db` when it opens
+   it, so that the release you run now can no longer read it.
+   - Back up `wallet.db` with [`zallet backup`](../cli/backup.md). (Releases before
+     0.1.0-beta.4 have no `backup` command: copy `wallet.db` in step 2 instead, once
+     Zallet is stopped.)
+   - Export each key you imported with `z_importkey` since the first migration, with
+     `z_exportkey`. These keys are in neither `wallet.dat` nor any mnemonic: the
+     existing wallet is the only place that holds them.
+   - Save the output of `zallet rpc z_listaccounts`. For each account you created in
+     Zallet since the first migration, it gives the `name`, `seedfp` and
+     `zip32_account_index` that `z_recoveraccounts` asks for. It does not give the
+     birthday height `z_recoveraccounts` also asks for: note a height at or before the
+     account's first transaction.
+2. Stop Zallet. Then export each mnemonic with
+   [`zallet export-mnemonic`](../cli/export-mnemonic.md), which cannot run while Zallet
+   is running, and keep a copy of the age encryption identity file, which
+   `zallet backup` does not include.
+3. Upgrade to a release later than 0.1.0-beta.5.
+4. Delete `wallet.db`, re-run `zallet init-wallet-encryption` (the identity file can
+   stay), and repeat the migration from step 5 above. A `wallet.dat` that was backed up
+   before its addresses received anything still finds their funds: the migration then
+   scans the whole chain (see
+   [How the wallet birthday is chosen](../cli/migrate-zcashd-wallet.md#how-the-wallet-birthday-is-chosen)).
+5. Restore what you saved. While Zallet is stopped, bring in any mnemonic the new wallet
+   lacks with [`zallet import-mnemonic`](../cli/import-mnemonic.md). Then start Zallet,
+   restore the accounts with `z_recoveraccounts`, import the keys with `z_importkey`,
+   restart Zallet, and let the wallet sync. The funds at the old Sapling addresses are
+   then detected, each under its own account.
+6. Check the new wallet before you discard anything. `zallet rpc z_getbalances` must
+   show every balance you expect, and `zallet rpc z_listunspent` must show
+   `"is_watch_only": false` for every Sapling note you expect to send. A note can be
+   counted in a balance and still be view-only: if `wallet.dat` held only the viewing
+   key of an address (from `z_importviewingkey`) and you imported its spending key into
+   Zallet later, the new migration makes a view-only account for it, and importing the
+   spending key again does not change that. Such funds can be sent only from a wallet
+   that got the spending key first: the old wallet, restored from its backup, or a new
+   one. Keep the backup, the identity file and `wallet.dat` until both checks pass.
 
 ## What is not migrated
 
