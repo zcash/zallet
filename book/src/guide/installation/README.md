@@ -48,10 +48,23 @@ The official Docker image and Debian package ship the launcher and the backend:
 
 Both share the same CLI surface, config format, and subcommands. You can bypass the
 launcher by running the backend binary directly (it will refuse to run against a config
-whose `backend` key names a different backend). The GitHub Releases page ships one signed
-tarball per platform, `zallet-<version>-linux-<arch>.tar.gz`, containing both binaries
-(`zallet`, `zallet-zebra`) side by side — extract it and run whichever one you need
-directly, or run `zallet` for config-driven dispatch.
+whose `backend` key names a different backend).
+
+The GitHub Releases page offers one signed tarball per platform,
+`zallet-<version>-linux-<arch>.tar.gz`. Keep the extracted directory intact.
+It contains `zallet`, `zallet-zebra`, and the `libexec/zallet/db_dump` utility used
+by `migrate-zcashd-wallet`. Run `zallet` to use the backend selected by your config.
+To run it from anywhere, add the extracted directory to `PATH` or symlink the
+launcher into a directory on `PATH`.
+
+Avoid unpacking the contents directly into `/usr/bin` or `/usr/local/bin`. When
+`zallet-zebra` is installed in either of those directories, it looks for the helper
+at `/usr/libexec/zallet/db_dump` or `/usr/local/libexec/zallet/db_dump`, respectively.
+
+The `db_dump` utility is Berkeley DB 6.2.23. Its license is AGPL-3.0.
+The helper's source archive, build instructions and notices are in
+`share/doc/zallet/db_dump/` in the tarball, `/usr/share/doc/zallet/db_dump/`
+in the Debian package and `/usr/local/share/doc/zallet/db_dump/` in the image.
 
 All of these artifacts (the release tarballs, the Docker image, and the Debian package)
 are built with the `rpc-cli` and `zcashd-import` features, so they include the

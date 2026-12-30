@@ -57,6 +57,21 @@
         #     static-musl link.
         # This mirrors how StageX's pre-integrated clang+libc++ pallet works on amd64.
         clangCC = pkgs.pkgsMusl.clangStdenv.cc;
+        # Keep the packaging files out of crane's filtered Cargo source.
+        dbDumpRecipes = pkgs.lib.fileset.toSource {
+          root = ./.;
+          fileset = pkgs.lib.fileset.unions [
+            ./tools/db-dump ./LICENSE-MIT ./LICENSE-APACHE ./.dockerignore
+            ./Cargo.lock ./backends/zebra/Cargo.lock ./zallet/Cargo.toml
+            ./Dockerfile.stagex ./flake.nix ./flake.lock ./rust-toolchain.toml
+            ./.github/workflows/binaries-and-deb-release.yml
+            ./.github/workflows/build-arm64-nix.yml
+            ./.github/workflows/build-and-push-docker-hub.yaml
+          ];
+        };
+        dbDumpCC = pkgs.writeShellScript "dbdump-cc" ''
+          exec ${clangCC}/bin/cc -static "$@"
+        '';
         # Build one of the binaries Zallet ships. Since zcash/zallet#540 each
         # chain backend lives in its own cargo workspace with its own lockfile
         # (backends/zebra → zallet-zebra),
@@ -107,6 +122,10 @@
           # reads from.
           postPatch = pkgs.lib.optionalString (manifestDir != null) ''
             cp Cargo.lock ${manifestDir}/Cargo.lock
+            # Include the wrapper and site in crane's deps-only build, where
+            # ZeWIF can already populate the cached OUT_DIR.
+            export ZALLET_OLD_SITE="''${CONFIG_SITE-}" CONFIG_SITE=${./tools/db-dump/config.site}
+            export ZALLET_DB_DUMP_CC=${dbDumpCC}
           '';
           CARGO_BUILD_TARGET = muslTarget;
           # crane's `installFromCargoBuildLogHook` registers a POSTBUILD hook
@@ -189,6 +208,17 @@
           installPhaseCommand = ''
             mkdir -p $out/bin
             cp target/${muslTarget}/release/${binName} $out/bin/${binName}
+
+            # Only consider the active backend build, even if crane restored
+            # other outputs from its dependency build.
+            dbDumpOut=$(${pkgs.jq}/bin/jq -Rner --arg root "$PWD/target/${muslTarget}/release/build/" '
+              [ inputs | fromjson? | select(.reason == "build-script-executed" and
+                  .package_id == "registry+https://github.com/rust-lang/crates.io-index#zewif-zcashd@0.1.0-rc.9")
+                | .out_dir | select(startswith($root) and
+                    (ltrimstr($root) | test("^zewif-zcashd-[0-9a-f]+/out$"))) ]
+              | unique | if length == 1 then .[0] else error("Expected one ZeWIF output") end
+            ' "$cargoBuildLog")
+            sh ${./tools/db-dump/install.sh} "$out" "$ZALLET_DB_DUMP_CC" ${dbDumpRecipes} nix "$dbDumpOut"
           '';
         });
         # The zebra-state backend binary owns the completions/manpages share

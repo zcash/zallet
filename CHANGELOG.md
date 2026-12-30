@@ -26,6 +26,18 @@ be considered breaking changes.
 
 ## [Unreleased]
 
+### Fixed
+
+- Official Linux release archives, Debian packages and release images now
+  include the `db_dump` utility needed by `migrate-zcashd-wallet`, along with
+  its source archive, build instructions and notices (#1059).
+  The `db_dump` utility is Berkeley DB 6.2.23. Its license is AGPL-3.0.
+  If you use the release archive, keep the extracted directory intact,
+  including `libexec/`.
+  The command uses the bundled utility unless you specify `--zcashd-install-dir`.
+  A failed dump no longer reports a missing utility just because `db_dump`
+  is absent from `PATH`.
+
 ## [0.1.0-beta.6] - 2026-12-30
 
 ### Changed

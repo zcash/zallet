@@ -1,0 +1,26 @@
+# Preserve the builder's configuration for every configure invocation.
+if [ -f "${ZALLET_OLD_SITE-}" ]; then
+    case "$ZALLET_OLD_SITE" in
+        /*) . "$ZALLET_OLD_SITE" || return 1 ;;
+        *)  . "./$ZALLET_OLD_SITE" || return 1 ;;
+    esac
+fi
+
+# ZeWIF replaces CFLAGS, and Libtool consumes a plain -static in LDFLAGS.
+# Only Berkeley DB's configure should use the static musl compiler wrapper.
+if [ "${CARGO_PKG_NAME-}" = zewif-zcashd ] &&
+   [ "${CARGO_PKG_VERSION-}" = 0.1.0-rc.9 ] &&
+   [ -n "${OUT_DIR-}" ] && [ "$(pwd)" = "$OUT_DIR/db-6.2.23/build_unix" ]; then
+    # Save inputs from this crate while its registry or Nix vendor path is
+    # available. The same OUT_DIR may be reused by a later build phase.
+    (
+        src="$OUT_DIR/zallet-db-dump-src"
+        install -d "$src" || exit 1
+        for file in vendor/db-6.2.23-stripped.tar.gz vendor/make-stripped-tarball.sh \
+                    vendor/README.md build.rs LICENSE.md; do
+            install -m 0644 "${CARGO_MANIFEST_DIR:?}/$file" "$src/${file##*/}" || exit 1
+        done
+    ) || return 1
+    CC=${ZALLET_DB_DUMP_CC:?}
+    printf '%s\n' "$CC" > "$OUT_DIR/zallet-db-dump-cc" || return 1
+fi
