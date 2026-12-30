@@ -66,6 +66,11 @@ be considered breaking changes.
   legacy address index; Sapling derivation paths include the hardened child index.
 - Address-based transparent-history recovery now fails before advancing its
   scan watermark when the selected chain view omits a referenced transaction.
+- `migrate-zcashd-wallet` now scans from genesis when nothing in the
+  `wallet.dat` shows when the wallet was first used, for example because it was
+  backed up before its addresses received anything (#1082). Previously it
+  scanned from the chain tip, so funds received before the migration did not
+  appear in any balance, unless `--no-scan` was given.
 
 ## [0.1.0-beta.5] - 2026-12-17
 
