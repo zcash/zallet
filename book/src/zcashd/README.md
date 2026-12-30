@@ -14,6 +14,9 @@ you need.
 
 ## Migration steps
 
+In beta releases, the final flag in steps 3 and 5 is required. It confirms that you
+understand you'll need to migrate again once Zallet is stable.
+
 1. **Run a `zebrad` node, and let it sync to the chain tip.** Zallet reads chain data
    from `zebrad` via one of its two
    [chain backends](../guide/installation/README.md#choosing-a-chain-backend); the
@@ -32,7 +35,9 @@ you need.
 3. **Create a Zallet config from your `zcash.conf`:**
 
    ```
-   $ zallet migrate-zcash-conf --zcashd-datadir /path/to/zcashd/datadir -o /path/to/zallet/datadir/zallet.toml
+   $ zallet migrate-zcash-conf --zcashd-datadir /path/to/zcashd/datadir \
+       -o /path/to/zallet/datadir/zallet.toml \
+       --this-is-beta-code-and-you-will-need-to-redo-the-migration-later
    ```
 
    Wallet-relevant options are translated to their `zallet.toml` equivalents; options
@@ -51,7 +56,8 @@ you need.
 5. **Migrate your `wallet.dat`:**
 
    ```
-   $ zallet migrate-zcashd-wallet --zcashd-datadir /path/to/zcashd/datadir
+   $ zallet migrate-zcashd-wallet --zcashd-datadir /path/to/zcashd/datadir \
+       --this-is-beta-code-and-you-will-need-to-redo-the-migration-later
    ```
 
    This imports the wallet's key material and creates corresponding Zallet accounts. If

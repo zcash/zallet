@@ -135,7 +135,9 @@ Notes:
 
 If you have an existing `zcash.conf`, you can use it as a starting point:
 ```
-$ zallet migrate-zcash-conf --zcashd-datadir /path/to/zcashd/datadir -o /path/to/zallet/datadir/zallet.toml
+$ zallet migrate-zcash-conf --zcashd-datadir /path/to/zcashd/datadir \
+    -o /path/to/zallet/datadir/zallet.toml \
+    --this-is-beta-code-and-you-will-need-to-redo-the-migration-later
 ```
 
 > [Reference](../cli/migrate-zcash-conf.md)
