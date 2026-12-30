@@ -165,8 +165,9 @@ Triggered by the `v*.*.*` tag push, `release.yml` runs:
 4. **manifest** — stitches both arches into a multi-arch OCI index, tags
    `latest` + `v<version>` + commit SHA, and attests SLSA provenance on the
    final index digest.
-5. **binaries_deb_release** (matrix: amd64 + arm64) — extracts the two binaries
-   (`zallet`, `zallet-zebra`) from the image, smoke-tests each
+5. **binaries_deb_release** (matrix: amd64 + arm64) — takes the binaries from
+   the same StageX or Nix output used for the platform image, records the image
+   repository and digest in each `.provenance.json` file, smoke-tests the launcher
    (`zallet -h` in a Debian container), builds a standalone tarball per arch,
    builds a `.deb` per arch (via `cargo deb --no-build`), generates SPDX SBOMs,
    uploads the unsigned artifacts, and records their SHA-256 digests as job

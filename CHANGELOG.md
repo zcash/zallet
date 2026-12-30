@@ -74,6 +74,9 @@ be considered breaking changes.
   backed up before its addresses received anything (#1082). Previously it
   scanned from the chain tip, so funds received before the migration did not
   appear in any balance, unless `--no-scan` was given.
+- The `.provenance.json` files for Linux archives and Debian packages now
+  identify the image for the matching architecture (#1068). In beta.5 the
+  image name was missing and arm64 packages referenced the amd64 image.
 
 ## [0.1.0-beta.5] - 2026-12-17
 
