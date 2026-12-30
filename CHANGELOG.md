@@ -26,6 +26,8 @@ be considered breaking changes.
 
 ## [Unreleased]
 
+## [0.1.0-beta.6] - 2026-12-30
+
 ### Changed
 
 - `migrate-zcashd-wallet` now creates an account for each Sapling key that

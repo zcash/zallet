@@ -21,6 +21,8 @@ should be considered breaking changes.
 
 ## [Unreleased]
 
+## [0.1.0-beta.6] - 2026-12-30
+
 ### Changed
 
 - `config::IndexerSection::validator_password` is now an
