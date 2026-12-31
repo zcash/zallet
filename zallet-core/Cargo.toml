@@ -107,7 +107,6 @@ zcash_spec.workspace = true
 
 # Zcash wallet
 deadpool.workspace = true
-deadpool-sqlite.workspace = true
 deadpool-sync.workspace = true
 incrementalmerkletree = { workspace = true, features = ["legacy-api"] }
 rusqlite.workspace = true

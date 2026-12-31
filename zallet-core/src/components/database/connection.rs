@@ -1,10 +1,15 @@
 use std::collections::{HashMap, HashSet};
 use std::num::NonZeroUsize;
 use std::ops::Range;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock};
 use std::time::SystemTime;
 
+use deadpool::{
+    Runtime,
+    managed::{Metrics, RecycleError, RecycleResult},
+};
+use deadpool_sync::SyncWrapper;
 use nonempty::NonEmpty;
 use rand::{rand_core::UnwrapErr, rngs::SysRng};
 use secrecy::SecretVec;
@@ -105,9 +110,7 @@ pub(super) fn pool_with_size(
     params: Network,
     max_size: NonZeroUsize,
 ) -> Result<WalletPool, Error> {
-    let config = deadpool_sqlite::Config::new(path.as_ref());
-    let manager = WalletManager::from_config(&config, params);
-    WalletPool::builder(manager)
+    WalletPool::builder(WalletManager::new(path, params))
         .config(deadpool::managed::PoolConfig::new(max_size.get()))
         .build()
         .map_err(|e| ErrorKind::Generic.context(e).into())
@@ -116,7 +119,7 @@ pub(super) fn pool_with_size(
 pub(super) type WalletPool = deadpool::managed::Pool<WalletManager>;
 
 pub(crate) struct WalletManager {
-    inner: deadpool_sqlite::Manager,
+    path: PathBuf,
     /// Connection pools are thread-safe, but SQLite does not reliably follow the busy
     /// handler (configured by `rusqlite` to a timeout after 5s), so we explicitly guard
     /// against SQLite `DatabaseBusy` errors.
@@ -132,12 +135,10 @@ pub(crate) struct WalletManager {
 }
 
 impl WalletManager {
-    /// Creates a new [`WalletManager`] using the given [`deadpool_sqlite::Config`] backed
-    /// by the specified [`deadpool_sqlite::Runtime`].
-    #[must_use]
-    pub fn from_config(config: &deadpool_sqlite::Config, params: Network) -> Self {
+    /// Creates a new [`WalletManager`] that opens connections to the database at `path`.
+    fn new(path: impl AsRef<Path>, params: Network) -> Self {
         Self {
-            inner: deadpool_sqlite::Manager::from_config(config, deadpool_sqlite::Runtime::Tokio1),
+            path: path.as_ref().to_owned(),
             lock: Arc::new(RwLock::new(())),
             params,
         }
@@ -154,11 +155,13 @@ impl deadpool::managed::Manager for WalletManager {
     type Error = rusqlite::Error;
 
     async fn create(&self) -> Result<Self::Type, Self::Error> {
-        let inner = self.inner.create().await?;
-        inner
-            .interact(|conn| rusqlite::vtab::array::load_module(conn))
-            .await
-            .map_err(|_| rusqlite::Error::UnwindingPanic)??;
+        let path = self.path.clone();
+        let inner = SyncWrapper::new(Runtime::Tokio1, move || {
+            let conn = rusqlite::Connection::open(path)?;
+            rusqlite::vtab::array::load_module(&conn)?;
+            Ok::<_, rusqlite::Error>(conn)
+        })
+        .await?;
         Ok(DbConnection {
             inner,
             lock: self.lock.clone(),
@@ -166,12 +169,19 @@ impl deadpool::managed::Manager for WalletManager {
         })
     }
 
-    async fn recycle(
-        &self,
-        obj: &mut Self::Type,
-        metrics: &deadpool_sqlite::Metrics,
-    ) -> deadpool::managed::RecycleResult<Self::Error> {
-        self.inner.recycle(&mut obj.inner, metrics).await
+    /// Permits reuse of a connection only if no earlier use of it panicked, and it can
+    /// still run a query.
+    async fn recycle(&self, obj: &mut Self::Type, _: &Metrics) -> RecycleResult<Self::Error> {
+        if obj.inner.is_mutex_poisoned() {
+            return Err(RecycleError::message(
+                "a panic occurred while the connection was in use",
+            ));
+        }
+        obj.inner
+            .interact(|conn| conn.query_row("SELECT 1", [], |_| Ok(())))
+            .await
+            .map_err(|e| RecycleError::message(e.to_string()))??;
+        Ok(())
     }
 }
 
@@ -182,7 +192,7 @@ impl deadpool::managed::Manager for WalletManager {
 pub(crate) type WalletRng = UnwrapErr<SysRng>;
 
 pub(crate) struct DbConnection {
-    inner: deadpool_sync::SyncWrapper<rusqlite::Connection>,
+    inner: SyncWrapper<rusqlite::Connection>,
     lock: Arc<RwLock<()>>,
     params: Network,
 }
@@ -1162,8 +1172,89 @@ impl WalletCommitmentTrees for DbConnection {
 
 #[cfg(test)]
 mod tests {
-    use super::{MIN_FOREGROUND_CONNECTIONS, with_foreground_headroom};
-    use crate::components::sync::LONG_LIVED_SYNC_CONNECTIONS;
+    use std::num::NonZeroUsize;
+    use std::panic::{AssertUnwindSafe, catch_unwind};
+    use std::path::Path;
+    use std::rc::Rc;
+
+    use rusqlite::types::Value;
+    use zcash_protocol::consensus;
+
+    use super::{
+        DbConnection, MIN_FOREGROUND_CONNECTIONS, WalletPool, pool_with_size,
+        with_foreground_headroom,
+    };
+    use crate::{components::sync::LONG_LIVED_SYNC_CONNECTIONS, network::Network};
+
+    /// Returns a pool of one connection, so that consecutive acquisitions reuse it if they
+    /// can.
+    fn single_connection_pool(dir: &Path) -> WalletPool {
+        pool_with_size(
+            dir.join("wallet.db"),
+            Network::Consensus(consensus::Network::MainNetwork),
+            NonZeroUsize::MIN,
+        )
+        .unwrap()
+    }
+
+    /// Marks a connection with a temporary table, which exists only on that connection.
+    fn mark(conn: &DbConnection) {
+        conn.with_raw(|conn, _| conn.execute_batch("CREATE TEMP TABLE marker (x)"))
+            .unwrap();
+    }
+
+    fn is_marked(conn: &DbConnection) -> bool {
+        conn.with_raw(|conn, _| conn.table_exists(Some("temp"), "marker"))
+            .unwrap()
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn connections_support_array_parameters() {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = single_connection_pool(dir.path()).get().await.unwrap();
+
+        let values = Rc::new(vec![Value::from(1i64), Value::from(2i64)]);
+        let count = conn.with_raw(|conn, _| {
+            conn.query_row("SELECT COUNT(*) FROM rarray(?1)", [values], |row| {
+                row.get::<_, i64>(0)
+            })
+        });
+
+        assert_eq!(count, Ok(2));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn healthy_connection_is_reused() {
+        let dir = tempfile::tempdir().unwrap();
+        let pool = single_connection_pool(dir.path());
+        mark(&pool.get().await.unwrap());
+
+        assert!(is_marked(&pool.get().await.unwrap()));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn connection_is_replaced_after_a_panic() {
+        let dir = tempfile::tempdir().unwrap();
+        let pool = single_connection_pool(dir.path());
+        {
+            let conn = pool.get().await.unwrap();
+            mark(&conn);
+            let result = catch_unwind(AssertUnwindSafe(|| {
+                conn.with_raw(|_, _| panic!("poison the connection"))
+            }));
+            assert!(result.is_err());
+        }
+
+        assert!(!is_marked(&pool.get().await.unwrap()));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn unopenable_database_is_an_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let pool = single_connection_pool(&dir.path().join("missing"));
+
+        assert!(pool.get().await.is_err());
+    }
 
     /// The pool must always be able to serve every long-lived sync connection plus the
     /// reserved foreground headroom, however small the host's CPU-derived default is.

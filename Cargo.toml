@@ -149,8 +149,7 @@ secp256k1 = { version = "0.33", features = ["global-context", "recovery"] }
 
 # Encodings
 # Zcash wallet
-deadpool = "0.12"
-deadpool-sqlite = "0.12"
+deadpool = { version = "0.12", features = ["rt_tokio_1"] }
 deadpool-sync = "0.1"
 incrementalmerkletree = "0.9"
 rusqlite = { version = "0.37", features = ["backup", "time"] }
