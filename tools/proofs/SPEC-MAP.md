@@ -27,6 +27,8 @@ Levels:
 | DU-1 | A transparent output is refused exactly when the node calls it dust | `Output::is_dust` in Zebra, `CTxOut::GetDustThreshold` in `zcashd` | `transparent_dust_threshold` | `the_threshold_is_the_node_rule` | Proved |
 | AL-1 | The action limit is exceeded exactly when one side of the bundle exceeds it | `check_shielded_action_limits` | `exceeded` | `the_limit_applies_to_each_side` | Proved |
 | SB-1 | The scan covers exactly the blocks of the range that are below the boundary | `clamp_to_boundary` | `clamp_to_boundary` | `the_scan_stops_at_the_boundary` | Proved |
+| TO-1 | A transaction is accepted exactly when each transparent output is a requested payment or an address that the account key derives, and each payment is made | `check_transparent_outputs` | `account_for_outputs` | `a_transaction_is_accepted_exactly_when_all_is_accounted_for` | Proved |
+| TO-2 | A refusal names the first output that is not accounted for and the reason, or else a payment that is absent | `TransparentOutputError` variants | `account_for_outputs` | `a_refusal_names_the_first_cause` | Proved |
 | FP-1 | One more digit gives `10 * value + digit`, or a refusal | `ParseFixedPoint` in `zcashd` | `process_mantissa_digit` | `one_digit_extends_the_value_exactly` | Proved |
 | FP-2 | The parser returns the exact value or refuses, for each text of 0 to 6 characters | JSON number grammar, `ParseFixedPoint` in `zcashd` | `parse_fixed_point` | `the_parser_equals_the_model_for_each_short_text` | Exhaustive |
 | FP-3 | The parser returns the exact value or refuses, for long texts | JSON number grammar, `ParseFixedPoint` in `zcashd` | `parse_fixed_point` | `the_parser_equals_the_model_for_long_numbers`, `the_parser_equals_the_model_for_long_exponents`, `the_parser_equals_the_model_when_zeros_and_exponent_cancel` | Property |
@@ -39,6 +41,15 @@ Levels:
   these facts from a proposal. It has unit tests and no proof.
 - SB-1 examines ranges that have a block. For an empty range, `clamp_to_boundary` returns
   `Break` also when no boundary is set.
+- TO-1 and TO-2 examine at most three outputs, three payments and two derivation paths.
+- TO-1 and TO-2 use a small address type. The code is generic over this type, thus it can only
+  compare addresses. The type has more values than a case has addresses. The proofs also assume
+  that two equal addresses have the same record.
+- TO-1 and TO-2 start from the record of an address and from the address at a path. The function
+  `check_transparent_outputs` in `payments.rs` reads the record and derives the address with
+  secp256k1. It has unit tests and no proof.
+- The callers of `check_transparent_outputs` have no proof. `verify_transactions` supplies the
+  outputs, and `proposed_transparent_payments` supplies the payments.
 - FP-1 examines at most 17 pending zeros. With more zeros, each mantissa other than zero is
   refused.
 - FP-2 uses `x` for all characters that are not in the grammar.
