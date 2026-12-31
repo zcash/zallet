@@ -190,7 +190,7 @@ for lf in "${LOCKFILES[@]}"; do
   locked="$(resolved "$DB_DUMP_CRATE" "$lf" | cut -d' ' -f1 | paste -sd'|' -)"
   for file in "${!DB_DUMP_PINS[@]}"; do
     pinned="$(sed -n "${DB_DUMP_PINS[$file]}" "$file" | paste -sd'|' -)"
-    if [[ -z "$pinned" || "$pinned" != "$locked" ]]; then
+    if [[ -z "$pinned" || "$pinned" == *"|"* || "$locked" == *"|"* || "$pinned" != "$locked" ]]; then
       echo "LOCKSTEP VIOLATION: $file names $DB_DUMP_CRATE {${pinned//|/, }} but $lf has {${locked//|/, }}" >&2
       db_dump_fail=1
     fi
