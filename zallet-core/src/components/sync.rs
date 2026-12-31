@@ -74,6 +74,7 @@ use super::{
 };
 use crate::{config::ZalletConfig, error::Error, fl, network::Network};
 
+mod boundary;
 mod error;
 pub(crate) use error::SyncError;
 
