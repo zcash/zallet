@@ -29,6 +29,10 @@ Levels:
 | SB-1 | The scan covers exactly the blocks of the range that are below the boundary | `clamp_to_boundary` | `clamp_to_boundary` | `the_scan_stops_at_the_boundary` | Proved |
 | TO-1 | A transaction is accepted exactly when each transparent output is a requested payment or an address that the account key derives, and each payment is made | `check_transparent_outputs` | `account_for_outputs` | `a_transaction_is_accepted_exactly_when_all_is_accounted_for` | Proved |
 | TO-2 | A refusal names the first output that is not accounted for and the reason, or else a payment that is absent | `TransparentOutputError` variants | `account_for_outputs` | `a_refusal_names_the_first_cause` | Proved |
+| SP-1 | There is one list of payments for each step, in step order, and it has exactly the transparent payments of the step | `proposed_transparent_payments` | `transparent_payments` | `the_payments_are_exactly_those_of_each_step` | Exhaustive |
+| SP-2 | A refusal names the first transparent payment that is absent, or that has no amount or no receiver | `PaymentError` variants | `transparent_payments` | `the_payments_are_exactly_those_of_each_step` | Exhaustive |
+| SV-1 | The transactions are returned exactly when there is one for each step, and each one passes the check against the payments of its own step. They are returned in step order | `verify_transactions` | `verify_each_step` | `each_transaction_is_checked_against_its_own_step` | Proved |
+| SV-2 | A refusal names a wrong count, or else the first cause | `StepError` variants | `verify_each_step` | `each_transaction_is_checked_against_its_own_step` | Proved |
 | FP-1 | One more digit gives `10 * value + digit`, or a refusal | `ParseFixedPoint` in `zcashd` | `process_mantissa_digit` | `one_digit_extends_the_value_exactly` | Proved |
 | FP-2 | The parser returns the exact value or refuses, for each text of 0 to 6 characters | JSON number grammar, `ParseFixedPoint` in `zcashd` | `parse_fixed_point` | `the_parser_equals_the_model_for_each_short_text` | Exhaustive |
 | FP-3 | The parser returns the exact value or refuses, for long texts | JSON number grammar, `ParseFixedPoint` in `zcashd` | `parse_fixed_point` | `the_parser_equals_the_model_for_long_numbers`, `the_parser_equals_the_model_for_long_exponents`, `the_parser_equals_the_model_when_zeros_and_exponent_cancel` | Property |
@@ -48,8 +52,22 @@ Levels:
 - TO-1 and TO-2 start from the record of an address and from the address at a path. The function
   `check_transparent_outputs` in `payments.rs` reads the record and derives the address with
   secp256k1. It has unit tests and no proof.
-- The callers of `check_transparent_outputs` have no proof. `verify_transactions` supplies the
-  outputs, and `proposed_transparent_payments` supplies the payments.
+- SP-1 and SP-2 examine each proposal of two steps with at most three payments, and of three
+  steps with at most two payments. The payment indices ascend.
+- SP-1, SP-2 and SV-1 use small types. The code is generic over the addresses, the values, the
+  transactions and the errors, thus it can only move them.
+- SV-1 and SV-2 examine at most three transactions and three steps. They assume that the wallet
+  gives the same answer each time for the same question.
+- The functions in `payments.rs` that connect these rules have no proof. Unit tests examine
+  `legacy_receiver` (the receiver of a recipient), `legacy_outputs` (the outputs of a bundle, and
+  the refusal of a post-quantum output) and `proposed_transparent_payments`.
+- `verify_transactions` has no proof and no unit test, because it reads the wallet database. It
+  connects the rules above, reads each transaction and each address record, and selects the
+  error text.
+- Assumption: the transaction builder makes one transaction for each step and returns them in
+  step order. `create_proposed_transactions` in `zcash_client_backend` 0.26.0 does this. Zallet
+  checks only that the counts are equal. If two transactions are exchanged, SV-1 and TO-1 refuse
+  them unless the outputs of each one also agree with the payments of the other step.
 - FP-1 examines at most 17 pending zeros. With more zeros, each mantissa other than zero is
   refused.
 - FP-2 uses `x` for all characters that are not in the grammar.
