@@ -1,0 +1,52 @@
+name: Proofs
+
+on:
+  pull_request:
+    paths: &paths
+      - zallet-core/src/**
+      - tools/proofs/**
+      - Cargo.lock
+      - .github/workflows/proofs.yml
+  push:
+    branches: main
+    paths: *paths
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+env:
+  KANI_VERSION: 0.68.0
+  CARGO_MUTANTS_VERSION: 27.1.0
+
+jobs:
+  proofs:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Proofs (spec to code)
+            run: tools/proofs/check.py
+          - name: Proofs (code to spec, amounts)
+            run: tools/proofs/mutants.py fixed_point.rs
+          - name: Proofs (code to spec, policies)
+            run: tools/proofs/mutants.py privacy.rs dust.rs action_limit.rs boundary.rs
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Install Kani
+        run: |
+          cargo install --locked kani-verifier --version "$KANI_VERSION"
+          cargo kani setup
+      - name: Install cargo-mutants
+        run: cargo install --locked cargo-mutants --version "$CARGO_MUTANTS_VERSION"
+      - name: Check
+        run: ${{ matrix.run }}
