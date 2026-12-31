@@ -104,10 +104,11 @@ mod tests {
         let digits = format!("{integer}{fraction}");
         let significant = digits.trim_start_matches('0').trim_end_matches('0');
         if significant.is_empty() {
-            return SHIFTS.contains(&(exponent + DECIMALS)).then_some(0);
+            let shift = exponent.checked_add(DECIMALS)?;
+            return SHIFTS.contains(&shift).then_some(0);
         }
         let zeros = digits.len() - digits.trim_end_matches('0').len();
-        let shift = exponent - fraction.len() as i64 + zeros as i64 + DECIMALS;
+        let shift = exponent.checked_add(zeros as i64 + DECIMALS - fraction.len() as i64)?;
         if !SHIFTS.contains(&shift) {
             return None;
         }
@@ -151,6 +152,21 @@ mod tests {
                 scope.spawn(move || (1..=MAX_LEN).for_each(|len| check(len, first)));
             }
         });
+    }
+
+    /// FP-3: the parser equals the model for the largest and the smallest exponents.
+    #[test]
+    fn the_parser_equals_the_model_for_extreme_exponents() {
+        for number in ["0", "1", "-1", "0.00", "1.25", "100"] {
+            for exponent in [i64::MIN, i64::MIN + 1, i64::MAX - 1, i64::MAX] {
+                let text = format!("{number}e{exponent}");
+                assert_eq!(
+                    code::parse_fixed_point(&text, DECIMALS),
+                    model(&text),
+                    "{text}"
+                );
+            }
+        }
     }
 
     proptest! {
