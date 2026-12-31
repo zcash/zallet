@@ -7,7 +7,10 @@ use sapling::zip32::DiversifiableFullViewingKey;
 use schemars::JsonSchema;
 use secrecy::ExposeSecret;
 use serde::{Deserialize, Serialize};
-use transparent::address::TransparentAddress;
+use transparent::{
+    address::TransparentAddress,
+    bundle::{Authorization, Bundle},
+};
 use zcash_address::{ZcashAddress, unified};
 use zcash_client_backend::{
     data_api::{
@@ -59,11 +62,13 @@ use super::{
 mod action_limit;
 mod dust;
 mod privacy;
+mod steps;
 mod transparent_outputs;
 
 use dust::TRANSPARENT_DUST_THRESHOLD;
 pub(super) use privacy::{IncompatiblePrivacyPolicy, PrivacyPolicy, all_shielded_pools};
 use privacy::{StepFlows, TransparentInputs};
+use steps::{PaymentError, StepError, transparent_payments, verify_each_step};
 use transparent_outputs::{RecordedSource, TransparentOutputError, account_for_outputs};
 
 // `deny_unknown_fields` matches `zcashd`, which rejects unknown keys in the
@@ -1838,54 +1843,73 @@ fn proposed_transparent_payments<FeeRuleT, NoteRef>(
     params: &Network,
     proposal: &Proposal<FeeRuleT, NoteRef>,
 ) -> RpcResult<Vec<Vec<(TransparentAddress, Zatoshis)>>> {
-    proposal
-        .steps()
-        .iter()
-        .map(|step| {
-            let mut payments = vec![];
-            for (payment_index, pool) in step.payment_pools() {
-                if pool == &PoolType::Transparent {
-                    let payment = step
-                        .transaction_request()
-                        .payments()
-                        .get(payment_index)
-                        .ok_or_else(|| {
-                            LegacyCode::Wallet.with_static(
-                                "Internal error: proposal step references a nonexistent payment.",
-                            )
-                        })?;
-                    let value = payment.amount().ok_or_else(|| {
-                        LegacyCode::Wallet
-                            .with_static("Internal error: proposal step payment has no amount.")
-                    })?;
-                    let addr = match Address::try_from_zcash_address(
-                        params,
-                        payment.recipient_address().clone(),
-                    ) {
-                        Ok(Address::Transparent(addr)) => addr,
-                        Ok(Address::Tex(data)) => TransparentAddress::PublicKeyHash(data),
-                        Ok(Address::Unified(ua)) => *ua
-                            .transparent()
-                            .and_then(|receiver| receiver.legacy())
-                            .ok_or_else(|| {
-                                LegacyCode::Wallet.with_static(
-                                    "Internal error: transparent-pool payment to a unified \
-                                     address without a P2PKH or P2SH receiver.",
-                                )
-                            })?,
-                        Ok(Address::Sapling(_)) | Err(_) => {
-                            return Err(LegacyCode::Wallet.with_static(
-                                "Internal error: transparent-pool payment to a non-transparent \
-                                 address.",
-                            ));
-                        }
-                    };
-                    payments.push((addr, value));
-                }
+    transparent_payments(proposal.steps().iter().map(|step| {
+        let pools = step
+            .payment_pools()
+            .iter()
+            .map(|(index, pool)| (*index, *pool));
+        let payment = move |index| {
+            let payment = step.transaction_request().payments().get(&index)?;
+            let receiver = legacy_receiver(params, payment.recipient_address());
+            Some((payment.amount(), receiver))
+        };
+        (pools, payment)
+    }))
+    .map_err(|e| {
+        LegacyCode::Wallet.with_static(match e {
+            PaymentError::Nonexistent => {
+                "Internal error: proposal step references a nonexistent payment."
             }
-            Ok(payments)
+            PaymentError::NoAmount => "Internal error: proposal step payment has no amount.",
+            PaymentError::NoLegacyReceiver => {
+                "Internal error: transparent-pool payment to a unified address without a P2PKH \
+                 or P2SH receiver."
+            }
+            PaymentError::NotTransparent => {
+                "Internal error: transparent-pool payment to a non-transparent address."
+            }
         })
-        .collect()
+    })
+}
+
+/// The P2PKH or P2SH address that the transaction builder pays for a transparent-pool payment
+/// to `recipient`.
+fn legacy_receiver(
+    params: &Network,
+    recipient: &ZcashAddress,
+) -> Result<TransparentAddress, PaymentError> {
+    match Address::try_from_zcash_address(params, recipient.clone()) {
+        Ok(Address::Transparent(addr)) => Ok(addr),
+        Ok(Address::Tex(data)) => Ok(TransparentAddress::PublicKeyHash(data)),
+        Ok(Address::Unified(ua)) => ua
+            .transparent()
+            .and_then(|receiver| receiver.legacy())
+            .copied()
+            .ok_or(PaymentError::NoLegacyReceiver),
+        Ok(Address::Sapling(_)) | Err(_) => Err(PaymentError::NotTransparent),
+    }
+}
+
+/// The address and the value of each P2PKH or P2SH output, in output order.
+///
+/// [`check_transparent_outputs`] accounts for these outputs only, so a bundle with a
+/// post-quantum output is refused.
+fn legacy_outputs<A: Authorization>(
+    bundle: Option<&Bundle<A, Zatoshis>>,
+) -> RpcResult<Vec<(Option<TransparentAddress>, Zatoshis)>> {
+    let Some(bundle) = bundle else {
+        return Ok(vec![]);
+    };
+    if !bundle.pq_outputs().is_empty() {
+        return Err(LegacyCode::Wallet.with_static(
+            "Internal error: built transaction has a post-quantum transparent output.",
+        ));
+    }
+    Ok(bundle
+        .vout()
+        .iter()
+        .map(|txout| (txout.recipient_address(), txout.value()))
+        .collect())
 }
 
 /// Reads the built transactions from the wallet and verifies their transparent outputs
@@ -1909,16 +1933,8 @@ pub(super) fn verify_transactions<FeeRuleT, NoteRef>(
     let params = *wallet.params();
     let expected_payments = proposed_transparent_payments(&params, proposal)?;
 
-    // The builder creates one transaction per proposal step, in step order.
-    if txids.len() != expected_payments.len() {
-        return Err(LegacyCode::Wallet.with_static(
-            "Internal error: built transaction count does not match proposal step count.",
-        ));
-    }
-
-    let mut transactions = Vec::with_capacity(txids.len());
-    for (txid, expected) in txids.iter().zip(expected_payments) {
-        let tx = wallet
+    let read = |txid: &TxId| {
+        wallet
             .get_transaction(*txid)
             .map_err(|e| {
                 LegacyCode::Database.with_message(format!("Failed to get transaction: {e}"))
@@ -1926,29 +1942,9 @@ pub(super) fn verify_transactions<FeeRuleT, NoteRef>(
             .ok_or_else(|| {
                 LegacyCode::Wallet
                     .with_message(format!("Wallet does not contain transaction {txid}"))
-            })?;
-
-        // `check_transparent_outputs` accounts for P2PKH and P2SH outputs only.
-        if tx
-            .transparent_bundle()
-            .is_some_and(|bundle| !bundle.pq_outputs().is_empty())
-        {
-            return Err(LegacyCode::Wallet.with_static(
-                "Internal error: built transaction has a post-quantum transparent output.",
-            ));
-        }
-
-        let outputs = tx
-            .transparent_bundle()
-            .map(|bundle| {
-                bundle
-                    .vout()
-                    .iter()
-                    .map(|txout| (txout.recipient_address(), txout.value()))
-                    .collect::<Vec<_>>()
             })
-            .unwrap_or_default();
-
+    };
+    let check = |outputs: Vec<_>, expected| {
         check_transparent_outputs(outputs, expected, ufvk.p2pkh(), |addr| {
             wallet
                 .get_transparent_address_metadata(account_id, &TransparentReceiver::Legacy(*addr))
@@ -1978,12 +1974,23 @@ pub(super) fn verify_transactions<FeeRuleT, NoteRef>(
                 "err-transparent-output-not-wallet-derived",
                 output = Address::Transparent(addr).encode(&params),
             )),
-        })?;
+        })
+    };
 
-        transactions.push(tx);
-    }
-
-    Ok(transactions)
+    // The builder creates one transaction per proposal step, in step order.
+    verify_each_step(
+        txids,
+        expected_payments,
+        read,
+        |tx: &Transaction| legacy_outputs(tx.transparent_bundle()),
+        check,
+    )
+    .map_err(|e| match e {
+        StepError::CountMismatch => LegacyCode::Wallet.with_static(
+            "Internal error: built transaction count does not match proposal step count.",
+        ),
+        StepError::Refused(e) => e,
+    })
 }
 
 /// Broadcasts transactions already verified by [`verify_transactions`].
@@ -2096,7 +2103,10 @@ mod transparent_output_tests {
     use std::convert::Infallible;
 
     use proptest::prelude::*;
-    use transparent::address::TransparentAddress;
+    use transparent::{
+        address::{Script, TransparentAddress},
+        bundle::{Authorized, Bundle, TxOut, pq},
+    };
     use zcash_client_backend::wallet::TransparentAddressSource;
     use zcash_keys::keys::UnifiedSpendingKey;
     use zcash_keys::keys::transparent::{
@@ -2108,7 +2118,7 @@ mod transparent_output_tests {
     };
     use zip32::AccountId;
 
-    use super::{TransparentOutputError, check_transparent_outputs};
+    use super::{TransparentOutputError, check_transparent_outputs, legacy_outputs};
 
     /// The account-level transparent public key derived from `seed` and `account`; the
     /// trusted key the checks under test re-derive against. No wallet database: the check
@@ -2419,6 +2429,59 @@ mod transparent_output_tests {
                 ),
                 Err(TransparentOutputError::NotDerived(addr)),
                 "{source:?}",
+            );
+        }
+    }
+
+    /// Each output of a bundle reaches the check at its own position, with its address and
+    /// its value.
+    #[test]
+    fn bundle_outputs_are_read_in_order() {
+        let p2pkh = TransparentAddress::PublicKeyHash([1; 20]);
+        let p2sh = TransparentAddress::ScriptHash([2; 20]);
+        let value = Zatoshis::const_from_u64;
+        let bundle = Bundle::from_legacy_parts(
+            vec![],
+            vec![
+                TxOut::new(value(30), p2sh.script().into()),
+                TxOut::new(value(10), Script::default()),
+                TxOut::new(value(20), p2pkh.script().into()),
+                TxOut::new(value(30), p2sh.script().into()),
+            ],
+            Authorized,
+        );
+
+        assert_eq!(
+            legacy_outputs(Some(&bundle)),
+            Ok(vec![
+                (Some(p2sh), value(30)),
+                (None, value(10)),
+                (Some(p2pkh), value(20)),
+                (Some(p2sh), value(30)),
+            ]),
+        );
+        assert_eq!(legacy_outputs::<Authorized>(None), Ok(vec![]));
+    }
+
+    /// A bundle with a post-quantum output is refused, also if it has no other output.
+    #[test]
+    fn bundle_with_post_quantum_output_rejected() {
+        let addr = TransparentAddress::PublicKeyHash([1; 20]);
+        let legacy = TxOut::new(Zatoshis::ZERO, addr.script().into());
+        let pq = pq::Output::new(
+            Zatoshis::ZERO,
+            pq::Scheme::BONSAI,
+            pq::Commitment::from_bytes([3; 32]),
+        );
+
+        for vout in [vec![], vec![legacy]] {
+            let bundle = Bundle::from_parts(vec![], vout, vec![], vec![pq.clone()], Authorized);
+            assert_eq!(
+                legacy_outputs(Some(&bundle)).map_err(|e| e.message().to_owned()),
+                Err(
+                    "Internal error: built transaction has a post-quantum transparent output."
+                        .to_owned()
+                ),
             );
         }
     }
@@ -3085,6 +3148,138 @@ mod proposal_policy_tests {
                 .expect("a transparent-only receiver set is valid"),
             ));
         }
+    }
+
+    fn orchard_receiver() -> orchard::Address {
+        let sk: orchard::keys::SpendingKey =
+            Option::from(orchard::keys::SpendingKey::from_bytes([0x2a; 32]))
+                .expect("valid spending key");
+        orchard::keys::FullViewingKey::from(&sk).address_at(0u32, zip32::Scope::External)
+    }
+
+    /// A unified address with an Orchard receiver, and with `transparent` if it is present.
+    fn unified_address(transparent: Option<TransparentAddress>) -> Address {
+        Address::Unified(Box::new(
+            UnifiedAddress::from_receivers(Some(orchard_receiver()), None, transparent, None, None)
+                .expect("a receiver set with a shielded receiver is valid"),
+        ))
+    }
+
+    /// The receiver of a transparent-pool payment is the one that the transaction builder
+    /// pays, for each kind of address.
+    #[test]
+    fn the_receiver_is_known_for_each_address_kind() {
+        let params = Network::Consensus(consensus::Network::TestNetwork);
+        let p2pkh = TransparentAddress::PublicKeyHash([1; 20]);
+        let p2sh = TransparentAddress::ScriptHash([2; 20]);
+        let pq = UnifiedAddress::from_pq_p2sh_receiver(
+            Some(orchard_receiver()),
+            PqP2shReceiver::from_parts(PqScheme::BONSAI, [3; 32]),
+            None,
+            None,
+        );
+        let (_, sapling) = sapling::zip32::ExtendedSpendingKey::master(&[0x2a; 32])
+            .expect("the test seed derives a valid master key")
+            .default_address();
+
+        for (address, expected) in [
+            (Address::Transparent(p2pkh), Ok(p2pkh)),
+            (Address::Transparent(p2sh), Ok(p2sh)),
+            (
+                Address::Tex([4; 20]),
+                Ok(TransparentAddress::PublicKeyHash([4; 20])),
+            ),
+            (unified_address(Some(p2pkh)), Ok(p2pkh)),
+            (unified_address(Some(p2sh)), Ok(p2sh)),
+            (unified_address(None), Err(PaymentError::NoLegacyReceiver)),
+            (
+                Address::Unified(Box::new(pq)),
+                Err(PaymentError::NoLegacyReceiver),
+            ),
+            (
+                Address::Sapling(Box::new(sapling)),
+                Err(PaymentError::NotTransparent),
+            ),
+        ] {
+            let address = address.to_zcash_address(&params);
+            assert_eq!(legacy_receiver(&params, &address), expected, "{address}");
+        }
+
+        // An address of a different network has no receiver on this one.
+        let mainnet = Network::Consensus(consensus::Network::MainNetwork);
+        let address = Address::Transparent(p2pkh).to_zcash_address(&mainnet);
+        assert_eq!(
+            legacy_receiver(&params, &address),
+            Err(PaymentError::NotTransparent),
+        );
+    }
+
+    /// The payments of a proposal are those of the transparent pool, each with its own
+    /// receiver and amount. A shielded payment is not one of them, also if its recipient has
+    /// a transparent receiver.
+    #[test]
+    fn proposed_payments_are_those_of_the_transparent_pool() {
+        let params = Network::Consensus(consensus::Network::TestNetwork);
+        let p2pkh = TransparentAddress::PublicKeyHash([1; 20]);
+        let p2sh = TransparentAddress::ScriptHash([2; 20]);
+        let value = Zatoshis::const_from_u64;
+        let orchard_pool = PoolType::Shielded(ShieldedPool::Orchard);
+        let payments = [
+            (
+                Address::Transparent(p2pkh),
+                value(100),
+                PoolType::Transparent,
+            ),
+            (unified_address(Some(p2pkh)), value(200), orchard_pool),
+            (
+                unified_address(Some(p2sh)),
+                value(300),
+                PoolType::Transparent,
+            ),
+        ];
+
+        let request = TransactionRequest::new(
+            payments
+                .iter()
+                .map(|(address, amount, _)| {
+                    Payment::without_memo(address.to_zcash_address(&params), *amount)
+                })
+                .collect(),
+        )
+        .expect("the request is valid");
+        let pools = payments
+            .iter()
+            .enumerate()
+            .map(|(index, (_, _, pool))| (index, *pool))
+            .collect();
+        let proposal = build_proposal(&[ShieldedPool::Orchard], request, pools, vec![]);
+
+        assert_eq!(
+            proposed_transparent_payments(&params, &proposal),
+            Ok(vec![vec![(p2pkh, value(100)), (p2sh, value(300))]]),
+        );
+    }
+
+    /// A transparent-pool payment to a post-quantum receiver has no P2PKH or P2SH output.
+    #[test]
+    fn proposed_payment_to_post_quantum_receiver_rejected() {
+        let params = Network::Consensus(consensus::Network::TestNetwork);
+        let recipient = Address::Unified(Box::new(UnifiedAddress::from_pq_p2sh_receiver(
+            None,
+            PqP2shReceiver::from_parts(PqScheme::BONSAI, [3; 32]),
+            None,
+            None,
+        )));
+        let proposal = payment_proposal(&params, recipient, PoolType::Transparent, 100);
+
+        assert_eq!(
+            proposed_transparent_payments(&params, &proposal).map_err(|e| e.message().to_owned()),
+            Err(
+                "Internal error: transparent-pool payment to a unified address without a P2PKH \
+                 or P2SH receiver."
+                    .to_owned()
+            ),
+        );
     }
 
     /// A proposal with no payments: spends one dummy note per entry of `input_pools` and
