@@ -26,6 +26,15 @@ should be considered breaking changes.
 
 - `components::chain::stream_blocks_ahead`, which a chain backend can use to
   implement `ChainView::stream_blocks`. It reads several blocks at the same time.
+- `components::chain::ChainError::Rejected` and `ChainError::rejected`, for a
+  transaction that the backing node explicitly refused under the rules it
+  applies. It does not mean that the transaction can never be mined.
+
+### Changed
+
+- `Chain::broadcast_transaction` must now report such a refusal as
+  `ChainError::Rejected`, and must not use that variant for an ambiguous
+  failure, such as a timeout or a reason that the backend does not recognize.
 
 ## [0.1.0-beta.6] - 2026-12-30
 
