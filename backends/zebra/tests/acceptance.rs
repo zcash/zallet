@@ -82,14 +82,9 @@ fn setup_new_wallet() {
 
     {
         let mut f = File::create(identity_file).unwrap();
-        writeln!(
-            f,
-            "{}",
-            age::x25519::Identity::generate()
-                .to_string()
-                .expose_secret()
-        )
-        .unwrap();
+        #[expect(deprecated, reason = "Zallet generates this type of identity")]
+        let identity = age::x25519::Identity::generate();
+        writeln!(f, "{}", identity.to_string().expose_secret()).unwrap();
     }
 
     {

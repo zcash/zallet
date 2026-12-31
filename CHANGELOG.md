@@ -55,6 +55,13 @@ be considered breaking changes.
   frozen shielded pool, the error of the send operation now says "transaction
   rejected by the node" instead of "chain backend error". The inputs of the
   transaction still stay locked until it expires (#942).
+- The encryption identity file can now contain a post-quantum `age` identity
+  (`AGE-SECRET-KEY-PQ-1...`). Zallet 0.1.0-beta.6 and earlier cannot open a wallet
+  that uses one. `init-wallet-encryption` rejects a file that contains both this
+  type and an X25519 identity. `generate-encryption-identity` still makes an X25519
+  identity, and existing wallets need no change.
+- Zallet now rejects an `age` identity that has incorrect padding bits or a prefix in
+  lowercase letters. `generate-encryption-identity` never wrote such an identity.
 
 ### Fixed
 
