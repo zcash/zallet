@@ -202,10 +202,11 @@ pub(crate) struct MigrateZcashdWalletCmd {
 
     /// Specify the path to a local `zcashd` installation directory.
     ///
-    /// When set, the `db_dump` utility from that installation's `zcutil/bin` directory is
-    /// used to extract data from the `wallet.dat` file. By default the Berkeley DB 6.2
-    /// `db_dump` vendored with Zallet is used, falling back to one on the system `PATH`,
-    /// so a local `zcashd` installation is not required.
+    /// When set, Zallet uses only the `db_dump` utility from that installation's
+    /// `zcutil/bin` directory to extract data from the `wallet.dat` file. When not set,
+    /// Zallet on Linux uses the Berkeley DB 6.2 `db_dump` bundled with the official
+    /// packages. If no bundle is present, Zallet uses the `db_dump` from its build, and
+    /// then one on the system `PATH`. A local `zcashd` installation is not required.
     #[arg(long)]
     pub(crate) zcashd_install_dir: Option<PathBuf>,
 

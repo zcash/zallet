@@ -130,16 +130,32 @@ fn bundled_db_dump_prefix(exe: &Path) -> io::Result<PathBuf> {
     Ok(prefix.to_path_buf())
 }
 
+/// The `db_dump` utility that the migration runs.
+#[derive(Debug, PartialEq, Eq)]
+enum DbDumpSource {
+    /// The utility at this path: the explicit installation, or the bundle.
+    Path(PathBuf),
+    /// The lookup of ZeWIF: the build-time path, then `PATH`.
+    ZewifLookup {
+        /// The bundle path that is absent. `None` on a platform with no bundle.
+        absent_bundle: Option<PathBuf>,
+    },
+}
+
 /// Only a missing bundle permits ZeWIF's build-time path and PATH lookup.
 /// An explicit installation is authoritative even if its helper is missing.
 fn db_dump_path(
     install_dir: Option<&Path>,
     current_exe: impl FnOnce() -> io::Result<PathBuf>,
-) -> Result<Option<PathBuf>, MigrateError> {
+) -> Result<DbDumpSource, MigrateError> {
+    let lookup_error = |path: &Path, error| MigrateError::DbDumpLookup {
+        path: path.to_path_buf(),
+        error,
+    };
     let entry_type = |path: &Path| match path.symlink_metadata() {
         Ok(entry) => Ok(Some(entry.file_type())),
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
-        Err(e) => Err(ErrorKind::Generic.context(e)),
+        Err(e) => Err(lookup_error(path, e)),
     };
 
     let path = match install_dir {
@@ -147,28 +163,37 @@ fn db_dump_path(
         None if cfg!(target_os = "linux") => {
             let mut dir = current_exe()
                 .and_then(|exe| bundled_db_dump_prefix(&exe))
-                .map_err(|e| ErrorKind::Generic.context(e))?;
+                .map_err(MigrateError::BackendLocation)?;
+            let helper = dir.join("libexec").join("zallet").join("db_dump");
             // A lookup of the leaf alone would mistake a dangling directory
             // symlink for an absent helper. Check each bundle directory first.
             for name in ["libexec", "zallet"] {
                 dir.push(name);
                 let Some(entry) = entry_type(&dir)? else {
-                    return Ok(None);
+                    return Ok(DbDumpSource::ZewifLookup {
+                        absent_bundle: Some(helper),
+                    });
                 };
                 if entry.is_symlink() {
-                    dir.metadata().map_err(|e| ErrorKind::Generic.context(e))?;
+                    dir.metadata().map_err(|e| lookup_error(&dir, e))?;
                 }
             }
-            dir.join("db_dump")
+            helper
         }
-        None => return Ok(None),
+        None => {
+            return Ok(DbDumpSource::ZewifLookup {
+                absent_bundle: None,
+            });
+        }
     };
 
     // Let ZeWIF report execution errors even for a dangling helper symlink.
     match entry_type(&path)? {
-        Some(_) => Ok(Some(path)),
-        None if install_dir.is_some() => Err(MigrateError::DbDumpNotFound),
-        None => Ok(None),
+        Some(_) => Ok(DbDumpSource::Path(path)),
+        None if install_dir.is_some() => Err(MigrateError::DbDumpNotInInstallDir(path)),
+        None => Ok(DbDumpSource::ZewifLookup {
+            absent_bundle: Some(path),
+        }),
     }
 }
 
@@ -219,8 +244,20 @@ impl MigrateZcashdWalletCmd {
 
         let db_dump =
             match db_dump_path(self.zcashd_install_dir.as_deref(), std::env::current_exe)? {
-                Some(path) => BDBDump::from_file_with_path(&path, &wallet_path),
-                None => BDBDump::from_file(&wallet_path),
+                DbDumpSource::Path(path) => BDBDump::from_file_with_path(&path, &wallet_path),
+                DbDumpSource::ZewifLookup { absent_bundle } => {
+                    // ZeWIF does not report the utility that it runs. Name the
+                    // absent bundle, so that the fallback is visible.
+                    if let Some(path) = absent_bundle {
+                        warn!(
+                            "No bundled db_dump utility at '{}'. Zallet uses the db_dump \
+                             from its build if that file is present, and otherwise the \
+                             db_dump on the system `PATH`.",
+                            path.display(),
+                        );
+                    }
+                    BDBDump::from_file(&wallet_path)
+                }
             }
             .map_err(|e| db_dump_error(e, &wallet_path, |path| which::which(path).is_ok()))?;
 
@@ -1658,7 +1695,17 @@ pub(crate) enum ZewifError {
 
 #[derive(Debug)]
 pub(crate) enum MigrateError {
+    /// The lookup of ZeWIF found no `db_dump`: no build-time copy, none on `PATH`.
     DbDumpNotFound,
+    /// The explicit `zcashd` installation has no `db_dump` at this path.
+    DbDumpNotInInstallDir(PathBuf),
+    /// The file system gave an error for this path of the `db_dump` lookup.
+    DbDumpLookup {
+        path: PathBuf,
+        error: io::Error,
+    },
+    /// The location of the running executable is not available.
+    BackendLocation(io::Error),
     Wrapped(Error),
     Zewif {
         error_type: ZewifError,
@@ -1691,6 +1738,23 @@ impl From<MigrateError> for Error {
             MigrateError::DbDumpNotFound => {
                 Error::from(ErrorKind::Generic.context(fl!("err-migrate-wallet-db-dump-not-found")))
             }
+            MigrateError::DbDumpNotInInstallDir(path) => {
+                Error::from(ErrorKind::Generic.context(fl!(
+                    "err-migrate-wallet-db-dump-not-in-install-dir",
+                    path = path.display().to_string()
+                )))
+            }
+            MigrateError::DbDumpLookup { path, error } => {
+                Error::from(ErrorKind::Generic.context(fl!(
+                    "err-migrate-wallet-db-dump-lookup",
+                    path = path.display().to_string(),
+                    err = error.to_string()
+                )))
+            }
+            MigrateError::BackendLocation(error) => Error::from(ErrorKind::Generic.context(fl!(
+                "err-migrate-wallet-backend-location",
+                err = error.to_string()
+            ))),
             MigrateError::Wrapped(e) => e,
             MigrateError::Zewif {
                 error_type,
@@ -1811,12 +1875,13 @@ mod tests {
     use zcash_protocol::consensus::{BlockHeight, BranchId, NetworkType, NetworkUpgrade};
 
     use super::{
-        BDBDump, BdbDumpError, BlockHash, EXPIRY_HEIGHT_MARGIN, H0, HashMap, HashSet, MigrateError,
-        MigrateZcashdWalletCmd, SeedFingerprint, TrackedReceiver, ZCASHD_LEGACY_ACCOUNT_INDEX,
-        ZCASHD_LEGACY_SOURCE, backfill_mined_heights, check_import_report, check_reimport,
-        collect_records, derive_regtest_activations, describe_skipped_items,
-        earliest_activity_estimate, enriched_document, has_seedless_legacy_account,
-        mint_legacy_mnemonic, mnemonic_fingerprint, to_zewif_frontier, wallet_birthday,
+        BDBDump, BdbDumpError, BlockHash, DbDumpSource, EXPIRY_HEIGHT_MARGIN, H0, HashMap, HashSet,
+        MigrateError, MigrateZcashdWalletCmd, SeedFingerprint, TrackedReceiver,
+        ZCASHD_LEGACY_ACCOUNT_INDEX, ZCASHD_LEGACY_SOURCE, backfill_mined_heights,
+        check_import_report, check_reimport, collect_records, derive_regtest_activations,
+        describe_skipped_items, earliest_activity_estimate, enriched_document,
+        has_seedless_legacy_account, mint_legacy_mnemonic, mnemonic_fingerprint, to_zewif_frontier,
+        wallet_birthday,
     };
 
     /// Upper bound (exclusive) on how many `zcashd` wallets the generated wallet
@@ -1924,14 +1989,32 @@ mod tests {
     fn db_dump_override_never_consults_the_bundle() -> io::Result<()> {
         let root = tempfile::tempdir()?;
         let resolve = || super::db_dump_path(Some(root.path()), || panic!("unexpected lookup"));
-        assert!(matches!(resolve(), Err(MigrateError::DbDumpNotFound)));
-
         let bin = root.path().join("zcutil/bin");
-        std::fs::create_dir_all(&bin)?;
         let helper = bin.join("db_dump");
+        assert!(matches!(
+            resolve(),
+            Err(MigrateError::DbDumpNotInInstallDir(path)) if path == helper
+        ));
+
+        std::fs::create_dir_all(&bin)?;
         std::fs::write(&helper, [])?;
-        assert_eq!(resolve().expect("explicit helper present"), Some(helper));
+        assert_eq!(
+            resolve().expect("explicit helper present"),
+            DbDumpSource::Path(helper)
+        );
         Ok(())
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    #[test]
+    fn db_dump_has_no_bundle_on_other_platforms() {
+        let source = super::db_dump_path(None, || panic!("unexpected lookup"));
+        assert_eq!(
+            source.expect("fallback"),
+            DbDumpSource::ZewifLookup {
+                absent_bundle: None
+            }
+        );
     }
 
     #[cfg(target_os = "linux")]
@@ -1939,27 +2022,42 @@ mod tests {
     fn db_dump_only_falls_back_for_an_absent_bundle() -> io::Result<()> {
         let root = tempfile::tempdir()?;
         let resolve = || super::db_dump_path(None, || Ok(root.path().join("zallet-zebra")));
-        assert_eq!(resolve().expect("no bundle"), None);
-
         let libexec = root.path().join("libexec");
+        let dir = libexec.join("zallet");
+        let helper = dir.join("db_dump");
+        // Each fallback names the full path of the absent helper.
+        let fallback = || DbDumpSource::ZewifLookup {
+            absent_bundle: Some(helper.clone()),
+        };
+        assert_eq!(resolve().expect("no bundle"), fallback());
+
+        // A non-directory is a broken bundle. The error names the failed path.
         std::fs::write(&libexec, [])?;
-        assert!(resolve().is_err(), "a non-directory is a broken bundle");
+        assert!(matches!(
+            resolve(),
+            Err(MigrateError::DbDumpLookup { path, .. }) if path == dir
+        ));
         std::fs::remove_file(&libexec)?;
 
-        let dir = libexec.join("zallet");
         std::fs::create_dir_all(&dir)?;
-        let helper = dir.join("db_dump");
+        assert_eq!(resolve().expect("no helper in the bundle"), fallback());
         std::fs::write(&helper, [])?;
         assert_eq!(
             resolve().expect("bundled helper present"),
-            Some(helper.clone())
+            DbDumpSource::Path(helper.clone())
         );
 
         std::fs::remove_file(&helper)?;
         std::os::unix::fs::symlink("missing", &helper)?;
-        assert_eq!(resolve().expect("dangling link is present"), Some(helper));
+        assert_eq!(
+            resolve().expect("dangling link is present"),
+            DbDumpSource::Path(helper.clone())
+        );
 
-        assert!(super::db_dump_path(None, || Err(io::ErrorKind::PermissionDenied.into())).is_err());
+        assert!(matches!(
+            super::db_dump_path(None, || Err(io::ErrorKind::PermissionDenied.into())),
+            Err(MigrateError::BackendLocation(e)) if e.kind() == io::ErrorKind::PermissionDenied
+        ));
         Ok(())
     }
 
@@ -1968,18 +2066,31 @@ mod tests {
     fn db_dump_rejects_dangling_bundle_directories() -> io::Result<()> {
         let root = tempfile::tempdir()?;
         let resolve = || super::db_dump_path(None, || Ok(root.path().join("zallet-zebra")));
+        let helper = root.path().join("libexec/zallet/db_dump");
+        let fallback = || DbDumpSource::ZewifLookup {
+            absent_bundle: Some(helper.clone()),
+        };
         for (name, target) in [("libexec", "lib"), ("libexec/zallet", "helpers")] {
-            assert_eq!(resolve().expect("missing directory"), None);
+            assert_eq!(resolve().expect("missing directory"), fallback());
             let target = root.path().join(target);
-            std::os::unix::fs::symlink(&target, root.path().join(name))?;
-            assert!(resolve().is_err(), "dangling {name}");
+            let link = root.path().join(name);
+            std::os::unix::fs::symlink(&target, &link)?;
+            assert!(
+                matches!(
+                    resolve(),
+                    Err(MigrateError::DbDumpLookup { path, .. }) if path == link
+                ),
+                "dangling {name}"
+            );
             std::fs::create_dir(target)?;
         }
 
-        assert_eq!(resolve().expect("missing helper"), None);
-        let helper = root.path().join("libexec/zallet/db_dump");
+        assert_eq!(resolve().expect("missing helper"), fallback());
         std::fs::write(&helper, [])?;
-        assert_eq!(resolve().expect("working directory links"), Some(helper));
+        assert_eq!(
+            resolve().expect("working directory links"),
+            DbDumpSource::Path(helper.clone())
+        );
         Ok(())
     }
 

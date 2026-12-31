@@ -37,6 +37,9 @@ be considered breaking changes.
   The command uses the bundled utility unless you specify `--zcashd-install-dir`.
   A failed dump no longer reports a missing utility just because `db_dump`
   is absent from `PATH`.
+  When the bundled utility is absent on Linux, the command now prints a warning
+  with the expected path before it uses the build-time copy or `PATH`.
+  Errors from the lookup of the utility now contain the path.
 
 ## [0.1.0-beta.6] - 2026-12-30
 
