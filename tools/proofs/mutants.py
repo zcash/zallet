@@ -26,6 +26,7 @@ ROOT = Path(__file__).resolve().parents[2]
 PROOFS = ROOT / "tools/proofs"
 # Seconds for one run of the proofs of one file. The slowest file needs about 20.
 TIME_LIMIT = 90
+FAILED_TEST = re.compile(r"^test \S+ \.\.\. FAILED$", re.M)
 
 
 def included_files():
@@ -54,15 +55,17 @@ def run(command, cwd):
         output, _ = process.communicate(timeout=TIME_LIMIT)
     except subprocess.TimeoutExpired:
         os.killpg(process.pid, 9)
-        process.communicate()
-        return "timeout"
+        output, _ = process.communicate()
+        # A change can make one test endless. Another test that failed is a result.
+        if not FAILED_TEST.search(output):
+            return "timeout"
     # Without a new build, the result belongs to other source text.
     if not re.search(r"^\s*Compiling proofs v", output, re.M):
         raise RuntimeError(f"no new build of the proofs in {cwd}:\n{output[-4000:]}")
     if process.returncode == 0:
         return "pass"
-    # `cargo test` prints the first text, and Kani prints the second one for each assertion.
-    if "test result: FAILED" in output or "Failed Checks: " in output:
+    # `cargo test` prints a line for each test, and Kani prints a text for each assertion.
+    if FAILED_TEST.search(output) or "Failed Checks: " in output:
         return "fail"
     compiler_crash = re.search("internal compiler error|panicked", output)
     if "could not compile `proofs`" in output and not compiler_crash:
