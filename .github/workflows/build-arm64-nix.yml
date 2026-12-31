@@ -84,8 +84,8 @@ jobs:
       - name: Build static aarch64-musl binaries (reproducible)
         run: |
           # The merged `zallet` package carries the launcher + the backend
-          # binary (each from its own workspace, zcash/zallet#540) plus the
-          # share tree.
+          # binary (each from its own workspace, zcash/zallet#540), the
+          # private db_dump helper and the share tree.
           nix build .#zallet --print-build-logs
           for bin in zallet zallet-zebra; do
             test -x "./result/bin/${bin}"
@@ -117,6 +117,13 @@ jobs:
           # obsolete — it is a real binary now).
           install -m0755 /tmp/zallet-bins/zallet             "${DEST}/zallet"
           install -m0755 /tmp/zallet-bins/zallet-zebra "${DEST}/zallet-zebra"
+          # Dereference the symlink from the merged Nix package.
+          test -x ./result/libexec/zallet/db_dump
+          install -D -m0755 ./result/libexec/zallet/db_dump "${DEST}/usr/local/libexec/zallet/db_dump"
+          DOCS="${DEST}/usr/local/share/doc/zallet/db_dump"
+          mkdir -p "$DOCS"
+          cp -RL ./result/share/doc/zallet/db_dump/. "$DOCS/"
+          (cd "$DOCS" && sha256sum -c SHA256SUMS)
           # share tree comes from the zebra-state backend build only.
           if [ -d /tmp/zallet-share ]; then
             cp -aL /tmp/zallet-share/. "${SHARE}/"
@@ -179,16 +186,21 @@ jobs:
           REPO="docker.io/${NS}/${IMG}"
           # Minimal scratch image around the static musl binaries, matching the
           # amd64 StageX runtime stage exactly: the launcher plus the real
-          # backend binary it dispatches to (zcash/zallet#540).
+          # backend binary it dispatches to (zcash/zallet#540) and its helper.
           mkdir -p ctx
           cp build/runtime/linux-arm64/zallet        ctx/zallet
           cp build/runtime/linux-arm64/zallet-zebra   ctx/zallet-zebra
+          cp build/runtime/linux-arm64/usr/local/libexec/zallet/db_dump ctx/db_dump
+          cp -R build/runtime/linux-arm64/usr/local/share/doc/zallet/db_dump ctx/db-dump-docs
           cat > ctx/Dockerfile <<'DF'
           FROM scratch
           COPY zallet /usr/local/bin/zallet
           COPY zallet-zebra /usr/local/bin/zallet-zebra
+          COPY db_dump /usr/local/libexec/zallet/db_dump
+          COPY db-dump-docs /usr/local/share/doc/zallet/db_dump
           WORKDIR /var/lib/zallet
           USER 1000:1000
+          RUN ["/usr/local/libexec/zallet/db_dump", "-V"]
           ENTRYPOINT ["zallet"]
           DF
           # Push by digest only (no tag) — the manifest job stitches amd64+arm64

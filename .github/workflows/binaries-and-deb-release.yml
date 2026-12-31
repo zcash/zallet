@@ -277,18 +277,29 @@ jobs:
           PLATFORM_KEY="${{ matrix.platform_key }}"
           ARTIFACT_ROOT="build/runtime-artifact/${PLATFORM_KEY}"
 
-          # Basic sanity check: the export image carries two binaries at its
-          # root (zcash/zallet#540): /zallet is the launcher, and /zallet-zebra
-          # is the real backend binary.
-          for bin in zallet zallet-zebra; do
-            if [[ ! -s "${ARTIFACT_ROOT}/${bin}" ]]; then
+          # Only take the private helper from this platform's export.
+          HELPER="usr/local/libexec/zallet/db_dump"
+          for bin in zallet zallet-zebra "$HELPER"; do
+            if [[ ! -f "${ARTIFACT_ROOT}/${bin}" || ! -s "${ARTIFACT_ROOT}/${bin}" || -L "${ARTIFACT_ROOT}/${bin}" ]]; then
               echo "Missing ${bin} binary under ${ARTIFACT_ROOT}" >&2
               find "${ARTIFACT_ROOT}" -maxdepth 5 || true
               exit 1
             fi
           done
 
-          # Prepare per-platform staging directory (including /usr/local for rsync)
+          # QEMU can run a host binary in a foreign-arch container. Check
+          # the ELF machine explicitly and reject loaders and shared libraries.
+          case "$PLATFORM_KEY" in
+            linux-amd64) MACHINE="Advanced Micro Devices X86-64" ;;
+            linux-arm64) MACHINE="AArch64" ;;
+          esac
+          ELF="$(LC_ALL=C readelf -hldW "${ARTIFACT_ROOT}/${HELPER}")"
+          if [[ "$ELF" != *ELF64* || ! "$ELF" =~ Machine:[[:space:]]+"$MACHINE" ||
+                "$ELF" == *INTERP* || "$ELF" == *"(NEEDED)"* ]]; then
+            echo "Expected a static $PLATFORM_KEY db_dump" >&2
+            exit 1
+          fi
+
           mkdir -p "build/${PLATFORM_KEY}/usr/local"
 
           # Store the binaries in a stable place for later steps (standalone
@@ -297,9 +308,17 @@ jobs:
           install -m 0755 "${ARTIFACT_ROOT}/zallet"             "build/${PLATFORM_KEY}/zallet"
           install -m 0755 "${ARTIFACT_ROOT}/zallet-zebra" "build/${PLATFORM_KEY}/zallet-zebra"
 
-          # Copy the usr/local tree as-is (completions, manpages, docs, etc.)
-          # If there is no usr/local in the artifact, this won't fail because of '|| true'
-          rsync -a "${ARTIFACT_ROOT}/usr/local/" "build/${PLATFORM_KEY}/usr/local/" 2>/dev/null || true
+          # Artifact downloads lose execute bits, including on the helper.
+          cp -a "${ARTIFACT_ROOT}/usr/local/." "build/${PLATFORM_KEY}/usr/local/"
+          chmod 0755 "build/${PLATFORM_KEY}/${HELPER}"
+          DOCS="build/${PLATFORM_KEY}/usr/local/share/doc/zallet/db_dump"
+          (cd "$DOCS" && sha256sum -c SHA256SUMS)
+          case "$PLATFORM_KEY" in
+            linux-amd64) runtime=stagex ;;
+            linux-arm64) runtime=nix ;;
+            *) echo "Unknown db_dump platform" >&2; exit 1 ;;
+          esac
+          cmp "$DOCS/RUNTIME" "tools/db-dump/RUNTIME-$runtime"
 
       # The deb matrix runs on amd64 runners, but the smoke test execs the
       # per-arch binary inside a `--platform ${{ matrix.platform }}` container.
@@ -311,32 +330,21 @@ jobs:
         with:
           platforms: ${{ matrix.platform }}
 
-      - name: Smoke test exported binaries
-        run: |
-          set -euo pipefail
-          # Mount the launcher next to the zebra-state backend so `zallet -h`
-          # exercises real launcher dispatch.
-          docker run --rm --platform ${{ matrix.platform }} \
-            -v "$PWD/build/${{ matrix.platform_key }}/zallet":/usr/local/bin/zallet:ro \
-            -v "$PWD/build/${{ matrix.platform_key }}/zallet-zebra":/usr/local/bin/zallet-zebra:ro \
-            "debian:${SMOKE_TEST_DISTRO}-slim" \
-            /usr/local/bin/zallet -h
-
       - name: Prepare standalone release tarball
         env:
           PLATFORM_KEY: ${{ matrix.platform_key }}
           BINARY_SUFFIX: ${{ matrix.binary_suffix }}
         run: |
           set -euo pipefail
-          # Ship both binaries (launcher + real backend) in ONE self-sufficient
-          # tarball per platform, mirroring the .deb's layout (zcash/zallet#540)
-          # instead of loose files. Preserves relative
-          # perms/paths so `tar -xzf ... && ./zallet -h` works out of the box.
+          # The portable backend looks for libexec beside itself.
           STAGE="tarball/zallet-${RELEASE_VERSION}-${BINARY_SUFFIX}"
           mkdir -p "$STAGE"
           cp "build/${PLATFORM_KEY}/zallet"        "$STAGE/zallet"
           cp "build/${PLATFORM_KEY}/zallet-zebra"  "$STAGE/zallet-zebra"
           chmod 0755 "$STAGE"/zallet*
+          install -D -m 0755 "build/${PLATFORM_KEY}/usr/local/libexec/zallet/db_dump" "$STAGE/libexec/zallet/db_dump"
+          mkdir -p "$STAGE/share/doc/zallet"
+          cp -R "build/${PLATFORM_KEY}/usr/local/share/doc/zallet/db_dump" "$STAGE/share/doc/zallet/"
           mkdir -p standalone
           # Deterministic tarball: fixed mtime/owner so the .tar.gz digest
           # doesn't depend on filesystem timestamps from this runner.
@@ -344,6 +352,23 @@ jobs:
             --mtime='@0' \
             -czf "standalone/zallet-${RELEASE_VERSION}-${BINARY_SUFFIX}.tar.gz" \
             "zallet-${RELEASE_VERSION}-${BINARY_SUFFIX}"
+
+      - name: Smoke test standalone release tarball
+        env:
+          BINARY_SUFFIX: ${{ matrix.binary_suffix }}
+        run: |
+          set -euo pipefail
+          ARCHIVE="zallet-${RELEASE_VERSION}-${BINARY_SUFFIX}"
+          UNPACKED="$(mktemp -d)"
+          tar -xzf "standalone/${ARCHIVE}.tar.gz" -C "$UNPACKED"
+          docker run --rm --platform ${{ matrix.platform }} \
+            -v "${UNPACKED}/${ARCHIVE}":/release:ro \
+            "debian:${SMOKE_TEST_DISTRO}-slim" \
+            bash -euo pipefail -c '
+              (cd /release/share/doc/zallet/db_dump && sha256sum -c SHA256SUMS)
+              /release/zallet -h
+              /release/libexec/zallet/db_dump -V | grep -F "Berkeley DB 6.2.23:"
+            '
 
       - name: Generate provenance chain metadata
         env:
@@ -363,7 +388,7 @@ jobs:
             "subject": {
               "name": "zallet-${RELEASE_VERSION}-${BINARY_SUFFIX}.tar.gz",
               "sha256": "${TARBALL_SHA256}",
-              "contains": ["zallet", "zallet-zebra"]
+              "contains": ["zallet", "zallet-zebra", "libexec/zallet/db_dump", "share/doc/zallet/db_dump/"]
             },
             "source": {
               "image_ref": "${SOURCE_IMAGE_REF}",
@@ -411,7 +436,7 @@ jobs:
           PackageDownloadLocation: NOASSERTION
           FilesAnalyzed: false
           PackageChecksum: SHA256: {checksum}
-          # Contains: zallet (launcher), zallet-zebra
+          # Contains: zallet (launcher), zallet-zebra, libexec/zallet/db_dump, share/doc/zallet/db_dump/
           """
           output.write_text(doc, encoding="utf-8")
           PY
@@ -439,6 +464,7 @@ jobs:
           # real binary now).
           install -m 0755 "build/${PLATFORM_KEY}/zallet"             "${TARGET_DIR}/zallet"
           install -m 0755 "build/${PLATFORM_KEY}/zallet-zebra" "${TARGET_DIR}/zallet-zebra"
+          install -m 0755 "build/${PLATFORM_KEY}/usr/local/libexec/zallet/db_dump" "${TARGET_DIR}/db_dump"
 
           # Copy the whole completions tree (whatever is inside)
           cp -a "${ROOT}/completions/." "${COMPLETIONS_DIR}/" 2>/dev/null || true
@@ -451,6 +477,10 @@ jobs:
           [[ -f "$COPYRIGHT" ]] || COPYRIGHT="build/linux-amd64/usr/local/share/zallet/debian-copyright"
           [[ -f "$COPYRIGHT" ]] || COPYRIGHT="build/runtime-artifact/linux-amd64/usr/local/share/zallet/debian-copyright"
           install -m 0644 "$COPYRIGHT" target/debian-copyright
+          DOCS="${TARGET_DIR}/db-dump-docs"
+          mkdir "$DOCS"
+          cp -R "build/${PLATFORM_KEY}/usr/local/share/doc/zallet/db_dump/." "$DOCS/"
+          sh tools/db-dump/debian.sh "$DOCS" >> target/debian-copyright
 
       - name: Build package (cargo deb --no-build)
         run: |
@@ -514,8 +544,10 @@ jobs:
               apt-get install -y --no-install-recommends ca-certificates >/dev/null; \
               { dpkg -i /release/package.deb || apt-get -f install -y >/dev/null; }; \
               cmp /release/debian-copyright /usr/share/doc/zallet/copyright; \
+              (cd /usr/share/doc/zallet/db_dump && sha256sum -c SHA256SUMS); \
               dpkg -s zallet >/dev/null; \
-              zallet -h >/dev/null"
+              zallet -h >/dev/null; \
+              /usr/libexec/zallet/db_dump -V | grep -F 'Berkeley DB 6.2.23:'"
 
       # NOTE: APT index publishing (aptly mirror/snapshot/publish + S3 sync) was
       # MOVED OUT of this per-arch matrix into the single `apt_publish` job below.

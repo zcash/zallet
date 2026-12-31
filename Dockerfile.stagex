@@ -3,11 +3,17 @@
 FROM stagex/pallet-rust:1.95.0@sha256:2d90b9552412ee2c4fa2a13b489c2f28c044be7fb5d6a942bfd5a480a5c288fd AS pallet-rust
 FROM stagex/user-protobuf:26.1@sha256:b399bb058216a55130d83abcba4e5271d8630fff55abbb02ed40818b0d96ced1 AS protobuf
 FROM stagex/user-abseil-cpp:20240116.2@sha256:183e8aff7b3e8b37ab8e89a20a364a21d99ce506ae624028b92d3bed747d2c06 AS abseil-cpp
+FROM stagex/core-make:4.4@sha256:a47d8f67f8fd74905f724fdc5f0d18e29df96391751754947bdeaba9bef8f7d8 AS make
 
 # --- Stage 1: Build with Rust --- (amd64)
 FROM pallet-rust AS builder
 COPY --from=protobuf . /
 COPY --from=abseil-cpp . /
+COPY --from=make . /
+COPY --chmod=0755 <<'EOF' /tmp/dbdump-cc
+#!/bin/sh
+exec clang -target "$TARGET_ARCH" -static -fuse-ld=lld "$@"
+EOF
 
 ENV SOURCE_DATE_EPOCH=1
 ENV TARGET_ARCH=x86_64-unknown-linux-musl
@@ -48,15 +54,23 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
 # Build the backend binary (from its own workspace) and the user-facing
 # `zallet` launcher, which dispatches to whichever backend binary the config's
 # `backend` key names, installed next to itself.
+# ZeWIF reuses an existing db_dump before checking the source or compiler.
+# Clean just that package and keep the cache exclusive through installation.
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/usr/local/cargo/git \
-    --mount=type=cache,target=/usr/src/zallet/target \
-    cargo install \
+    --mount=type=cache,target=/usr/src/zallet/target,sharing=locked \
+    cargo clean --frozen --manifest-path backends/zebra/Cargo.toml \
+        --target "${TARGET_ARCH}" --release -p zewif-zcashd \
+    && old_site="${CONFIG_SITE-}" \
+    && ZALLET_OLD_SITE="$old_site" CONFIG_SITE="$PWD/tools/db-dump/config.site" \
+        ZALLET_DB_DUMP_CC=/tmp/dbdump-cc cargo install \
         --frozen \
         --path backends/zebra \
         --bin zallet-zebra \
         --target ${TARGET_ARCH} \
         --features rpc-cli,zcashd-import \
+    && sh tools/db-dump/install.sh /usr/local /tmp/dbdump-cc "$PWD" stagex \
+        "$CARGO_TARGET_DIR/$TARGET_ARCH/release/build"/zewif-zcashd-*/out \
     && cargo install \
         --frozen \
         --path zallet \
@@ -95,6 +109,8 @@ FROM scratch AS export
 # Both binaries at the root: the launcher + the real backend binary.
 COPY --from=builder /usr/local/cargo/bin/zallet /zallet
 COPY --from=builder /usr/local/cargo/bin/zallet-zebra /zallet-zebra
+COPY --from=builder /usr/local/libexec/zallet/db_dump /usr/local/libexec/zallet/db_dump
+COPY --from=builder /usr/local/share/doc/zallet/db_dump /usr/local/share/doc/zallet/db_dump
 
 # Export the whole zallet share tree (completions, manpages, metadata, etc.)
 COPY --from=builder /usr/local/share/zallet /usr/local/share/zallet
@@ -107,5 +123,8 @@ USER 1000:1000
 # Consumers that want a specific backend can also run `zallet-zebra` directly.
 COPY --from=export /zallet /usr/local/bin/zallet
 COPY --from=export /zallet-zebra /usr/local/bin/zallet-zebra
+COPY --from=export /usr/local/libexec/zallet/db_dump /usr/local/libexec/zallet/db_dump
+COPY --from=export /usr/local/share/doc/zallet/db_dump /usr/local/share/doc/zallet/db_dump
+RUN ["/usr/local/libexec/zallet/db_dump", "-V"]
 WORKDIR /var/lib/zallet
 ENTRYPOINT ["zallet"]

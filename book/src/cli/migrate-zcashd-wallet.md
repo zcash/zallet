@@ -26,12 +26,15 @@ wallet (`wallet.db`).
 > your transaction history and viewing keys in the clear — so keep the backup somewhere
 > secure.
 
-Parsing a `zcashd` wallet file requires the `db_dump` utility built for Berkeley DB
-version 6.2 (the version `zcashd` uses). When Zallet is built with the `zcashd-import`
-feature it compiles and uses a vendored copy of this utility automatically, so you
-normally do not need to provide one yourself. If that vendored utility is unavailable,
-Zallet falls back to a `db_dump` found on the system `$PATH`; you can also point Zallet
-at a specific `zcashd` installation's `db_dump` with `--zcashd-install-dir` (see below).
+Parsing a `zcashd` wallet requires Berkeley DB 6.2's `db_dump` utility. The official
+Linux release tarballs, Debian packages and release images include it. Keep the
+extracted tarball directory intact, including `libexec/`.
+
+If you specify `--zcashd-install-dir`, Zallet uses only that installation's
+`zcutil/bin/db_dump`. Otherwise, on Linux, it looks for the bundled helper
+relative to the backend executable. A broken helper in either location stops
+the migration. With neither an override nor a bundle, Zallet looks for the
+copy created at build time. If that copy is absent, Zallet searches `$PATH`.
 
 The wallet file is located with two flags, neither of which is required:
 
@@ -42,13 +45,9 @@ The wallet file is located with two flags, neither of which is required:
 
 Additional CLI arguments:
 - `--zcashd-install-dir`: A path to a local `zcashd` installation directory, for
-  source-based builds of `zcashd`. When set, Zallet uses the `db_dump` from that
-  installation's `zcutil/bin` directory instead of its vendored copy. This is rarely
-  needed, and generally not recommended: the vendored `db_dump` is built for the
-  Berkeley DB version (6.2) that `zcashd` wallets use, so prefer it unless you have a
-  specific reason to use your `zcashd` installation's utility (for example, a wallet
-  written by a non-standard Berkeley DB build). If neither this flag nor the vendored
-  `db_dump` is available, Zallet falls back to a `db_dump` on the system `$PATH`.
+  source-based builds of `zcashd`. Prefer the bundled utility unless you need
+  a specific build, for example to read a wallet written by a non-standard
+  Berkeley DB build.
 - `--allow-multiple-wallet-imports`: An optional flag that must be set if a
   user wants to import keys and transactions from multiple `wallet.dat` files
   (not required for the first `wallet.dat` import.)
@@ -105,11 +104,7 @@ a non-main-chain block, and, under `--no-scan`, every transaction without a
 `zcashd`-recorded height) are stored as unmined, and the post-migration scan
 fills in the height of any that were in fact mined. The scan is what establishes the note commitment tree positions
 that make notes spendable, so balances are complete only once it has run past
-the wallet's history. Parsing is performed using the `db_dump` command-line
-utility. By default Zallet uses the copy it vendors and builds, which is the
-recommended choice; a `zcashd`-provided `db_dump` from the `zcutil/bin`
-directory of a source installation (via `--zcashd-install-dir`), or one on the
-system `$PATH`, are used otherwise.
+the wallet's history.
 
 ## Encrypted wallets
 
