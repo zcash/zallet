@@ -3125,6 +3125,19 @@ mod proposal_policy_tests {
         payment_pools: BTreeMap<usize, PoolType>,
         change: Vec<ChangeValue>,
     ) -> Proposal<(), u32> {
+        let address = TransparentAddress::PublicKeyHash([0; 20]);
+        transparent_inputs_proposal(&[(address, input_value)], request, payment_pools, change)
+    }
+
+    /// The general form of [`transparent_funded_proposal`]: `inputs` has the address and the
+    /// value of each transparent input.
+    fn transparent_inputs_proposal(
+        inputs: &[(TransparentAddress, u64)],
+        request: TransactionRequest,
+        payment_pools: BTreeMap<usize, PoolType>,
+        change: Vec<ChangeValue>,
+    ) -> Proposal<(), u32> {
+        let input_value = inputs.iter().map(|(_, value)| value).sum::<u64>();
         let payments_total = u64::from(
             request
                 .total()
@@ -3136,14 +3149,10 @@ mod proposal_policy_tests {
             .checked_sub(payments_total + change_total)
             .expect("input covers outputs");
 
-        let utxo = {
-            let address = TransparentAddress::PublicKeyHash([0; 20]);
-            let txout = TxOut::new(
-                Zatoshis::const_from_u64(input_value),
-                address.script().into(),
-            );
+        let utxo = |(i, (address, value)): (usize, &(TransparentAddress, u64))| {
+            let txout = TxOut::new(Zatoshis::const_from_u64(*value), address.script().into());
             WalletTransparentOutput::<()>::from_parts(
-                OutPoint::new([0; 32], 0),
+                OutPoint::new([0; 32], i as u32),
                 txout,
                 Some(BlockHeight::from_u32(100)),
                 None,
@@ -3156,7 +3165,7 @@ mod proposal_policy_tests {
         Proposal::single_step(
             request,
             payment_pools,
-            vec![utxo],
+            inputs.iter().enumerate().map(utxo).collect(),
             None,
             BlockHeight::from_u32(100),
             TransactionBalance::new(change, Zatoshis::const_from_u64(fee)).expect("valid balance"),
@@ -3167,6 +3176,62 @@ mod proposal_policy_tests {
             false,
         )
         .expect("valid proposal")
+    }
+
+    /// [`step_flows`] reads each transparent fact of a step: how many addresses the step
+    /// spends from, whether it pays a transparent recipient, and whether it has transparent
+    /// change.
+    #[test]
+    fn step_flows_reads_the_transparent_facts() {
+        const OUTPUT_VALUE: u64 = 1_000;
+        let [first, second] = [[1; 20], [2; 20]].map(TransparentAddress::PublicKeyHash);
+
+        for (inputs, transparent_inputs) in [
+            (vec![], TransparentInputs::None),
+            (vec![first], TransparentInputs::OneAddress),
+            (vec![first, first], TransparentInputs::OneAddress),
+            (vec![first, second], TransparentInputs::SeveralAddresses),
+        ] {
+            for (transparent_recipient, transparent_change) in
+                [(false, false), (false, true), (true, false), (true, true)]
+            {
+                let (request, payment_pools) = if transparent_recipient {
+                    let recipient = Address::Transparent(first)
+                        .to_zcash_address(&Network::Consensus(consensus::Network::MainNetwork));
+                    let payment =
+                        Payment::without_memo(recipient, Zatoshis::const_from_u64(OUTPUT_VALUE));
+                    (
+                        TransactionRequest::new(vec![payment]).expect("one payment is valid"),
+                        BTreeMap::from([(0, PoolType::Transparent)]),
+                    )
+                } else {
+                    (TransactionRequest::empty(), BTreeMap::new())
+                };
+                let change = transparent_change
+                    .then(|| ChangeValue::transparent(Zatoshis::const_from_u64(OUTPUT_VALUE)))
+                    .into_iter()
+                    .collect();
+
+                let proposal = if inputs.is_empty() {
+                    build_proposal(&[ShieldedPool::Orchard], request, payment_pools, change)
+                } else {
+                    let inputs = inputs.iter().map(|addr| (*addr, NOTE_VALUE));
+                    let inputs = inputs.collect::<Vec<_>>();
+                    transparent_inputs_proposal(&inputs, request, payment_pools, change)
+                };
+
+                assert_eq!(
+                    step_flows(proposal.steps().first()),
+                    StepFlows {
+                        transparent_inputs,
+                        transparent_recipient,
+                        transparent_change,
+                        shielded_pool_crossed_into: None,
+                    },
+                    "inputs {inputs:?}",
+                );
+            }
+        }
     }
 
     /// A step that keeps value within a single shielded pool reveals nothing, whichever
