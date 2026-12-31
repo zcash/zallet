@@ -127,7 +127,11 @@ def main():
         command += ["-f", path]
     listed = subprocess.run(command, cwd=ROOT, check=True, capture_output=True, text=True)
     mutants = json.loads(listed.stdout)
-    equivalent = set(re.findall(r"^- `(.+?)`:", (PROOFS / "SPEC-MAP.md").read_text(), re.M))
+    listed_equivalent = re.findall(r"^- `(.+?)`:", (PROOFS / "SPEC-MAP.md").read_text(), re.M)
+    names = {Path(path).name for path in modules}
+    equivalent = {
+        name for name in listed_equivalent if not args.files or name.split(":")[0] in names
+    }
 
     start = time.monotonic()
     results = {}
@@ -173,7 +177,7 @@ def main():
 
     survivors = results.get("pass", [])
     missed = [name for name in survivors if name not in equivalent]
-    stale = equivalent - set(survivors) if not args.files else set()
+    stale = equivalent - set(survivors)
     timeouts = results.get("timeout", [])
     for result, names in sorted(results.items()):
         print(f"{result}: {len(names)}")
@@ -184,7 +188,7 @@ def main():
     for name in missed:
         print(f"  NOT COVERED: {name}")
     for name in stale:
-        print(f"  listed as equivalent, but a proof fails: {name}")
+        print(f"  listed as equivalent, but it breaks a proof or does not exist: {name}")
     print(f"{len(mutants)} changes in {time.monotonic() - start:.0f} s")
     sys.exit(1 if missed or stale or timeouts else 0)
 
