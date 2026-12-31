@@ -13,6 +13,9 @@
 # migrations depending on which binary ran first. This script fails CI when any
 # such crate resolves to a different set of versions/sources in one lockfile, and
 # when the shipped package versions drift out of release lockstep.
+#
+# The script also fails when the release builders and the lockfiles have
+# different zewif-zcashd versions (see DB_DUMP_PINS).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -66,6 +69,21 @@ EXTRA_CRATES=(rusqlite)
 # 0.6.0, which requires zcash_encoding 0.5; the wallet stack uses 0.6 in every
 # lockfile. Remove the entry once a zcash_history release moves to 0.6.
 CHAIN_SOURCE_ONLY=("zcash_encoding 0.5.")
+
+# The release builders build the `db_dump` helper from one exact release of
+# this crate. Each file below names that release. The key is the file. The
+# value is a sed expression that prints the version.
+#
+# With a different version in a lockfile, both release builders stop. That
+# stop comes only after the release tag, because PR CI builds neither
+# Dockerfile.stagex nor the flake. This check shows the difference in the pull
+# request that changes the version.
+DB_DUMP_CRATE=zewif-zcashd
+declare -A DB_DUMP_PINS=(
+  [tools/db-dump/config.site]='s/.*CARGO_PKG_VERSION-}" = \([^ ]*\) \].*/\1/p'
+  [flake.nix]='s/.*#zewif-zcashd@\([^"]*\)".*/\1/p'
+  [tools/db-dump/BUILDING.md]='s/.*zewif-zcashd \([0-9][^ ,]*\),.*/\1/p'
+)
 
 patch_crates() {
   awk '
@@ -165,12 +183,37 @@ for pkg in "${PACKAGES[@]}"; do
   fi
 done
 
+# Each file must name exactly one version, and each lockfile must have exactly
+# that version. No match and more than one match are both failures.
+db_dump_fail=0
+for lf in "${LOCKFILES[@]}"; do
+  locked="$(resolved "$DB_DUMP_CRATE" "$lf" | cut -d' ' -f1 | paste -sd'|' -)"
+  for file in "${!DB_DUMP_PINS[@]}"; do
+    pinned="$(sed -n "${DB_DUMP_PINS[$file]}" "$file" | paste -sd'|' -)"
+    if [[ -z "$pinned" || "$pinned" != "$locked" ]]; then
+      echo "LOCKSTEP VIOLATION: $file names $DB_DUMP_CRATE {${pinned//|/, }} but $lf has {${locked//|/, }}" >&2
+      db_dump_fail=1
+    fi
+  done
+done
+
 if [[ "$fail" -ne 0 ]]; then
   echo "" >&2
   echo "Wallet-critical dependencies must resolve identically in every" >&2
   echo "lockfile; align the version requirements across the root and backend" >&2
   echo "manifests, then run utils/sync-lockfiles.sh. See utils/check-lockstep.sh." >&2
+fi
+
+if [[ "$db_dump_fail" -ne 0 ]]; then
+  echo "" >&2
+  echo "The release builders and the lockfiles must have the same $DB_DUMP_CRATE" >&2
+  echo "version. Change the files of DB_DUMP_PINS together with the dependency." >&2
+  echo "Then check the archive hash and the tar block numbers in" >&2
+  echo "tools/db-dump/distribute.sh. See utils/check-lockstep.sh." >&2
+fi
+
+if [[ "$fail" -ne 0 || "$db_dump_fail" -ne 0 ]]; then
   exit 1
 fi
 
-echo "Lockstep OK: ${#lockstep_crates[@]} crates + ${#PACKAGES[@]} package versions consistent across ${#LOCKFILES[@]} lockfiles."
+echo "Lockstep OK: ${#lockstep_crates[@]} crates + ${#PACKAGES[@]} package versions consistent across ${#LOCKFILES[@]} lockfiles; ${#DB_DUMP_PINS[@]} $DB_DUMP_CRATE pins equal to the lockfiles."
