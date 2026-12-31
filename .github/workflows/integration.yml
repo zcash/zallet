@@ -128,17 +128,47 @@ jobs:
           # full installation permissions.
           permission-contents: write
 
-      # Not honoured for a fork: its author controls the pull request body and
-      # could change it after the commit was approved.
+      # The body is read from the event payload. It is the body of the
+      # triggering pull request at event time. A later edit of the body is read
+      # at the next event. A re-run has the same payload.
+      #
+      # The body can contain one line of the form `ZIT-Revision: <ref>`. The ref
+      # starts with a letter or a digit. After that, it can contain letters,
+      # digits, `.`, `_`, `/`, and `-` only. The step fails on any other line
+      # that starts with `ZIT-Revision:`, and on a second such line. Without
+      # the line, the output is empty.
+      #
+      # Not honoured for a fork: its author controls the pull request body, and
+      # the approval is for the commit only.
       - name: Get requested test branch, if any
         id: test-branch
         if: github.event_name == 'pull_request'
         env:
-          GH_TOKEN: ${{ github.token }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          # In the C locale, the ranges of the pattern below are ASCII only.
+          LC_ALL: C
         run: |
-          TEST_SHA=$(gh pr -R zcash/zallet list --search "${HEAD_SHA}" --json body | jq '.[0].body' | sed '/[^ ]ZIT-Revision/!d' | sed -E 's/.*ZIT-Revision: ([^\\]*)\\.*/\1/')
-          echo "test_sha=${TEST_SHA}" >> $GITHUB_OUTPUT
+          LINE_PATTERN='^ZIT-Revision: ([A-Za-z0-9][A-Za-z0-9._/-]*)$'
+          LINE_COUNT=0
+          TEST_SHA=''
+          while IFS= read -r LINE; do
+            # A body from the web editor has CRLF line ends.
+            LINE="${LINE%$'\r'}"
+            if [[ "${LINE}" != 'ZIT-Revision:'* ]]; then
+              continue
+            fi
+            LINE_COUNT=$((LINE_COUNT + 1))
+            if ! [[ "${LINE}" =~ ${LINE_PATTERN} ]]; then
+              echo "::error::The ZIT-Revision line of the pull request body is not valid. Use 'ZIT-Revision: <ref>'. The ref starts with a letter or a digit. After that, it has only letters, digits, '.', '_', '/', and '-'."
+              exit 1
+            fi
+            TEST_SHA="${BASH_REMATCH[1]}"
+          done <<< "${PR_BODY}"
+          if [[ "${LINE_COUNT}" -gt 1 ]]; then
+            echo "::error::The pull request body has more than one ZIT-Revision line."
+            exit 1
+          fi
+          echo "test_sha=${TEST_SHA}" >> "${GITHUB_OUTPUT}"
 
       - name: Trigger integration tests
         env:
@@ -152,9 +182,12 @@ jobs:
           # superseded run: the PR number for pull requests, otherwise the
           # branch name (e.g. `main`).
           SOURCE_REF: ${{ github.event.pull_request.number && format('pr-{0}', github.event.pull_request.number) || github.ref_name }}
+        # With `--raw-field`, each value is a literal string. With `--field`, a
+        # value that starts with `@` is the name of a file to read. With
+        # `--field`, a value such as `true` or `123` also has a non-string type.
         run: >
           gh api repos/zcash/integration-tests/dispatches
-          --field event_type="zallet-interop-request"
-          --field client_payload[sha]="${SHA}"
-          --field client_payload[test_sha]="${TEST_SHA}"
-          --field client_payload[source_ref]="${SOURCE_REF}"
+          --raw-field event_type="zallet-interop-request"
+          --raw-field client_payload[sha]="${SHA}"
+          --raw-field client_payload[test_sha]="${TEST_SHA}"
+          --raw-field client_payload[source_ref]="${SOURCE_REF}"
