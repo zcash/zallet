@@ -6,6 +6,8 @@ on:
       - zallet-core/src/**
       - tools/proofs/**
       - Cargo.lock
+      - Cargo.toml
+      - rust-toolchain.toml
       - .github/workflows/proofs.yml
   push:
     branches: main
