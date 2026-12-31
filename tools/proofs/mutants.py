@@ -38,7 +38,10 @@ def included_files():
 
 
 def run(command, cwd):
-    """Return "pass", "fail", "timeout" or "build error"."""
+    """Return "pass", "fail", "timeout" or "build error".
+
+    Each result needs its own evidence in the output. A crash of a tool is not a result.
+    """
     process = subprocess.Popen(
         command,
         cwd=cwd,
@@ -58,9 +61,13 @@ def run(command, cwd):
         raise RuntimeError(f"no new build of the proofs in {cwd}:\n{output[-4000:]}")
     if process.returncode == 0:
         return "pass"
-    if "could not compile" in output or "Failed to execute cargo" in output:
+    # `cargo test` prints the first text, and Kani prints the second one for each assertion.
+    if "test result: FAILED" in output or "Failed Checks: " in output:
+        return "fail"
+    compiler_crash = re.search("internal compiler error|panicked", output)
+    if "could not compile `proofs`" in output and not compiler_crash:
         return "build error"
-    return "fail"
+    raise RuntimeError(f"no result of {command} in {cwd}:\n{output[-4000:]}")
 
 
 def check(tree, module):
