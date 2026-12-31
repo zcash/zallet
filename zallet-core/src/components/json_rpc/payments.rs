@@ -59,10 +59,12 @@ use super::{
 mod action_limit;
 mod dust;
 mod privacy;
+mod transparent_outputs;
 
 use dust::TRANSPARENT_DUST_THRESHOLD;
 pub(super) use privacy::{IncompatiblePrivacyPolicy, PrivacyPolicy, all_shielded_pools};
 use privacy::{StepFlows, TransparentInputs};
+use transparent_outputs::{RecordedSource, TransparentOutputError, account_for_outputs};
 
 // `deny_unknown_fields` matches `zcashd`, which rejects unknown keys in the
 // amounts objects. Silently ignoring them is dangerous for a payment API: a
@@ -1776,28 +1778,6 @@ pub(crate) fn legacy_pool_account(wallet: &DbConnection) -> Result<Account, Lega
     Err(LegacyPoolError::NotFound(legacy_seed_fp))
 }
 
-/// Why a transparent output of a built transaction failed verification against the
-/// account's seed-derived key material.
-#[derive(Debug, PartialEq, Eq)]
-pub(super) enum TransparentOutputError<E> {
-    /// The output's script does not have a recognizable transparent address form.
-    UnrecognizedScript { vout: usize },
-    /// The wallet has no derivation record for the output's address.
-    UnknownAddress(TransparentAddress),
-    /// The wallet's record for the output's address does not claim derivation from the
-    /// account key.
-    NotDerived(TransparentAddress),
-    /// Re-derivation at the recorded derivation path does not reproduce the output's
-    /// address.
-    DerivationMismatch(TransparentAddress),
-    /// The account key has no transparent component to derive from.
-    NoTransparentKey(TransparentAddress),
-    /// A requested payment output is absent from the transaction.
-    MissingPayment(TransparentAddress),
-    /// The derivation-record lookup failed.
-    Lookup(E),
-}
-
 /// Checks that every transparent output of a built transaction is accounted for.
 ///
 /// Shielded outputs are constructed in-process from the spending key material passed to
@@ -1813,58 +1793,37 @@ pub(super) enum TransparentOutputError<E> {
 /// requested recipient is as unaccountable as one that pays an unrecognized output.
 pub(super) fn check_transparent_outputs<E>(
     outputs: impl IntoIterator<Item = (Option<TransparentAddress>, Zatoshis)>,
-    mut expected_payments: Vec<(TransparentAddress, Zatoshis)>,
+    expected_payments: Vec<(TransparentAddress, Zatoshis)>,
     account_pubkey: Option<&AccountPubKey>,
     mut address_source: impl FnMut(&TransparentAddress) -> Result<Option<TransparentAddressSource>, E>,
-) -> Result<(), TransparentOutputError<E>> {
-    for (vout, (addr, value)) in outputs.into_iter().enumerate() {
-        let addr = addr.ok_or(TransparentOutputError::UnrecognizedScript { vout })?;
-
-        if let Some(index) = expected_payments
-            .iter()
-            .position(|(expected_addr, expected_value)| {
-                *expected_addr == addr && *expected_value == value
-            })
-        {
-            expected_payments.swap_remove(index);
-            continue;
+) -> Result<(), TransparentOutputError<TransparentAddress, E>> {
+    let derive_address = account_pubkey.map(|key| {
+        move |(scope, address_index)| {
+            key.derive_address_pubkey(scope, address_index)
+                .ok()
+                .map(|pubkey| TransparentAddress::from_pubkey(&pubkey))
         }
+    });
 
-        match address_source(&addr).map_err(TransparentOutputError::Lookup)? {
-            None => return Err(TransparentOutputError::UnknownAddress(addr)),
-            Some(TransparentAddressSource::Derived {
+    account_for_outputs(outputs, expected_payments, derive_address, |addr| {
+        Ok(address_source(addr)?.map(|source| match source {
+            TransparentAddressSource::Derived {
                 scope,
                 address_index,
-            }) => {
-                let derived = account_pubkey
-                    .ok_or(TransparentOutputError::NoTransparentKey(addr))?
-                    .derive_address_pubkey(scope, address_index)
-                    .map_err(|_| TransparentOutputError::DerivationMismatch(addr))?;
-                if TransparentAddress::from_pubkey(&derived) != addr {
-                    return Err(TransparentOutputError::DerivationMismatch(addr));
-                }
-            }
+            } => RecordedSource::Derived((scope, address_index)),
             // Neither a ZIP 48 P2SH multisig address nor a post-quantum receiver is
             // derived from the account's single transparent key, so neither can be tied
             // to that key.
-            Some(
-                TransparentAddressSource::Zip48 { .. } | TransparentAddressSource::PqP2sh { .. },
-            ) => {
-                return Err(TransparentOutputError::NotDerived(addr));
+            TransparentAddressSource::Zip48 { .. } | TransparentAddressSource::PqP2sh { .. } => {
+                RecordedSource::NotDerived
             }
             // Sources without derivation information (standalone imported keys) cannot be
             // tied to the account key. Change and ephemeral outputs are always derived, so
             // fail closed.
             #[cfg(feature = "transparent-key-import")]
-            Some(_) => return Err(TransparentOutputError::NotDerived(addr)),
-        }
-    }
-
-    if let Some((addr, _)) = expected_payments.first() {
-        return Err(TransparentOutputError::MissingPayment(*addr));
-    }
-
-    Ok(())
+            _ => RecordedSource::NotDerived,
+        }))
+    })
 }
 
 /// The transparent (address, amount) pairs that the given proposal explicitly pays to
@@ -2141,7 +2100,7 @@ mod transparent_output_tests {
     use zcash_client_backend::wallet::TransparentAddressSource;
     use zcash_keys::keys::UnifiedSpendingKey;
     use zcash_keys::keys::transparent::{
-        AccountPubKey, NonHardenedChildIndex, TransparentKeyScope,
+        AccountPubKey, NonHardenedChildIndex, TransparentKeyScope, pq::PqKeyIndex,
     };
     use zcash_protocol::{
         consensus,
@@ -2427,6 +2386,39 @@ mod transparent_output_tests {
                     claims(scope, index),
                 ),
                 Err(TransparentOutputError::NoTransparentKey(addr)),
+            );
+        }
+    }
+
+    /// A record that does not claim derivation from the account key vouches for nothing. The
+    /// address here is the account's own, so only the kind of the record causes the refusal.
+    #[test]
+    fn output_with_underived_source_rejected() {
+        let index = NonHardenedChildIndex::ZERO;
+        let key = account_pubkey_from(&[7; 32], 0).expect("the seed is valid");
+        let addr = derived_addr(&key, TransparentKeyScope::EXTERNAL, index)
+            .expect("the path has an address");
+
+        for source in [
+            TransparentAddressSource::Zip48 {
+                scope: zip32::Scope::External,
+                address_index: index,
+            },
+            TransparentAddressSource::PqP2sh {
+                key_index: PqKeyIndex::ZERO,
+            },
+            #[cfg(feature = "transparent-key-import")]
+            TransparentAddressSource::StandaloneAddress,
+        ] {
+            assert_eq!(
+                check_transparent_outputs::<Infallible>(
+                    [(Some(addr), Zatoshis::ZERO)],
+                    vec![],
+                    Some(&key),
+                    |_| Ok(Some(source.clone())),
+                ),
+                Err(TransparentOutputError::NotDerived(addr)),
+                "{source:?}",
             );
         }
     }
