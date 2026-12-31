@@ -24,6 +24,9 @@ Levels:
 | PP-5 | The reported policy is the strictest one that is accepted | `required_privacy_policy` | `required_policy` | `the_reported_policy_is_the_strictest_sufficient_one` | Proved |
 | PP-6 | A crossing is reported exactly when value can enter a pool from a different pool | `shielded_pool_crossed_into` | `shielded_pool_crossed_into`, `all_shielded_pools` | `a_crossing_is_reported_exactly_when_two_pools_differ` | Proved |
 | PP-7 | Each policy has one name, and the name parses to the same policy | `z_sendmany` parameter `privacyPolicy` | `from`, `fmt`, `from_str` | `names_round_trip` | Exhaustive |
+| PF-1 | Each fact about a step is true exactly when the inputs and the outputs of the step make it true | `StepFlows` fields | `flows` | `the_facts_are_those_of_the_step` | Exhaustive |
+| SD-1 | A proposal is refused exactly when NU8 is active and one of its steps has a Sapling output and an input from outside the Sapling pool | `check_sapling_pool_deposit` | `breaks_sapling_deposit_rule`, `deposits_into_sapling` | `a_deposit_into_sapling_is_refused_exactly_from_nu8` | Exhaustive |
+| SD-2 | From NU8, an accepted step adds no value to the Sapling pool | ZIP 219 | `breaks_sapling_deposit_rule`, `deposits_into_sapling` | `an_accepted_step_adds_no_value_to_sapling` | Proved |
 | DU-1 | A transparent output is refused exactly when the node calls it dust | `Output::is_dust` in Zebra, `CTxOut::GetDustThreshold` in `zcashd` | `transparent_dust_threshold` | `the_threshold_is_the_node_rule` | Proved |
 | AL-1 | The action limit is exceeded exactly when one side of the bundle exceeds it | `check_shielded_action_limits` | `exceeded` | `the_limit_applies_to_each_side` | Proved |
 | SB-1 | The scan covers exactly the blocks of the range that are below the boundary | `clamp_to_boundary` | `clamp_to_boundary` | `the_scan_stops_at_the_boundary` | Proved |
@@ -35,8 +38,19 @@ Levels:
 ## Limits
 
 - PP-4 and PP-5 examine proposals of at most three steps.
-- PP-3 starts from the facts in `StepFlows`. The function `step_flows` in `payments.rs` reads
-  these facts from a proposal. It has unit tests and no proof.
+- PF-1 and SD-1 examine each step with at most three transparent inputs, three notes, two
+  payments and two change outputs. The code is generic over the receivers, thus it can only
+  compare them. SD-1 also examines combinations of at most three steps.
+- PF-1 has the transparent inputs that a step spends from the chain. The facts do not tell that
+  a step spends an output of a prior step, as the second step of a payment to a TEX address
+  does.
+- SD-2 examines one step with two notes, two payments, one change output, at most one
+  transparent input and at most one input from a prior step. It assumes that the outputs of a
+  step are not worth more than its inputs. `Step::from_parts` in `zcash_client_backend` checks
+  this.
+- PF-1, SD-1 and SD-2 start from the pools in `StepPools`. The function `step_pools` in
+  `payments.rs` reads them from a proposal. `check_sapling_pool_deposit` reads whether NU8 is
+  active at the target height. Both have unit tests and no proof.
 - SB-1 examines ranges that have a block. For an empty range, `clamp_to_boundary` returns
   `Break` also when no boundary is set.
 - FP-1 examines at most 17 pending zeros. With more zeros, each mantissa other than zero is

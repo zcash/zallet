@@ -5,7 +5,7 @@
     reason = "each build uses only the items that its proofs examine"
 )]
 #[path = "../../../zallet-core/src/components/json_rpc/payments/privacy.rs"]
-mod code;
+pub(crate) mod code;
 
 use code::PrivacyPolicy;
 
