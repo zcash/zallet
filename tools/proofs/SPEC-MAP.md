@@ -1,0 +1,55 @@
+# SPEC-MAP
+
+This file connects each rule to its code and to its proof. `check.py` compares this file with
+the source in both directions:
+
+- **Spec to code:** each rule has a proof, and each proof passes.
+- **Code to spec:** each function in the files below has a rule. `mutants.py` then changes the
+  code, and each change must break a proof.
+
+Levels:
+
+- **Proved:** Kani examined all inputs, within the limits below.
+- **Exhaustive:** a test examined each input of a finite set.
+- **Property:** a test examined random inputs.
+
+## Rules
+
+| ID | Rule | Source of the rule | Code | Proof | Level |
+| --- | --- | --- | --- | --- | --- |
+| PP-1 | `meet` allows exactly what its two policies allow together | zcash/zcash#6240, `PrivacyPolicy` variants | `meet` | `meet_is_the_union_of_permissions` | Proved |
+| PP-2 | A policy is compatible with a requirement exactly when it allows all of it | `is_compatible_with` | `is_compatible_with`, `allow_revealed_amounts`, `allow_revealed_recipients` | `compatibility_is_permission_inclusion` | Proved |
+| PP-3 | A step requires the policy that allows exactly what the step reveals | `PrivacyPolicy` and `IncompatiblePrivacyPolicy` variants | `requirement` | `a_step_requires_exactly_what_it_reveals` | Proved |
+| PP-4 | A proposal is accepted exactly when the policy allows all that it reveals | `enforce_privacy_policy` | `enforce_policy` | `enforcement_accepts_exactly_the_allowed_proposals` | Proved |
+| PP-5 | The reported policy is the strictest one that is accepted | `required_privacy_policy` | `required_policy` | `the_reported_policy_is_the_strictest_sufficient_one` | Proved |
+| PP-6 | A crossing is reported exactly when value can enter a pool from a different pool | `shielded_pool_crossed_into` | `shielded_pool_crossed_into`, `all_shielded_pools` | `a_crossing_is_reported_exactly_when_two_pools_differ` | Proved |
+| PP-7 | Each policy has one name, and the name parses to the same policy | `z_sendmany` parameter `privacyPolicy` | `from`, `fmt`, `from_str` | `names_round_trip` | Exhaustive |
+| DU-1 | A transparent output is refused exactly when the node calls it dust | `Output::is_dust` in Zebra, `CTxOut::GetDustThreshold` in `zcashd` | `transparent_dust_threshold` | `the_threshold_is_the_node_rule` | Proved |
+| AL-1 | The action limit is exceeded exactly when one side of the bundle exceeds it | `check_shielded_action_limits` | `exceeded` | `the_limit_applies_to_each_side` | Proved |
+| SB-1 | The scan covers exactly the blocks of the range that are below the boundary | `clamp_to_boundary` | `clamp_to_boundary` | `the_scan_stops_at_the_boundary` | Proved |
+| FP-1 | One more digit gives `10 * value + digit`, or a refusal | `ParseFixedPoint` in `zcashd` | `process_mantissa_digit` | `one_digit_extends_the_value_exactly` | Proved |
+| FP-2 | The parser returns the exact value or refuses, for each text of 0 to 6 characters | JSON number grammar, `ParseFixedPoint` in `zcashd` | `parse_fixed_point` | `the_parser_equals_the_model_for_each_short_text` | Exhaustive |
+| FP-3 | The parser returns the exact value or refuses, for long texts | JSON number grammar, `ParseFixedPoint` in `zcashd` | `parse_fixed_point` | `the_parser_equals_the_model_for_long_numbers`, `the_parser_equals_the_model_for_long_exponents`, `the_parser_equals_the_model_when_zeros_and_exponent_cancel` | Property |
+| FP-4 | The parser returns each amount in the format that Zallet prints | `value_from_zatoshis` | `parse_fixed_point` | `the_parser_returns_each_printed_amount` | Property |
+
+## Limits
+
+- PP-4 and PP-5 examine proposals of at most three steps.
+- PP-3 starts from the facts in `StepFlows`. The function `step_flows` in `payments.rs` reads
+  these facts from a proposal. It has unit tests and no proof.
+- SB-1 examines ranges that have a block. For an empty range, `clamp_to_boundary` returns
+  `Break` also when no boundary is set.
+- FP-1 examines at most 17 pending zeros. With more zeros, each mantissa other than zero is
+  refused.
+- FP-2 uses `x` for all characters that are not in the grammar.
+- DU-1 has a copy of the Zebra formula. The proof does not call Zebra.
+
+## Equivalent changes
+
+These changes to the code have no effect on a result. No proof can find them.
+
+- `dust.rs: replace > with ==`: the two output sizes have the same threshold.
+- `dust.rs: replace > with <`: the two output sizes have the same threshold.
+- `dust.rs: replace > with >=`: the two output sizes have the same threshold.
+- `fixed_point.rs: replace > with >= in parse_fixed_point`: an exponent of 17 digits is
+  refused with each comparison.

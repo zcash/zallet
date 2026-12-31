@@ -1,0 +1,19 @@
+[package]
+name = "proofs"
+version = "0.1.0"
+authors.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+license.workspace = true
+publish = false
+description = "Kani proofs of the pure decisions in zallet-core"
+
+[dependencies]
+zcash_protocol.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)'] }
