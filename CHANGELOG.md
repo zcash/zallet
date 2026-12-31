@@ -74,6 +74,10 @@ be considered breaking changes.
   When the bundled utility is absent on Linux, the command now prints a warning
   with the expected path before it uses the build-time copy or `PATH`.
   Errors from the lookup of the utility now contain the path.
+- A JSON-RPC client that has the RPC credentials can no longer stop Zallet with a
+  crafted request. A deeply nested value in a request, such as the `amount` of a
+  `z_sendmany` recipient, could overflow the stack (RUSTSEC-2026-0650). Such a
+  request now gets an error.
 
 ## [0.1.0-beta.6] - 2026-12-30
 
