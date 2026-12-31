@@ -74,6 +74,8 @@ be considered breaking changes.
   When the bundled utility is absent on Linux, the command now prints a warning
   with the expected path before it uses the build-time copy or `PATH`.
   Errors from the lookup of the utility now contain the path.
+- The JSON-RPC server now closes an HTTP/2 connection that sends too many small
+  data frames (RUSTSEC-2026-0258). Before, it accepted them without a limit.
 - A JSON-RPC client that has the RPC credentials can no longer stop Zallet with a
   crafted request. A deeply nested value in a request, such as the `amount` of a
   `z_sendmany` recipient, could overflow the stack (RUSTSEC-2026-0650). Such a

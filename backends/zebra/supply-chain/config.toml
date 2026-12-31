@@ -589,7 +589,7 @@ version = "0.20.4"
 criteria = "safe-to-deploy"
 
 [[exemptions.h2]]
-version = "0.4.15"
+version = "0.4.17"
 criteria = "safe-to-deploy"
 
 [[exemptions.halo2_legacy_pdqsort]]
