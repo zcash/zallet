@@ -117,9 +117,11 @@ Record, at backup time, for each account (all visible in the output of the
 - the **seed fingerprint** (`seedfp`) identifying which mnemonic it derives
   from,
 - the **ZIP 32 account index**,
-- the account **name**, and
+- the account **name**,
 - the **birthday height** (recovery scans the chain from this height; an
-  earlier guess works but slows recovery down).
+  earlier guess works but slows recovery down), and
+- the **key mode** (`pq_key_mode`), if `z_listaccounts` reports one for the
+  account (see [the key mode rule](#the-key-mode-rule)).
 
 ## Restoring
 
@@ -152,3 +154,19 @@ material.
 Anything a mnemonic does not cover — imported spending keys, imported
 addresses and viewing keys — is **not** recovered by this path, and must be
 re-imported from its original source if you still have it.
+
+#### The key mode rule
+
+A restore of the
+[post-quantum transparent keys](../concepts/accounts.md#post-quantum-transparent-keys-and-the-key-mode)
+of an account needs three values: the mnemonic phrase, the ZIP 32 account
+index and the key mode. For each key mode, a different key and a different
+address are derived from the phrase and the account index. After a restore in
+the wrong key mode, the wallet watches a different address and finds no funds.
+
+`z_recoveraccounts` has no parameter for the key mode, because Zallet supports
+the `regular` mode only. Zallet cannot restore keys of the `high_volume` mode
+from a mnemonic. `z_recoveraccounts` does not restore post-quantum transparent
+keys yet ([#1040]).
+
+[#1040]: https://github.com/zcash/zallet/issues/1040

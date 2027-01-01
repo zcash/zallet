@@ -26,6 +26,17 @@ be considered breaking changes.
 
 ## [Unreleased]
 
+### Added
+
+- `z_listaccounts` and `z_getaccount` report a new `pq_key_mode` field for an
+  account that has a post-quantum transparent key (ZIP 333). Its value is the
+  key mode that the wallet database records for the account: `regular` or
+  `high_volume` (ZIP 274). The field is omitted for an account without such a
+  key. Zallet makes no such key yet (#1040), and it supports the `regular`
+  mode only. A restore of these keys needs the mnemonic phrase, the ZIP 32
+  account index and the key mode. Record `pq_key_mode` with the other recovery
+  metadata (#1039).
+
 ### Changed
 
 - The first sync of a wallet, and the recovery of its history, take less time.
