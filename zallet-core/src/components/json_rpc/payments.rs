@@ -8,7 +8,10 @@ use schemars::JsonSchema;
 use secrecy::ExposeSecret;
 use serde::{Deserialize, Serialize};
 use transparent::address::TransparentAddress;
-use zcash_address::{ZcashAddress, unified};
+use zcash_address::{
+    ZcashAddress,
+    unified::{self, PqP2shReceiver},
+};
 use zcash_client_backend::{
     data_api::{
         Account as _, AccountPurpose, AccountSource, WalletRead, Zip32Derivation,
@@ -27,7 +30,7 @@ use zcash_client_backend::{
     zip321::{Payment, TransactionRequest},
 };
 use zcash_client_sqlite::{AccountUuid, ReceivedNoteId, wallet::Account};
-use zcash_keys::keys::transparent::AccountPubKey;
+use zcash_keys::keys::transparent::{AccountPubKey, pq::output_receiver};
 use zcash_keys::{
     address::{Address, TransparentReceiver, UnifiedAddress},
     keys::{UnifiedFullViewingKey, UnifiedSpendingKey},
@@ -328,11 +331,11 @@ pub(super) fn propose_and_check(
                 }
             }
             Ok(Address::Unified(ua)) => {
-                // Refuse before the privacy policy check, whose error would suggest
-                // weakening the policy for a payment that is refused anyway.
-                if only_pq_receiver_payable(&ua) {
+                // Input selection refuses this too, but with an error that does not name
+                // the recipient or the reason.
+                if only_pq_receiver_payable(&ua) && !pq_receivers_payable(wallet, params)? {
                     return Err(LegacyCode::InvalidParameter.with_message(fl!(
-                        "err-pq-receiver-unsupported",
+                        "err-pq-receiver-before-nu8",
                         address = payment.recipient_address().encode(),
                     )));
                 }
@@ -440,15 +443,6 @@ pub(super) fn propose_and_check(
     })?;
 
     check_sapling_pool_deposit(params, &proposal)?;
-    // `verify_transactions` checks P2PKH and P2SH outputs only, so refuse this before a
-    // transaction is built.
-    if let Some(recipient) = pq_receiver_payment(params, &proposal) {
-        return Err(LegacyCode::InvalidParameter.with_message(fl!(
-            "err-pq-receiver-unsupported",
-            address = recipient.encode(),
-        )));
-    }
-
     enforce_privacy_policy(&proposal, privacy_policy)?;
 
     let actions_limit = APP.config().builder.limits.orchard_actions().into();
@@ -746,29 +740,26 @@ fn only_pq_receiver_payable(ua: &UnifiedAddress) -> bool {
             .is_some_and(|receiver| !receiver.is_legacy())
 }
 
-/// Returns the recipient of the first payment in `proposal` to a post-quantum P2SH
-/// receiver, if any.
+/// Returns whether a transaction built now could pay a post-quantum P2SH receiver, which
+/// consensus allows from NU8.
 ///
-/// A unified address holds at most one transparent receiver, so a transparent-pool
-/// payment to one that holds a post-quantum P2SH receiver pays that receiver.
-fn pq_receiver_payment<'a, FeeRuleT, NoteRef>(
-    params: &Network,
-    proposal: &'a Proposal<FeeRuleT, NoteRef>,
-) -> Option<&'a ZcashAddress> {
-    proposal.steps().iter().find_map(|step| {
-        step.payment_pools()
-            .iter()
-            .find_map(|(payment_index, pool)| {
-                let payment = step.transaction_request().payments().get(payment_index)?;
-                (*pool == PoolType::Transparent
-                && matches!(
-                    Address::try_from_zcash_address(params, payment.recipient_address().clone()),
-                    Ok(Address::Unified(ua))
-                        if ua.transparent().is_some_and(|receiver| !receiver.is_legacy())
-                ))
-            .then(|| payment.recipient_address())
-            })
-    })
+/// Returns `true` when the wallet does not know the chain tip, leaving that to be
+/// reported by input selection.
+fn pq_receivers_payable(wallet: &DbConnection, params: &Network) -> RpcResult<bool> {
+    let target_height = wallet
+        .get_target_and_anchor_heights(NonZeroU32::MIN)
+        .map_err(|e| LegacyCode::Database.with_message(e.to_string()))?
+        .map(|(target_height, _)| target_height);
+    Ok(target_height.is_none_or(|height| pq_receivers_payable_at(params, height.into())))
+}
+
+/// Returns whether a transaction targeting `target_height` may pay a post-quantum P2SH
+/// receiver.
+fn pq_receivers_payable_at<P: consensus::Parameters>(
+    params: &P,
+    target_height: consensus::BlockHeight,
+) -> bool {
+    params.is_nu_active(NetworkUpgrade::Nu8, target_height)
 }
 
 pub(super) fn enforce_privacy_policy<FeeRuleT, NoteRef>(
@@ -2199,23 +2190,70 @@ pub(super) fn check_transparent_outputs<E>(
     Ok(())
 }
 
-/// The transparent (address, amount) pairs that the given proposal explicitly pays to
-/// requested recipients, one list per proposal step.
+/// Why a post-quantum output of a built transaction failed verification against the
+/// proposal.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum PqOutputError {
+    /// The post-quantum output at this position pays no requested payment.
+    Unrequested { index: usize },
+    /// A requested payment output is absent from the transaction.
+    MissingPayment(PqP2shReceiver),
+}
+
+/// Checks that the post-quantum outputs of a built transaction are exactly the requested
+/// payments to post-quantum P2SH receivers.
+///
+/// Each output must match one of `expected_payments` by receiver and value, consuming
+/// it, and all of `expected_payments` must be consumed. Unlike
+/// [`check_transparent_outputs`], an output that matches no payment is never accepted as
+/// the account's own: a transaction sends change to a post-quantum receiver only when it
+/// spends post-quantum coins, which Zallet does not do.
+pub(super) fn check_pq_outputs(
+    outputs: impl IntoIterator<Item = (PqP2shReceiver, Zatoshis)>,
+    mut expected_payments: Vec<(PqP2shReceiver, Zatoshis)>,
+) -> Result<(), PqOutputError> {
+    for (index, output) in outputs.into_iter().enumerate() {
+        let position = expected_payments
+            .iter()
+            .position(|expected| *expected == output)
+            .ok_or(PqOutputError::Unrequested { index })?;
+        expected_payments.swap_remove(position);
+    }
+
+    match expected_payments.first() {
+        Some((receiver, _)) => Err(PqOutputError::MissingPayment(*receiver)),
+        None => Ok(()),
+    }
+}
+
+/// The payments that a proposal step makes through the transparent pool to requested
+/// recipients.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct TransparentPayments {
+    /// Payments to P2PKH and P2SH addresses, which are paid with legacy outputs.
+    legacy: Vec<(TransparentAddress, Zatoshis)>,
+    /// Payments to post-quantum P2SH receivers, which are paid with post-quantum outputs.
+    pq: Vec<(PqP2shReceiver, Zatoshis)>,
+}
+
+/// The transparent-pool payments that the given proposal explicitly makes to requested
+/// recipients, one entry per proposal step.
 ///
 /// Transparent-pool payments resolve to the receiver the transaction builder pays: a
-/// unified address's transparent receiver, a bare transparent address, or the P2PKH
-/// address underlying a TEX address. Ephemeral (ZIP 320) intermediate outputs are not
+/// unified address's transparent receiver (a P2PKH or P2SH address, or a post-quantum
+/// P2SH receiver), a bare transparent address, or the P2PKH address underlying a TEX
+/// address. Ephemeral (ZIP 320) intermediate outputs are not
 /// payments — they appear in a step's proposed change and must instead verify as
 /// wallet-derived.
 fn proposed_transparent_payments<FeeRuleT, NoteRef>(
     params: &Network,
     proposal: &Proposal<FeeRuleT, NoteRef>,
-) -> RpcResult<Vec<Vec<(TransparentAddress, Zatoshis)>>> {
+) -> RpcResult<Vec<TransparentPayments>> {
     proposal
         .steps()
         .iter()
         .map(|step| {
-            let mut payments = vec![];
+            let mut payments = TransparentPayments::default();
             for (payment_index, pool) in step.payment_pools() {
                 if pool == &PoolType::Transparent {
                     let payment = step
@@ -2231,29 +2269,35 @@ fn proposed_transparent_payments<FeeRuleT, NoteRef>(
                         LegacyCode::Wallet
                             .with_static("Internal error: proposal step payment has no amount.")
                     })?;
-                    let addr = match Address::try_from_zcash_address(
+                    match Address::try_from_zcash_address(
                         params,
                         payment.recipient_address().clone(),
                     ) {
-                        Ok(Address::Transparent(addr)) => addr,
-                        Ok(Address::Tex(data)) => TransparentAddress::PublicKeyHash(data),
-                        Ok(Address::Unified(ua)) => *ua
-                            .transparent()
-                            .and_then(|receiver| receiver.legacy())
-                            .ok_or_else(|| {
-                                LegacyCode::Wallet.with_static(
+                        Ok(Address::Transparent(addr)) => payments.legacy.push((addr, value)),
+                        Ok(Address::Tex(data)) => payments
+                            .legacy
+                            .push((TransparentAddress::PublicKeyHash(data), value)),
+                        Ok(Address::Unified(ua)) => match ua.transparent() {
+                            Some(TransparentReceiver::Legacy(addr)) => {
+                                payments.legacy.push((*addr, value))
+                            }
+                            Some(TransparentReceiver::PqP2sh(receiver)) => {
+                                payments.pq.push((*receiver, value))
+                            }
+                            None => {
+                                return Err(LegacyCode::Wallet.with_static(
                                     "Internal error: transparent-pool payment to a unified \
-                                     address without a P2PKH or P2SH receiver.",
-                                )
-                            })?,
+                                     address without a transparent receiver.",
+                                ));
+                            }
+                        },
                         Ok(Address::Sapling(_)) | Err(_) => {
                             return Err(LegacyCode::Wallet.with_static(
                                 "Internal error: transparent-pool payment to a non-transparent \
                                  address.",
                             ));
                         }
-                    };
-                    payments.push((addr, value));
+                    }
                 }
             }
             Ok(payments)
@@ -2264,10 +2308,12 @@ fn proposed_transparent_payments<FeeRuleT, NoteRef>(
 /// Reads the built transactions from the wallet and verifies their transparent outputs
 /// against the proposal and the key material of the spending key that signed them.
 ///
-/// A transaction containing a transparent output that verifies neither as a payment
+/// A transaction containing a P2PKH or P2SH output that verifies neither as a payment
 /// requested by the proposal nor as an address derived from `ufvk` (see
-/// [`check_transparent_outputs`]) is rejected rather than returned for broadcast. `ufvk`
-/// must be derived from that spending key, not read from the database.
+/// [`check_transparent_outputs`]), or a post-quantum output that is not a payment
+/// requested by the proposal (see [`check_pq_outputs`]), is rejected rather than returned
+/// for broadcast. `ufvk` must be derived from that spending key, not read from the
+/// database.
 ///
 /// This is the database half of sending: it is synchronous, so the caller's pooled
 /// connection cannot be held across an await here. Release that connection before the
@@ -2301,15 +2347,27 @@ pub(super) fn verify_transactions<FeeRuleT, NoteRef>(
                     .with_message(format!("Wallet does not contain transaction {txid}"))
             })?;
 
-        // `check_transparent_outputs` accounts for P2PKH and P2SH outputs only.
-        if tx
+        let pq_outputs = tx
             .transparent_bundle()
-            .is_some_and(|bundle| !bundle.pq_outputs().is_empty())
-        {
-            return Err(LegacyCode::Wallet.with_static(
-                "Internal error: built transaction has a post-quantum transparent output.",
-            ));
-        }
+            .map(|bundle| {
+                bundle
+                    .pq_outputs()
+                    .iter()
+                    .map(|output| (output_receiver(output), output.value()))
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default();
+
+        check_pq_outputs(pq_outputs, expected.pq).map_err(|e| match e {
+            PqOutputError::Unrequested { index } => LegacyCode::Wallet.with_message(fl!(
+                "err-transparent-output-not-wallet-derived",
+                output = format!("post-quantum output index {index}"),
+            )),
+            PqOutputError::MissingPayment(receiver) => LegacyCode::Wallet.with_message(fl!(
+                "err-transparent-payment-missing",
+                address = Address::from(TransparentReceiver::PqP2sh(receiver)).encode(&params),
+            )),
+        })?;
 
         let outputs = tx
             .transparent_bundle()
@@ -2322,7 +2380,7 @@ pub(super) fn verify_transactions<FeeRuleT, NoteRef>(
             })
             .unwrap_or_default();
 
-        check_transparent_outputs(outputs, expected, ufvk.p2pkh(), |addr| {
+        check_transparent_outputs(outputs, expected.legacy, ufvk.p2pkh(), |addr| {
             wallet
                 .get_transparent_address_metadata(account_id, &TransparentReceiver::Legacy(*addr))
                 .map(|meta| meta.map(|m| m.source().clone()))
@@ -3334,11 +3392,12 @@ mod proposal_policy_tests {
     }
 
     proptest! {
-        /// A payment is reported as paying a post-quantum P2SH receiver exactly when it
-        /// is paid from the transparent pool to a recipient whose transparent receiver is
-        /// one, whatever its commitment.
+        /// A transparent-pool payment to a unified address is expected as a post-quantum
+        /// output exactly when the address's transparent receiver is a post-quantum P2SH
+        /// receiver, and as a P2PKH or P2SH output otherwise. A payment from a shielded
+        /// pool is expected as neither.
         #[test]
-        fn pq_receiver_payments_are_detected(
+        fn transparent_payments_follow_the_transparent_receiver(
             commitment in any::<[u8; 32]>(),
             orchard_sk in any::<[u8; 32]>(),
             p2pkh in any::<[u8; 20]>(),
@@ -3363,39 +3422,50 @@ mod proposal_policy_tests {
             let orchard_and_pq = Address::Unified(Box::new(
                 UnifiedAddress::from_pq_p2sh_receiver(Some(orchard), pq_receiver, None, None),
             ));
-            let legacy = Address::Transparent(TransparentAddress::PublicKeyHash(p2pkh));
+            let p2pkh = TransparentAddress::PublicKeyHash(p2pkh);
+            let p2sh = TransparentAddress::ScriptHash(p2sh);
             let ua_legacy_p2sh = Address::Unified(Box::new(
-                UnifiedAddress::from_receivers(
-                    Some(orchard),
-                    None,
-                    Some(TransparentAddress::ScriptHash(p2sh)),
-                    None,
-                    None,
-                )
-                .expect("a receiver set with a shielded receiver is valid"),
+                UnifiedAddress::from_receivers(Some(orchard), None, Some(p2sh), None, None)
+                    .expect("a receiver set with a shielded receiver is valid"),
             ));
             let orchard_pool = PoolType::Shielded(ShieldedPool::Orchard);
+            let value = Zatoshis::const_from_u64(amount);
 
-            let detected = |recipient: Address, pool| {
-                let proposal = payment_proposal(&params, recipient.clone(), pool, amount);
-                pq_receiver_payment(&params, &proposal).cloned()
+            let expected = |recipient: Address, pool| {
+                let proposal = payment_proposal(&params, recipient, pool, amount);
+                proposed_transparent_payments(&params, &proposal)
             };
+            let pq_payment = vec![TransparentPayments {
+                legacy: vec![],
+                pq: vec![(pq_receiver, value)],
+            }];
+            let legacy_payment = |addr| {
+                vec![TransparentPayments {
+                    legacy: vec![(addr, value)],
+                    pq: vec![],
+                }]
+            };
+            let no_payment = vec![TransparentPayments::default()];
+
+            prop_assert_eq!(expected(pq, PoolType::Transparent), Ok(pq_payment.clone()));
             prop_assert_eq!(
-                detected(pq.clone(), PoolType::Transparent),
-                Some(pq.to_zcash_address(&params))
+                expected(orchard_and_pq.clone(), PoolType::Transparent),
+                Ok(pq_payment)
+            );
+            prop_assert_eq!(expected(orchard_and_pq, orchard_pool), Ok(no_payment.clone()));
+            prop_assert_eq!(
+                expected(Address::Transparent(p2pkh), PoolType::Transparent),
+                Ok(legacy_payment(p2pkh))
             );
             prop_assert_eq!(
-                detected(orchard_and_pq.clone(), PoolType::Transparent),
-                Some(orchard_and_pq.to_zcash_address(&params))
+                expected(ua_legacy_p2sh.clone(), PoolType::Transparent),
+                Ok(legacy_payment(p2sh))
             );
-            prop_assert_eq!(detected(orchard_and_pq, orchard_pool), None);
-            prop_assert_eq!(detected(legacy, PoolType::Transparent), None);
-            prop_assert_eq!(detected(ua_legacy_p2sh.clone(), PoolType::Transparent), None);
-            prop_assert_eq!(detected(ua_legacy_p2sh, orchard_pool), None);
+            prop_assert_eq!(expected(ua_legacy_p2sh, orchard_pool), Ok(no_payment));
         }
 
-        /// A unified address is refused up front exactly when its only payable receiver
-        /// is a post-quantum P2SH receiver.
+        /// A unified address can only be paid at its post-quantum P2SH receiver exactly
+        /// when that is its only receiver.
         #[test]
         fn only_pq_receiver_payable_addresses_are_detected(
             commitment in any::<[u8; 32]>(),
@@ -3433,6 +3503,99 @@ mod proposal_policy_tests {
                 )
                 .expect("a transparent-only receiver set is valid"),
             ));
+        }
+
+        /// A post-quantum P2SH receiver is payable exactly from the NU8 activation
+        /// height, and never on a network that does not schedule NU8.
+        #[test]
+        fn pq_receivers_are_payable_from_nu8(
+            nu8_height in 2u32..1_000_000,
+            target_height in 1u32..2_000_000,
+        ) {
+            let params = regtest_with_nu8(Some(nu8_height));
+            prop_assert_eq!(
+                pq_receivers_payable_at(&params, BlockHeight::from_u32(target_height)),
+                target_height >= nu8_height
+            );
+            prop_assert!(!pq_receivers_payable_at(
+                &regtest_with_nu8(None),
+                BlockHeight::from_u32(target_height)
+            ));
+        }
+
+        /// The post-quantum outputs of a transaction verify exactly when they are the
+        /// requested payments, in any order, each paid once.
+        #[test]
+        fn pq_outputs_must_be_exactly_the_requested_payments(
+            commitments in proptest::collection::hash_set(any::<[u8; 32]>(), 2..6),
+            other_commitment in any::<[u8; 32]>(),
+            amount in 1..NOTE_VALUE,
+            rotation in any::<prop::sample::Index>(),
+        ) {
+            prop_assume!(!commitments.contains(&other_commitment));
+            let value = Zatoshis::const_from_u64(amount);
+            let other_value = (value + Zatoshis::const_from_u64(1)).expect("below MAX_MONEY");
+            let receiver =
+                |commitment| PqP2shReceiver::from_parts(PqScheme::BONSAI, commitment);
+            let payments: Vec<_> = commitments
+                .into_iter()
+                .map(|commitment| (receiver(commitment), value))
+                .collect();
+            let mut outputs = payments.clone();
+            outputs.rotate_left(rotation.index(payments.len()));
+
+            // The requested payments verify whatever their order.
+            prop_assert_eq!(check_pq_outputs(outputs.clone(), payments.clone()), Ok(()));
+            prop_assert_eq!(check_pq_outputs(vec![], vec![]), Ok(()));
+
+            // An output to a receiver that was not requested is refused.
+            let mut extra = outputs.clone();
+            extra.push((receiver(other_commitment), value));
+            prop_assert_eq!(
+                check_pq_outputs(extra, payments.clone()),
+                Err(PqOutputError::Unrequested { index: outputs.len() })
+            );
+
+            // So is one output redirected to another receiver, or with another value.
+            let mut redirected = outputs.clone();
+            redirected[0].0 = receiver(other_commitment);
+            prop_assert_eq!(
+                check_pq_outputs(redirected, payments.clone()),
+                Err(PqOutputError::Unrequested { index: 0 })
+            );
+            let mut revalued = outputs.clone();
+            revalued[0].1 = other_value;
+            prop_assert_eq!(
+                check_pq_outputs(revalued, payments.clone()),
+                Err(PqOutputError::Unrequested { index: 0 })
+            );
+
+            // A payment is not satisfied twice by paying another one twice.
+            let mut repeated = outputs.clone();
+            repeated[1] = repeated[0];
+            prop_assert_eq!(
+                check_pq_outputs(repeated, payments.clone()),
+                Err(PqOutputError::Unrequested { index: 1 })
+            );
+
+            // Two equal payments need two outputs.
+            let twice = vec![payments[0], payments[0]];
+            prop_assert_eq!(check_pq_outputs(twice.clone(), twice.clone()), Ok(()));
+            prop_assert_eq!(
+                check_pq_outputs(vec![payments[0]], twice),
+                Err(PqOutputError::MissingPayment(payments[0].0))
+            );
+
+            // A requested payment that the transaction lacks is refused.
+            let dropped = outputs[1..].to_vec();
+            prop_assert_eq!(
+                check_pq_outputs(dropped, payments.clone()),
+                Err(PqOutputError::MissingPayment(outputs[0].0))
+            );
+            prop_assert_eq!(
+                check_pq_outputs(vec![], vec![payments[0]]),
+                Err(PqOutputError::MissingPayment(payments[0].0))
+            );
         }
     }
 
