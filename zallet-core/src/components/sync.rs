@@ -44,11 +44,7 @@ use futures::{StreamExt as _, TryStreamExt as _, stream};
 use jsonrpsee::tracing::{self, debug, info, warn};
 #[cfg(not(feature = "spend-index"))]
 use std::ops::Range;
-use tokio::{
-    sync::Notify,
-    task::{AbortHandle, JoinHandle},
-    time,
-};
+use tokio::{sync::Notify, task::AbortHandle, time};
 #[cfg(not(feature = "spend-index"))]
 use zcash_client_backend::data_api::{
     CoinbaseFilter, InputSource, TransactionsInvolvingAddress,
@@ -1270,9 +1266,9 @@ async fn recover_history<C: Chain>(
 /// Dropping this value stops the work.
 struct RecoverAhead<V> {
     /// The scan of the next batch.
-    scan: Option<ScanAhead>,
+    scan: Option<Stage<(steps::ScannedRange, steps::ScanContext)>>,
     /// The fetch of the batch after the next one.
-    fetch: Option<StageHandle<steps::FetchedRange<V>>>,
+    fetch: Option<Stage<steps::FetchedRange<V>>>,
 }
 
 impl<V> Default for RecoverAhead<V> {
@@ -1284,31 +1280,14 @@ impl<V> Default for RecoverAhead<V> {
     }
 }
 
-struct ScanAhead {
-    /// The state that must not change before the result is stored.
-    external: steps::ExternalState,
-    task: StageHandle<(steps::ScannedRange, steps::ScanContext)>,
-}
+type Stage<T> = AbortOnDrop<Result<T, SyncError>>;
 
-/// A task that stops when this handle is dropped.
-struct StageHandle<T>(JoinHandle<Result<T, SyncError>>);
-
-impl<T: Send + 'static> StageHandle<T> {
-    fn spawn(stage: impl Future<Output = Result<T, SyncError>> + Send + 'static) -> Self {
-        Self(crate::spawn!("Recover ahead", stage))
-    }
-
-    async fn finish(mut self) -> Result<T, SyncError> {
-        (&mut self.0)
-            .await
-            .map_err(|e| SyncError::Chain(ChainError::backend(e)))?
-    }
-}
-
-impl<T> Drop for StageHandle<T> {
-    fn drop(&mut self) {
-        self.0.abort();
-    }
+/// Waits for the result of `stage`.
+async fn finish<T: Send + 'static>(stage: Stage<T>) -> Result<T, SyncError> {
+    stage
+        .join()
+        .await
+        .map_err(|e| SyncError::Chain(ChainError::backend(e)))?
 }
 
 /// Starts to fetch a batch of blocks.
@@ -1317,11 +1296,11 @@ fn fetch_ahead<C: Chain>(
     range: &ScanRange,
     decryptor: &WalletDecryptorHandle,
     shutdown_height: Option<BlockHeight>,
-) -> StageHandle<steps::FetchedRange<C::View>> {
+) -> Stage<steps::FetchedRange<C::View>> {
     let chain = chain.clone();
     let range = range.clone();
     let decryptor = decryptor.clone();
-    StageHandle::spawn(async move {
+    AbortOnDrop::spawn(async move {
         let chain_view = chain.snapshot().await.map_err(SyncError::Chain)?;
         steps::fetch_range(chain_view, &range, &decryptor, shutdown_height).await
     })
@@ -1331,8 +1310,8 @@ fn fetch_ahead<C: Chain>(
 ///
 /// While this function stores `range`, separate tasks scan the first range of `following` and
 /// fetch the second one. They stay in `ahead` for the next call. The stored result is the same
-/// as without these tasks. If the scan of `range` can have missed something, this function
-/// discards it and scans the batch again.
+/// as without these tasks. If a scan can have missed something, this function discards it and
+/// scans the batch again.
 #[allow(clippy::too_many_arguments)]
 async fn recover_batch<C: Chain>(
     chain: &C,
@@ -1346,48 +1325,46 @@ async fn recover_batch<C: Chain>(
 ) -> Result<ControlFlow<BlockHeight>, SyncError> {
     let start_fetch = |range: &ScanRange| fetch_ahead(chain, range, decryptor, shutdown_height);
 
-    // Taking the value also makes sure that a retry after an error scans the batch again.
+    // Taking the value also makes sure that a call after an error scans the batch again.
     let RecoverAhead { scan, mut fetch } = std::mem::take(ahead);
-    let mut scanned = None;
-    if let Some(scan) = scan {
-        let result = scan.task.finish().await?;
-        if scan.external.is_outdated(db_data)? {
-            // The decryption of the fetched blocks can have used outdated keys, too.
-            fetch = None;
-        } else {
-            scanned = Some(result);
-        }
-    }
-    let (scanned, context) = match scanned {
-        Some(scanned) => scanned,
-        None => {
-            let context = steps::ScanContext::load(db_data)?;
-            let fetched = start_fetch(range);
-            // Fetch the next batch during this scan, too.
-            fetch = following.first().map(start_fetch);
-            steps::scan_fetched(params, fetched.finish().await?, context).await?
-        }
+    let mut scanned = match scan {
+        Some(scan) => Some(finish(scan).await?),
+        None => None,
     };
-
-    if let Some(next) = following.first() {
-        let external = steps::ExternalState::of(&context);
-        let fetched = fetch.unwrap_or_else(|| start_fetch(next));
-        let params = *params;
-        let task = StageHandle::spawn(async move {
-            steps::scan_fetched(&params, fetched.finish().await?, context).await
-        });
-        *ahead = RecoverAhead {
-            scan: Some(ScanAhead { external, task }),
-            fetch: following.get(1).map(start_fetch),
+    loop {
+        let (current, context) = match scanned.take() {
+            Some(scanned) => scanned,
+            None => {
+                let context = steps::ScanContext::load(db_data)?;
+                let fetched = start_fetch(range);
+                // Fetch the next batch during this scan, too.
+                fetch = following.first().map(start_fetch);
+                steps::scan_fetched(params, finish(fetched).await?, context).await?
+            }
         };
-    }
 
-    let outcome = scanned.store(db_data);
-    if outcome.is_err() {
-        // The scan of the next batch assumes that this one is stored.
-        *ahead = RecoverAhead::default();
+        // These tasks stop if this function returns an error before it puts them in `ahead`.
+        let next = following.first().map(|next| {
+            let fetched = fetch.take().unwrap_or_else(|| start_fetch(next));
+            let params = *params;
+            RecoverAhead {
+                scan: Some(AbortOnDrop::spawn(async move {
+                    steps::scan_fetched(&params, finish(fetched).await?, context).await
+                })),
+                fetch: following.get(1).map(start_fetch),
+            }
+        });
+
+        match current.store(db_data)? {
+            steps::StoreOutcome::Stored(outcome) => {
+                *ahead = next.unwrap_or_default();
+                return Ok(outcome);
+            }
+            steps::StoreOutcome::Outdated => {
+                info!("The wallet changed during the scan of {range}, scanning it again");
+            }
+        }
     }
-    outcome
 }
 
 /// Computes the half-open block range `[start, end)` to query for a transparent-address data

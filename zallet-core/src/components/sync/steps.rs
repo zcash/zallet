@@ -187,7 +187,7 @@ pub(super) struct ExternalState {
 
 impl ExternalState {
     /// Records the state that a scan with `context` uses.
-    pub(super) fn of(context: &ScanContext) -> Self {
+    fn of(context: &ScanContext) -> Self {
         Self {
             accounts: context.accounts.clone(),
             addresses: context.addresses.clone(),
@@ -200,7 +200,10 @@ impl ExternalState {
     ///
     /// The scan can then have missed a payment or a spend. An output that is only in this state
     /// has no such effect.
-    pub(super) fn is_outdated(&self, db_data: &DbConnection) -> Result<bool, SyncError> {
+    fn is_outdated<DbT>(&self, db_data: &DbT) -> Result<bool, DbT::Error>
+    where
+        DbT: WalletRead<AccountId = AccountUuid>,
+    {
         Ok(db_data
             .get_account_ids()?
             .iter()
@@ -215,24 +218,45 @@ impl ExternalState {
 
 /// Blocks that were scanned, but are not stored yet.
 pub(super) struct ScannedRange {
-    /// The chain state before the first block, and the blocks. `None` if there was nothing to
-    /// scan.
-    scanned: Option<(ChainState, Vec<ScannedBlock<AccountUuid>>)>,
+    /// The blocks. `None` if there was nothing to scan.
+    scanned: Option<ScannedBlocks>,
     outcome: ControlFlow<BlockHeight>,
 }
 
+struct ScannedBlocks {
+    /// The chain state before the first block.
+    from_state: ChainState,
+    blocks: Vec<ScannedBlock<AccountUuid>>,
+    /// The state that the scan used.
+    external: ExternalState,
+}
+
+/// The result of [`ScannedRange::store`].
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum StoreOutcome {
+    /// The blocks are stored. This has [`ControlFlow::Break`] if the scan stopped at a
+    /// consensus-divergence height.
+    Stored(ControlFlow<BlockHeight>),
+    /// Nothing is stored, because the wallet changed during the scan. The blocks must be fetched
+    /// and scanned again.
+    Outdated,
+}
+
 impl ScannedRange {
-    /// Stores the blocks in the wallet database.
-    ///
-    /// Returns [`ControlFlow::Break`] if the scan stopped at a consensus-divergence height.
-    pub(super) fn store(
-        self,
-        db_data: &mut DbConnection,
-    ) -> Result<ControlFlow<BlockHeight>, SyncError> {
-        if let Some((from_state, blocks)) = self.scanned {
-            tokio::task::block_in_place(|| db_data.put_blocks(&from_state, blocks))?;
-        }
-        Ok(self.outcome)
+    /// Stores the blocks in the wallet database, if the scan can not have missed something.
+    pub(super) fn store(self, db_data: &mut DbConnection) -> Result<StoreOutcome, SyncError> {
+        let Some(scanned) = self.scanned else {
+            return Ok(StoreOutcome::Stored(self.outcome));
+        };
+        // The closure holds the wallet's write lock. Nothing can thus change the wallet between
+        // the check and the write.
+        db_data.with_mut(|mut db_data| {
+            if scanned.external.is_outdated(&db_data)? {
+                return Ok(StoreOutcome::Outdated);
+            }
+            db_data.put_blocks(&scanned.from_state, scanned.blocks)?;
+            Ok(StoreOutcome::Stored(self.outcome))
+        })
     }
 }
 
@@ -245,10 +269,16 @@ pub(super) async fn scan_blocks<V: ChainView>(
     decryptor: &WalletDecryptorHandle,
     shutdown_height: Option<BlockHeight>,
 ) -> Result<ControlFlow<BlockHeight>, SyncError> {
-    let context = ScanContext::load(db_data)?;
-    let fetched = fetch_range(chain_view, scan_range, decryptor, shutdown_height).await?;
-    let (scanned, _) = scan_fetched(params, fetched, context).await?;
-    scanned.store(db_data)
+    loop {
+        let context = ScanContext::load(db_data)?;
+        let fetched =
+            fetch_range(chain_view.clone(), scan_range, decryptor, shutdown_height).await?;
+        let (scanned, _) = scan_fetched(params, fetched, context).await?;
+        if let StoreOutcome::Stored(outcome) = scanned.store(db_data)? {
+            return Ok(outcome);
+        }
+        info!("The wallet changed during the scan of {scan_range}, scanning it again");
+    }
 }
 
 /// Blocks whose decryption has started.
@@ -407,6 +437,7 @@ pub(super) async fn scan_fetched<V: ChainView>(
         fetched,
         outcome,
     } = fetched;
+    let external = ExternalState::of(&context);
     let Some((from_state, batch)) = fetched else {
         let nothing = ScannedRange {
             scanned: None,
@@ -435,13 +466,9 @@ pub(super) async fn scan_fetched<V: ChainView>(
     })
     .into_iter()
     .collect::<Result<Vec<_>, _>>()?;
-    for block in &scanned {
-        context.update_with(block);
-    }
 
-    // The wallet can also receive an output and spend it in the same range. Scan the blocks with
-    // these spends again, now that the context has the outputs. The scan consumed the first copy
-    // of each block.
+    // The wallet can also receive an output and spend it in the same range. The first scan does
+    // not find these spends, and it consumed the blocks. Get the blocks with such spends again.
     let spending = spends_within_range(&scanned);
     let again = spending
         .iter()
@@ -466,20 +493,31 @@ pub(super) async fn scan_fetched<V: ChainView>(
         .try_collect::<Vec<_>>()
         .await
         .map_err(SyncError::Chain)?;
-    let rescanned = tokio::task::block_in_place(|| {
-        parallel_map(again, |(id, scanning_keys, block)| {
+    tokio::task::block_in_place(|| {
+        let again = parallel_map(again, |(id, scanning_keys, block)| {
             let (header, vtx) = full::decrypt_block(params, block, &scanning_keys);
-            scan_decrypted(params, id, (scanning_keys, header, vtx), &context)
-        })
-    });
-    for (index, block) in spending.into_iter().zip(rescanned) {
-        let block = block?;
-        context.update_with(&block);
-        scanned[index] = block;
-    }
+            (id, (scanning_keys, header, vtx))
+        });
+
+        // Update the context in the order of the blocks. When a block is scanned again, the
+        // context thus has each output from before the block that is not spent yet: the ones from
+        // before the range, and the ones from the range.
+        let mut again = spending.into_iter().zip(again).peekable();
+        for (index, block) in scanned.iter_mut().enumerate() {
+            if let Some((_, (id, contents))) = again.next_if(|(i, _)| *i == index) {
+                *block = scan_decrypted(params, id, contents, &context)?;
+            }
+            context.update_with(block);
+        }
+        Ok::<_, SyncError>(())
+    })?;
 
     let scanned = ScannedRange {
-        scanned: Some((from_state, scanned)),
+        scanned: Some(ScannedBlocks {
+            from_state,
+            blocks: scanned,
+            external,
+        }),
         outcome,
     };
     Ok((scanned, context))
@@ -536,8 +574,10 @@ fn spends_within_range(blocks: &[ScannedBlock<AccountUuid>]) -> Vec<usize> {
                 .chain(orchard.map(|nf| SpendId::Orchard(nf.to_bytes())))
                 .chain(ironwood.map(|nf| SpendId::Ironwood(nf.to_bytes())))
                 .chain(
+                    // The list also has what the wallet paid to others.
                     tx.transparent_outputs()
                         .iter()
+                        .filter(|out| out.recipient_account().is_some())
                         .map(|out| SpendId::Transparent(out.outpoint().clone())),
                 )
         })
@@ -653,14 +693,45 @@ pub(super) async fn scan_block<V: ChainView>(
 
 #[cfg(test)]
 mod tests {
-    use std::{collections::HashSet, ops::ControlFlow};
+    use std::{
+        collections::HashSet,
+        ops::{ControlFlow, Range},
+        sync::{
+            Arc,
+            atomic::{AtomicU32, Ordering},
+        },
+    };
 
+    use futures::stream::BoxStream;
     use secrecy::SecretVec;
-    use zcash_client_backend::data_api::{AccountBirthday, WalletWrite as _, chain::ChainState};
-    use zcash_protocol::consensus::BlockHeight;
+    use transparent::address::TransparentAddress;
+    use zcash_client_backend::data_api::{
+        AccountBirthday, TransactionStatus, WalletRead as _, WalletWrite as _,
+        chain::ChainState,
+        scanning::{ScanPriority, ScanRange},
+        wallet::decrypt_and_store_transaction,
+    };
+    use zcash_protocol::{
+        TxId,
+        consensus::{self, BlockHeight, BranchId},
+    };
 
-    use super::{BlockHash, DbConnection, ExternalState, ScanContext, clamp_to_boundary};
-    use crate::{components::database::Database, config::ZalletConfig};
+    use super::{
+        Block, BlockHash, BlockHeader, ChainError, ChainView, DbConnection, ExternalState,
+        OutPoint, ScanContext, ScannedRange, ScanningKeys, StoreOutcome, SyncError, Transaction,
+        clamp_to_boundary, fetch_range, scan_fetched,
+    };
+    #[cfg(feature = "spend-index")]
+    use crate::components::chain::SpendStatus;
+    use crate::{
+        components::{
+            chain::{BlockLocator, ChainBlock, ChainTx, stream_blocks_ahead},
+            database::{Database, DbHandle},
+            sync::WalletSync,
+        },
+        config::ZalletConfig,
+        task::AbortOnDrop,
+    };
 
     fn h(height: u32) -> BlockHeight {
         BlockHeight::from_u32(height)
@@ -747,7 +818,7 @@ mod tests {
 
         let context = ScanContext::load(&wallet).expect("reads the wallet");
         let unchanged = ExternalState::of(&context);
-        assert!(!unchanged.is_outdated(&wallet).expect("reads the wallet"));
+        assert!(!unchanged.is_outdated(&*wallet).expect("reads the wallet"));
 
         // Each part alone must make the state outdated.
         create_account(&mut wallet, 2);
@@ -764,14 +835,320 @@ mod tests {
         };
         assert!(
             missing_account
-                .is_outdated(&wallet)
+                .is_outdated(&*wallet)
                 .expect("reads the wallet")
         );
         assert!(
             missing_address
-                .is_outdated(&wallet)
+                .is_outdated(&*wallet)
                 .expect("reads the wallet")
         );
-        assert!(!new.is_outdated(&wallet).expect("reads the wallet"));
+        assert!(!new.is_outdated(&*wallet).expect("reads the wallet"));
+    }
+
+    /// The first height of the blocks that [`TestView`] has.
+    const FIRST: u32 = 2_000_000;
+
+    /// A chain view that has only some blocks, and counts the reads of them.
+    #[derive(Clone)]
+    struct TestView {
+        /// The serialized blocks. The first one is at [`FIRST`].
+        blocks: Arc<Vec<Vec<u8>>>,
+        reads: Arc<AtomicU32>,
+    }
+
+    impl TestView {
+        /// Makes a chain with the given transactions in each block.
+        fn new(blocks: &[&[&[u8]]]) -> Self {
+            let mut prev = [0; 32];
+            let blocks = blocks
+                .iter()
+                .enumerate()
+                .map(|(i, txs)| {
+                    let mut raw = vec![4, 0, 0, 0]; // version
+                    raw.extend_from_slice(&prev);
+                    raw.extend_from_slice(&[0; 32 * 2 + 4 + 4 + 32]); // the rest of the header
+                    raw.push(0); // empty solution
+                    raw.push(u8::try_from(txs.len() + 1).unwrap());
+                    let [a, b, c, _] = (FIRST + i as u32).to_le_bytes();
+                    let coinbase = [5, 3, a, b, c, 0]; // the height, then padding
+                    raw.extend(v1_tx(&[OutPoint::NULL], &coinbase, &[0xee; 20]));
+                    txs.iter().for_each(|tx| raw.extend_from_slice(tx));
+                    prev = read_block(&raw).header().hash().0;
+                    raw
+                })
+                .collect();
+            Self {
+                blocks: Arc::new(blocks),
+                reads: Arc::default(),
+            }
+        }
+
+        /// Scans all the blocks with the current state of `wallet`.
+        async fn scan(&self, wallet: &DbConnection) -> (ScannedRange, ScanContext) {
+            let (decryptor, engine) = WalletSync::build_decryptor();
+            let params = *wallet.params();
+            let _engine = AbortOnDrop::spawn(async move {
+                engine
+                    .run(params, || Ok::<_, SyncError>(ScanningKeys::empty()))
+                    .await
+            });
+            let range = h(FIRST)..h(FIRST + self.blocks.len() as u32);
+            let range = ScanRange::from_parts(range, ScanPriority::Historic);
+            let context = ScanContext::load(wallet).expect("reads the wallet");
+            let fetched = fetch_range(self.clone(), &range, &decryptor, None)
+                .await
+                .expect("fetches the blocks");
+            scan_fetched(&params, fetched, context)
+                .await
+                .expect("scans the blocks")
+        }
+    }
+
+    fn read_block(raw: &[u8]) -> Block {
+        Block::read(raw, &consensus::Network::MainNetwork).expect("the block is valid")
+    }
+
+    /// The raw bytes of a v1 transaction that spends `prevouts` and has one P2PKH output.
+    fn v1_tx(prevouts: &[OutPoint], script_sig: &[u8], recipient: &[u8; 20]) -> Vec<u8> {
+        let mut raw = vec![1, 0, 0, 0];
+        raw.push(u8::try_from(prevouts.len()).unwrap());
+        for prevout in prevouts {
+            raw.extend_from_slice(prevout.hash());
+            raw.extend_from_slice(&prevout.n().to_le_bytes());
+            raw.extend_from_slice(script_sig);
+            raw.extend_from_slice(&u32::MAX.to_le_bytes());
+        }
+        raw.push(1);
+        raw.extend_from_slice(&100_000u64.to_le_bytes());
+        raw.extend_from_slice(&[25, 0x76, 0xa9, 20]); // DUP HASH160 <hash>
+        raw.extend_from_slice(recipient);
+        raw.extend_from_slice(&[0x88, 0xac]); // EQUALVERIFY CHECKSIG
+        raw.extend_from_slice(&0u32.to_le_bytes()); // lock time
+        raw
+    }
+
+    /// The output of a transaction from [`v1_tx`].
+    fn output_of(raw: &[u8]) -> OutPoint {
+        let tx = Transaction::read(raw, BranchId::Sprout).expect("the transaction is valid");
+        OutPoint::new(tx.txid().into(), 0)
+    }
+
+    /// Creates a wallet that has a coin from before [`FIRST`]. Returns the hash in the address
+    /// of the wallet, and the coin.
+    async fn wallet_with_coin(datadir: &tempfile::TempDir) -> (DbHandle, [u8; 20], OutPoint) {
+        crate::i18n::load_languages(&[]);
+        let config = ZalletConfig {
+            datadir: Some(datadir.path().to_path_buf()),
+            ..Default::default()
+        };
+        let database = Database::open(&config).await.expect("creates the wallet");
+        let mut wallet = database.handle().await.expect("opens the wallet");
+        let birthday = ChainState::empty(h(FIRST - 100), BlockHash([0; 32]));
+        let (account, _) = wallet
+            .create_account(
+                "test",
+                &SecretVec::new(vec![0; 32]),
+                &AccountBirthday::from_parts(birthday, None),
+                None,
+            )
+            .expect("creates an account");
+        wallet
+            .update_chain_tip(h(FIRST + 10))
+            .expect("sets the tip");
+        let address = wallet
+            .get_transparent_receivers(account, false, false)
+            .expect("reads the addresses")
+            .into_keys()
+            .find_map(|receiver| match receiver.legacy() {
+                Some(TransparentAddress::PublicKeyHash(hash)) => Some(*hash),
+                _ => None,
+            })
+            .expect("the account has a P2PKH address");
+        let raw = v1_tx(&[OutPoint::new([9; 32], 0)], &[0], &address);
+        let tx = Transaction::read(raw.as_slice(), BranchId::Sprout).expect("is valid");
+        let params = *wallet.params();
+        decrypt_and_store_transaction(&params, wallet.as_mut(), &tx, Some(h(FIRST - 10)))
+            .expect("stores the transaction");
+        (wallet, address, output_of(&raw))
+    }
+
+    /// A block can spend an output from before the range and an output from the range. The scan
+    /// must find both spends, also if they are in different transactions.
+    #[tokio::test(flavor = "multi_thread")]
+    #[expect(
+        clippy::await_holding_invalid_type,
+        reason = "the test stands in for the recovery task, which retains its pooled \
+                  connection; nothing else uses this pool"
+    )]
+    async fn old_and_new_outputs_spent_in_one_block_are_found() {
+        let datadir = tempfile::tempdir().expect("creates temporary data directory");
+        let (wallet, address, old) = wallet_with_coin(&datadir).await;
+        let receive = v1_tx(&[OutPoint::new([8; 32], 0)], &[0], &address);
+        let new = output_of(&receive);
+        let spend_old = v1_tx(std::slice::from_ref(&old), &[0], &[0xee; 20]);
+        let spend_new = v1_tx(std::slice::from_ref(&new), &[0], &[0xdd; 20]);
+        let view = TestView::new(&[&[&receive], &[&spend_old, &spend_new]]);
+
+        let (scanned, context) = view.scan(&wallet).await;
+
+        let spent = scanned
+            .scanned
+            .expect("has blocks")
+            .blocks
+            .iter()
+            .flat_map(|block| block.transactions())
+            .flat_map(|tx| tx.transparent_spends())
+            .map(|spend| spend.outpoint().clone())
+            .collect::<HashSet<_>>();
+        assert_eq!(spent, HashSet::from([old, new]));
+        assert!(context.spend_ids.transparent().is_empty());
+    }
+
+    /// The wallet does not own what it pays to others. A spend of such an output must not cause
+    /// a second scan.
+    #[tokio::test(flavor = "multi_thread")]
+    #[expect(
+        clippy::await_holding_invalid_type,
+        reason = "the test stands in for the recovery task, which retains its pooled \
+                  connection; nothing else uses this pool"
+    )]
+    async fn spend_of_an_external_output_is_not_scanned_again() {
+        let datadir = tempfile::tempdir().expect("creates temporary data directory");
+        let (wallet, _, old) = wallet_with_coin(&datadir).await;
+        let pay = v1_tx(&[old], &[0], &[0xee; 20]);
+        let spend_by_other = v1_tx(&[output_of(&pay)], &[0], &[0xdd; 20]);
+        let view = TestView::new(&[&[&pay], &[&spend_by_other]]);
+
+        view.scan(&wallet).await;
+
+        assert_eq!(view.reads.load(Ordering::SeqCst), 2);
+    }
+
+    /// The blocks must not be stored if the wallet got an account after the scan started. The
+    /// scan did not use the keys of that account.
+    #[tokio::test(flavor = "multi_thread")]
+    #[expect(
+        clippy::await_holding_invalid_type,
+        reason = "the test stands in for the recovery task, which retains its pooled \
+                  connection; nothing else uses this pool"
+    )]
+    async fn outdated_scan_is_not_stored() {
+        let datadir = tempfile::tempdir().expect("creates temporary data directory");
+        let (mut wallet, address, _) = wallet_with_coin(&datadir).await;
+        let receive = v1_tx(&[OutPoint::new([8; 32], 0)], &[0], &address);
+        let view = TestView::new(&[&[&receive]]);
+        let is_stored = |wallet: &DbConnection| {
+            wallet
+                .block_metadata(h(FIRST))
+                .expect("reads the wallet")
+                .is_some()
+        };
+
+        let (outdated, _) = view.scan(&wallet).await;
+        let birthday = ChainState::empty(h(FIRST - 100), BlockHash([0; 32]));
+        wallet
+            .create_account(
+                "new",
+                &SecretVec::new(vec![1; 32]),
+                &AccountBirthday::from_parts(birthday, None),
+                None,
+            )
+            .expect("creates an account");
+        let outcome = outdated.store(&mut wallet).expect("reads the wallet");
+        assert_eq!(outcome, StoreOutcome::Outdated);
+        assert!(!is_stored(&wallet));
+
+        let (current, _) = view.scan(&wallet).await;
+        let outcome = current.store(&mut wallet).expect("stores the block");
+        assert_eq!(outcome, StoreOutcome::Stored(ControlFlow::Continue(())));
+        assert!(is_stored(&wallet));
+    }
+
+    impl ChainView for TestView {
+        async fn get_block(&self, height: BlockHeight) -> Result<Option<Block>, ChainError> {
+            self.reads.fetch_add(1, Ordering::SeqCst);
+            let index = u32::from(height).checked_sub(FIRST).map(|i| i as usize);
+            Ok(index
+                .and_then(|i| self.blocks.get(i))
+                .map(|raw| read_block(raw)))
+        }
+
+        async fn tree_state_as_of(
+            &self,
+            height: BlockHeight,
+        ) -> Result<Option<ChainState>, ChainError> {
+            Ok(Some(ChainState::empty(height, BlockHash([0; 32]))))
+        }
+
+        fn stream_blocks(
+            &self,
+            range: &Range<BlockHeight>,
+        ) -> BoxStream<'_, Result<Block, ChainError>> {
+            stream_blocks_ahead(self, range.clone())
+        }
+
+        async fn tip(&self) -> Result<ChainBlock, ChainError> {
+            unimplemented!("not used by the scan")
+        }
+
+        async fn find_fork_point(
+            &self,
+            _: &BlockLocator,
+        ) -> Result<Option<ChainBlock>, ChainError> {
+            unimplemented!("not used by the scan")
+        }
+
+        async fn get_block_header(
+            &self,
+            _: BlockHeight,
+        ) -> Result<Option<BlockHeader>, ChainError> {
+            unimplemented!("not used by the scan")
+        }
+
+        fn stream_blocks_to_tip(&self, _: BlockHeight) -> BoxStream<'_, Result<Block, ChainError>> {
+            unimplemented!("not used by the scan")
+        }
+
+        async fn get_mempool_stream(
+            &self,
+        ) -> Result<Option<BoxStream<'_, Result<Transaction, ChainError>>>, ChainError> {
+            unimplemented!("not used by the scan")
+        }
+
+        async fn get_transaction(&self, _: TxId) -> Result<Option<ChainTx>, ChainError> {
+            unimplemented!("not used by the scan")
+        }
+
+        async fn get_transaction_status(&self, _: TxId) -> Result<TransactionStatus, ChainError> {
+            unimplemented!("not used by the scan")
+        }
+
+        #[cfg(feature = "spend-index")]
+        async fn outpoint_spend_status(&self, _: &OutPoint) -> Result<SpendStatus, ChainError> {
+            unimplemented!("not used by the scan")
+        }
+
+        #[cfg(not(feature = "spend-index"))]
+        async fn get_address_unspent_outpoints(
+            &self,
+            _: &TransparentAddress,
+        ) -> Result<Vec<(TxId, u32)>, ChainError> {
+            unimplemented!("not used by the scan")
+        }
+
+        #[cfg(not(feature = "spend-index"))]
+        async fn get_address_tx_ids(
+            &self,
+            _: &TransparentAddress,
+            _: Range<BlockHeight>,
+        ) -> Result<Vec<TxId>, ChainError> {
+            unimplemented!("not used by the scan")
+        }
+
+        #[cfg(all(zallet_build = "wallet", feature = "zcashd-import"))]
+        async fn block_height(&self, _: &BlockHash) -> Result<Option<BlockHeight>, ChainError> {
+            unimplemented!("not used by the scan")
+        }
     }
 }
