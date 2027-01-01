@@ -346,7 +346,9 @@ pub(crate) trait Rpc {
     /// A Sapling spend can only be proven with a key derived from the spending
     /// key of the note. For a PCZT created by this wallet with `pczt_create`,
     /// that key is derived from the wallet's seed, so the wallet must be
-    /// unlocked if the PCZT spends Sapling notes. A PCZT whose Sapling spends
+    /// unlocked if the PCZT spends Sapling notes. This holds while any Sapling
+    /// proof is missing, including when only an output's is; a PCZT with every
+    /// Sapling proof present needs no seed. A PCZT whose Sapling spends
     /// belong to a seed this wallet does not hold must already carry their
     /// proof generation keys.
     ///
@@ -976,6 +978,10 @@ pub(crate) trait WalletRpc {
     ///
     /// Signs every input the wallet holds keys for. Inputs belonging to other
     /// keys are left unsigned and reported, unless `strict` is set.
+    ///
+    /// The wallet must be unlocked to sign a PCZT whose signing hints name a
+    /// seed it holds; a locked wallet fails with "Wallet is locked" instead of
+    /// leaving those inputs unsigned.
     ///
     /// Signing commits to what the transaction reveals, so the caller must
     /// acknowledge the privacy policy recorded in the PCZT by `pczt_create`;

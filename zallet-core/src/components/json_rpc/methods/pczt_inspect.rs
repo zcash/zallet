@@ -94,7 +94,11 @@ pub(crate) struct SaplingInfo {
     /// The key reveals the incoming viewing key of the account that holds the
     /// note. Only a prover needs it, so check this is zero before passing the
     /// PCZT to anyone else.
-    pub spends_with_proof_generation_key: usize,
+    ///
+    /// Absent when the Sapling bundle cannot be parsed, in which case the
+    /// number is unknown.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub spends_with_proof_generation_key: Option<usize>,
     /// The Sapling outputs.
     pub outputs: Vec<ShieldedOutputInfo>,
     /// The net value of Sapling spends minus outputs, in zatoshis.
@@ -325,10 +329,12 @@ pub(crate) fn call(params: &Network, pczt_base64: &str) -> Response {
         transparent,
         sapling: SaplingInfo {
             spends: pczt.sapling().spends().len(),
-            spends_with_proof_generation_key: sapling_proof_generation_key_presence(&pczt)?
-                .into_iter()
-                .filter(|present| *present)
-                .count(),
+            // Inspection describes as much of a PCZT as it can, so a Sapling
+            // bundle that cannot be parsed leaves the count out instead of
+            // failing the call.
+            spends_with_proof_generation_key: sapling_proof_generation_key_presence(&pczt)
+                .ok()
+                .map(|presence| presence.into_iter().filter(|present| *present).count()),
             outputs: sapling_outputs,
             value_balance_zat: sapling_value_balance,
             proofs_complete: !prover.requires_sapling_proofs(),

@@ -6,6 +6,8 @@ use base64ct::{Base64, Encoding};
 use jsonrpsee::core::RpcResult;
 use jsonrpsee::types::ErrorObjectOwned;
 use orchard::circuit::{OrchardCircuitVersion, ProvingKey, VerifyingKey};
+#[cfg(zallet_build = "wallet")]
+use pczt::roles::prover::Prover;
 use pczt::{Pczt, roles::updater::Updater};
 use sapling::circuit::{OutputVerifyingKey, SpendVerifyingKey};
 use tokio::sync::Semaphore;
@@ -200,11 +202,12 @@ pub(super) async fn spending_key_for_hints(
 }
 
 /// Reads, for each Sapling spend in the PCZT, whether it carries a proof
-/// generation key and whether it carries a proof.
+/// generation key.
 ///
-/// Neither is readable from the encoded PCZT, only from the parsed Sapling
+/// The key is not readable from the encoded PCZT, only from the parsed Sapling
 /// bundle the Updater role exposes, so this runs a read-only update on a copy.
-fn sapling_spend_key_and_proof_presence(pczt: &Pczt) -> Result<Vec<(bool, bool)>, PcztError> {
+/// It fails for a PCZT whose Sapling bundle cannot be parsed.
+pub(super) fn sapling_proof_generation_key_presence(pczt: &Pczt) -> Result<Vec<bool>, PcztError> {
     if pczt.sapling().spends().is_empty() {
         return Ok(vec![]);
     }
@@ -216,12 +219,7 @@ fn sapling_spend_key_and_proof_presence(pczt: &Pczt) -> Result<Vec<(bool, bool)>
                 .bundle()
                 .spends()
                 .iter()
-                .map(|spend| {
-                    (
-                        spend.proof_generation_key().is_some(),
-                        spend.zkproof().is_some(),
-                    )
-                })
+                .map(|spend| spend.proof_generation_key().is_some())
                 .collect();
             Ok(())
         })
@@ -230,25 +228,23 @@ fn sapling_spend_key_and_proof_presence(pczt: &Pczt) -> Result<Vec<(bool, bool)>
     Ok(presence)
 }
 
-/// Whether each Sapling spend in the PCZT carries a proof generation key.
-pub(super) fn sapling_proof_generation_key_presence(pczt: &Pczt) -> Result<Vec<bool>, PcztError> {
-    Ok(sapling_spend_key_and_proof_presence(pczt)?
-        .into_iter()
-        .map(|(has_key, _)| has_key)
-        .collect())
-}
-
-/// Whether the Prover role cannot prove some Sapling spend in the PCZT as it
-/// stands: the spend has no proof yet, and lacks the proof generation key
-/// needed to create one.
+/// Whether the Prover role cannot create the Sapling proofs the PCZT still
+/// needs as it stands, because some Sapling spend lacks its proof generation
+/// key.
 ///
-/// A spend that is already proved needs no key, so proving an already proved
-/// PCZT again never requires the keystore.
+/// Creating Sapling proofs needs the key of every spend, including spends that
+/// are already proved, whenever any Sapling proof is missing, a spend's or an
+/// output's. A PCZT with every Sapling proof present needs no key, so proving
+/// an already proved PCZT again never requires the keystore, and its Sapling
+/// bundle is not parsed.
 #[cfg(zallet_build = "wallet")]
 pub(super) fn lacks_sapling_proof_generation_keys(pczt: &Pczt) -> Result<bool, PcztError> {
-    Ok(sapling_spend_key_and_proof_presence(pczt)?
+    if !Prover::new(pczt.clone())?.requires_sapling_proofs() {
+        return Ok(false);
+    }
+    Ok(sapling_proof_generation_key_presence(pczt)?
         .iter()
-        .any(|(has_key, has_proof)| !has_key && !has_proof))
+        .any(|has_key| !has_key))
 }
 
 /// Records the Sapling proof generation key on every spend of a note that
@@ -840,7 +836,7 @@ mod tests {
             let inspected = pczt_inspect::call(&Network::RegTest(network()), pczt).unwrap();
             assert_eq!(
                 inspected.sapling.spends_with_proof_generation_key,
-                with_keys.iter().filter(|with_key| **with_key).count()
+                Some(with_keys.iter().filter(|with_key| **with_key).count())
             );
             with_keys
         }
@@ -1119,6 +1115,102 @@ mod tests {
                     vec![true; RPC_TEST_SCOPES.len()],
                 );
             });
+        }
+
+        /// Creating any Sapling proof needs the key of every spend, so a PCZT
+        /// whose spends are proved and whose outputs are not still gets its
+        /// keys from the seed, and reports a locked wallet when it cannot.
+        #[test]
+        fn prove_sets_keys_on_proved_spends_when_an_output_proof_is_missing() {
+            use crate::components::{
+                json_rpc::methods::{pczt_prove, pczt_sign},
+                keystore::testing::{run_async, simulate_relock},
+            };
+
+            let datadir = tempfile::tempdir().unwrap();
+            run_async(|| async {
+                let (keystore, seed_fp, extsk) = keystore_with_seed(&datadir).await;
+                let params = Network::RegTest(network());
+                let unproved =
+                    with_signing_hints(pczt_spending(&extsk, &RPC_TEST_SCOPES), &seed_fp);
+
+                let proved = pczt_prove::call_with_keystore(
+                    &params,
+                    &keystore,
+                    &encode_pczt_base64(unproved).unwrap(),
+                )
+                .await
+                .unwrap();
+                let without_output_proofs = encode_pczt_base64(
+                    Redactor::new(decode_pczt_base64(&proved.pczt).unwrap())
+                        .unwrap()
+                        .redact_sapling_with(|mut sapling| {
+                            sapling.redact_outputs(|mut output| output.clear_zkproof());
+                        })
+                        .finish(),
+                )
+                .unwrap();
+                assert!(
+                    lacks_sapling_proof_generation_keys(
+                        &decode_pczt_base64(&without_output_proofs).unwrap()
+                    )
+                    .unwrap()
+                );
+
+                let reproved =
+                    pczt_prove::call_with_keystore(&params, &keystore, &without_output_proofs)
+                        .await
+                        .expect("the wallet holds the seed of the proved spends");
+                assert!(reproved.sapling_proven);
+                assert_eq!(
+                    encoded_spends_with_keys(&reproved.pczt),
+                    vec![false; RPC_TEST_SCOPES.len()],
+                );
+                let signed =
+                    pczt_sign::call(&params, keystore.clone(), &reproved.pczt, None, Some(true))
+                        .await
+                        .expect("`pczt_sign` signs every spend");
+                extracts(&signed.pczt);
+
+                simulate_relock(&keystore).await;
+
+                let error =
+                    pczt_prove::call_with_keystore(&params, &keystore, &without_output_proofs)
+                        .await
+                        .expect_err("`pczt_prove` needs the locked seed");
+                assert_eq!(error.code(), LegacyCode::WalletUnlockNeeded as i32);
+                assert_eq!(error.message(), fl!("err-wallet-locked"));
+            });
+        }
+
+        /// `pczt_inspect` describes a PCZT whose Sapling bundle cannot be
+        /// parsed, here because its anchor was redacted, and leaves out the
+        /// number of spends carrying a proof generation key.
+        #[test]
+        fn inspect_describes_a_pczt_whose_sapling_bundle_cannot_be_parsed() {
+            use crate::components::json_rpc::methods::pczt_inspect;
+
+            let extsk = ExtendedSpendingKey::master(&[0; 32]).unwrap();
+            let pczt = Redactor::new(pczt_spending(&extsk, &RPC_TEST_SCOPES))
+                .unwrap()
+                .redact_sapling_with(|mut sapling| sapling.clear_anchor())
+                .finish();
+            assert!(sapling_proof_generation_key_presence(&pczt).is_err());
+
+            let inspected = pczt_inspect::call(
+                &Network::RegTest(network()),
+                &encode_pczt_base64(pczt).unwrap(),
+            )
+            .expect("an unparseable Sapling bundle is still described");
+            assert_eq!(inspected.sapling.spends, RPC_TEST_SCOPES.len());
+            assert_eq!(inspected.sapling.spends_with_proof_generation_key, None);
+            assert!(!inspected.sapling.proofs_complete);
+            let json = serde_json::to_value(&inspected).unwrap();
+            assert!(
+                json["sapling"]
+                    .get("spends_with_proof_generation_key")
+                    .is_none()
+            );
         }
 
         /// A seed this wallet does not hold is not mistaken for a locked wallet,
