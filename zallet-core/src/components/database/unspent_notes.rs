@@ -4,6 +4,9 @@
 //! That takes most of the time of `z_listunspent`. This module reads only the values that the
 //! list shows. It repeats the rules by which `zcash_client_sqlite` 0.24.0 decides that a note is
 //! unspent. The tests compare the two results.
+//!
+//! Remove this module when `zcash_client_sqlite` has a function that replaces it. See
+//! <https://github.com/zcash/librustzcash/issues/3932>.
 
 use std::collections::{HashMap, HashSet, hash_map::Entry};
 
