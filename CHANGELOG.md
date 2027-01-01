@@ -26,6 +26,12 @@ be considered breaking changes.
 
 ## [Unreleased]
 
+
+### Changed
+
+- Sync takes less time for a wallet that has many transactions. Zallet adds an
+  index to the wallet database when it opens it.
+
 ### Fixed
 
 - Official Linux release archives, Debian packages and release images now

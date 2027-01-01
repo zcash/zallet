@@ -115,6 +115,20 @@ pub(super) fn pool_with_size(
 
 pub(super) type WalletPool = deadpool::managed::Pool<WalletManager>;
 
+/// The number of prepared statements that each connection keeps.
+///
+/// Sync uses more different statements for one block than the default of `rusqlite` (16).
+/// With the default, it thus parses the same statements again for each block.
+const STATEMENT_CACHE_CAPACITY: usize = 256;
+
+/// The maximum size of the page cache of each connection, in KiB.
+///
+/// A transaction that changes more pages than the cache holds must write them to the database
+/// file early, and each such write first syncs the journal to the disk. The default size of
+/// SQLite (2 MiB) is less than one batch of transactions changes during sync. A connection
+/// uses memory only for the pages that it reads or changes.
+const PAGE_CACHE_KIB: i64 = 16 * 1024;
+
 pub(crate) struct WalletManager {
     inner: deadpool_sqlite::Manager,
     /// Connection pools are thread-safe, but SQLite does not reliably follow the busy
@@ -156,7 +170,12 @@ impl deadpool::managed::Manager for WalletManager {
     async fn create(&self) -> Result<Self::Type, Self::Error> {
         let inner = self.inner.create().await?;
         inner
-            .interact(|conn| rusqlite::vtab::array::load_module(conn))
+            .interact(|conn| {
+                conn.set_prepared_statement_cache_capacity(STATEMENT_CACHE_CAPACITY);
+                // SQLite interprets a negative size as a number of KiB.
+                conn.pragma_update(None, "cache_size", -PAGE_CACHE_KIB)?;
+                rusqlite::vtab::array::load_module(conn)
+            })
             .await
             .map_err(|_| rusqlite::Error::UnwindingPanic)??;
         Ok(DbConnection {
