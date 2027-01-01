@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::num::NonZeroU32;
 
 use documented::Documented;
@@ -15,11 +16,9 @@ use zcash_client_backend::{
         wallet::{ConfirmationsPolicy, SpendPurpose, TargetHeight, input_selection::LockFilter},
     },
     encoding::AddressCodec,
-    fees::{orchard::InputView as _, sapling::InputView as _},
-    wallet::NoteId,
 };
 use zcash_client_sqlite::error::SqliteClientError;
-use zcash_keys::address::Address;
+use zcash_keys::address::{Address, Receiver};
 use zcash_keys::keys::transparent::TransparentKeyScope;
 use zcash_protocol::{
     ShieldedPool, TxId,
@@ -30,13 +29,14 @@ use zcash_protocol::{
 use zip32::Scope;
 
 use crate::components::{
-    database::DbConnection,
+    database::{DbConnection, NoteRecipient},
     json_rpc::{
         server::LegacyCode,
         unified_encoding::encode_unified_address,
         utils::{JsonZec, parse_as_of_height, parse_minconf, value_from_zatoshis},
     },
 };
+use crate::network::Network;
 
 /// Response to a `z_listunspent` RPC request.
 pub(crate) type Response = RpcResult<ResultType>;
@@ -311,210 +311,123 @@ pub(crate) fn call(
             ))
         }
 
-        let notes = wallet
-            .select_unspent_notes(
-                account_id,
-                &[
-                    ShieldedPool::Sapling,
-                    ShieldedPool::Orchard,
-                    ShieldedPool::Ironwood,
-                ],
-                target_height,
-                &[],
-                LockFilter::Unfiltered,
-            )
-            .map_err(|e| {
-                RpcError::owned(
-                    LegacyCode::Database.into(),
-                    "WalletDb::select_unspent_notes failed",
-                    Some(format!("{e}")),
-                )
-            })?;
-
-        let get_memo = |txid, protocol, output_index| -> RpcResult<_> {
-            let lookup = memo_fields(wallet.get_memo(NoteId::new(txid, protocol, output_index)))
+        for (pool, pool_name) in [
+            (ShieldedPool::Sapling, "sapling"),
+            (ShieldedPool::Orchard, "orchard"),
+            (ShieldedPool::Ironwood, "ironwood"),
+        ] {
+            // The wallet cannot select the notes of an account without a full viewing key.
+            let Some(ufvk) = account.ufvk() else {
+                continue;
+            };
+            let notes = wallet
+                .unspent_notes(account_id, ufvk, pool, target_height)
                 .map_err(|e| {
                     RpcError::owned(
                         LegacyCode::Database.into(),
-                        "WalletDb::get_memo failed",
+                        "Listing the unspent notes failed",
                         Some(format!("{e}")),
                     )
                 })?;
-            Ok(match lookup {
-                MemoLookup::Read { memo, memo_str } => (Some(memo), memo_str),
-                MemoLookup::Absent => (None, None),
-                MemoLookup::Unavailable(e) => {
-                    // The entry is rendered without memo fields and the response
-                    // carries no trace of the cause, so surface it to the operator.
-                    tracing::warn!(
-                        "Memo for note ({txid}, {protocol:?}, {output_index}) is unavailable: {e}"
-                    );
-                    (None, None)
+
+            // Most wallets receive many notes at few addresses, and it takes longer to encode an
+            // address than to render the rest of an entry.
+            let mut encoded_addresses = HashMap::<[u8; 43], String>::new();
+
+            for note in notes
+                .into_iter()
+                .filter(|n| addresses.iter().all(|addr| is_paid_by(addr, n.recipient)))
+            {
+                let confirmations = confirmation_count(target_height, note.mined_height);
+
+                // Skip notes that do not have sufficient confirmations according to `minconf`, or
+                // that have too many confirmations according to `maxconf`.
+                if !confirmations_in_range(confirmations, minconf, maxconf) {
+                    continue;
                 }
-            })
-        };
 
-        let get_mined_height = |txid| {
-            wallet.get_tx_height(txid).map_err(|e| {
-                RpcError::owned(
-                    LegacyCode::Database.into(),
-                    "WalletDb::get_tx_height failed",
-                    Some(format!("{e}")),
-                )
-            })
-        };
+                let wallet_internal = note.key_scope == Scope::Internal;
 
-        for note in notes.sapling().iter().filter(|n| {
-            addresses
-                .iter()
-                .all(|addr| addr.to_sapling_address() == Some(n.note().recipient()))
-        }) {
-            let confirmations = confirmation_count(target_height, get_mined_height(*note.txid())?);
-
-            // Skip notes that do not have sufficient confirmations according to `minconf`, or
-            // that have too many confirmations according to `maxconf`.
-            if !confirmations_in_range(confirmations, minconf, maxconf) {
-                continue;
-            }
-
-            let is_internal = note.spending_key_scope() == Scope::Internal;
-
-            let (memo, memo_str) =
-                get_memo(*note.txid(), ShieldedPool::Sapling, note.output_index())?;
-
-            unspent_outputs.push(UnspentOutput {
-                txid: note.txid().to_string(),
-                pool: "sapling".into(),
-                outindex: note.output_index().into(),
-                confirmations,
-                is_watch_only,
-                account_uuid: account_id.expose_uuid().to_string(),
-                // TODO: Ensure we generate the same kind of shielded address as `zcashd`.
-                address: (!is_internal).then(|| note.note().recipient().encode(wallet.params())),
-                value: value_from_zatoshis(note.value()),
-                value_zat: u64::from(note.value()),
-                memo,
-                memo_str,
-                wallet_internal: is_internal,
-                generated: None,
-                blocks_to_maturity: None,
-            })
-        }
-
-        for note in notes.orchard().iter().filter(|n| {
-            addresses.iter().all(|addr| {
-                addr.as_understood_unified_receivers()
-                    .iter()
-                    .any(|r| match r {
-                        zcash_keys::address::Receiver::Orchard(address) => {
-                            address == &n.note().recipient()
-                        }
-                        _ => false,
-                    })
-            })
-        }) {
-            let confirmations = confirmation_count(target_height, get_mined_height(*note.txid())?);
-
-            // Skip notes that do not have sufficient confirmations according to `minconf`, or
-            // that have too many confirmations according to `maxconf`.
-            if !confirmations_in_range(confirmations, minconf, maxconf) {
-                continue;
-            }
-
-            let wallet_internal = note.spending_key_scope() == Scope::Internal;
-
-            let (memo, memo_str) =
-                get_memo(*note.txid(), ShieldedPool::Orchard, note.output_index())?;
-
-            unspent_outputs.push(UnspentOutput {
-                txid: note.txid().to_string(),
-                pool: "orchard".into(),
-                outindex: note.output_index().into(),
-                confirmations,
-                is_watch_only,
-                account_uuid: account_id.expose_uuid().to_string(),
-                // TODO: Ensure we generate the same kind of shielded address as `zcashd`.
-                address: (!wallet_internal).then(|| {
-                    UnifiedAddress::from_receivers(
-                        Some(note.note().recipient()),
-                        None,
-                        None,
-                        None,
-                        None,
+                let lookup = memo_fields(note.memo()).map_err(|e| {
+                    RpcError::owned(
+                        LegacyCode::Database.into(),
+                        "Reading the memo of a note failed",
+                        Some(format!("{e}")),
                     )
-                    .map(|ua| encode_unified_address(&ua, wallet.params()))
-                    .expect("valid")
-                }),
-                value: value_from_zatoshis(note.value()),
-                value_zat: u64::from(note.value()),
-                memo,
-                memo_str,
-                wallet_internal,
-                generated: None,
-                blocks_to_maturity: None,
-            })
-        }
+                })?;
+                let (memo, memo_str) = match lookup {
+                    MemoLookup::Read { memo, memo_str } => (Some(memo), memo_str),
+                    MemoLookup::Absent => (None, None),
+                    MemoLookup::Unavailable(e) => {
+                        // The entry is rendered without memo fields and the response
+                        // carries no trace of the cause, so surface it to the operator.
+                        tracing::warn!(
+                            "Memo for note ({}, {pool:?}, {}) is unavailable: {e}",
+                            note.txid,
+                            note.output_index,
+                        );
+                        (None, None)
+                    }
+                };
 
-        // Ironwood notes are Orchard-shaped (their recipient is an Orchard
-        // address and they live behind an Orchard receiver), so this mirrors
-        // the Orchard block above; only the reported pool and the memo lookup
-        // protocol differ.
-        for note in notes.ironwood().iter().filter(|n| {
-            addresses.iter().all(|addr| {
-                addr.as_understood_unified_receivers()
-                    .iter()
-                    .any(|r| match r {
-                        zcash_keys::address::Receiver::Orchard(address) => {
-                            address == &n.note().recipient()
-                        }
-                        _ => false,
-                    })
-            })
-        }) {
-            let confirmations = confirmation_count(target_height, get_mined_height(*note.txid())?);
-
-            // Skip notes that do not have sufficient confirmations according to `minconf`, or
-            // that have too many confirmations according to `maxconf`.
-            if !confirmations_in_range(confirmations, minconf, maxconf) {
-                continue;
+                unspent_outputs.push(UnspentOutput {
+                    txid: note.txid.to_string(),
+                    pool: pool_name.into(),
+                    outindex: note.output_index.into(),
+                    confirmations,
+                    is_watch_only,
+                    account_uuid: account_id.expose_uuid().to_string(),
+                    // TODO: Ensure we generate the same kind of shielded address as `zcashd`.
+                    address: (!wallet_internal).then(|| {
+                        encoded_addresses
+                            .entry(recipient_bytes(note.recipient))
+                            .or_insert_with(|| encode_recipient(note.recipient, wallet.params()))
+                            .clone()
+                    }),
+                    value: value_from_zatoshis(note.value),
+                    value_zat: u64::from(note.value),
+                    memo,
+                    memo_str,
+                    wallet_internal,
+                    generated: None,
+                    blocks_to_maturity: None,
+                })
             }
-
-            let wallet_internal = note.spending_key_scope() == Scope::Internal;
-
-            let (memo, memo_str) =
-                get_memo(*note.txid(), ShieldedPool::Ironwood, note.output_index())?;
-
-            unspent_outputs.push(UnspentOutput {
-                txid: note.txid().to_string(),
-                pool: "ironwood".into(),
-                outindex: note.output_index().into(),
-                confirmations,
-                is_watch_only,
-                account_uuid: account_id.expose_uuid().to_string(),
-                // TODO: Ensure we generate the same kind of shielded address as `zcashd`.
-                address: (!wallet_internal).then(|| {
-                    UnifiedAddress::from_receivers(
-                        Some(note.note().recipient()),
-                        None,
-                        None,
-                        None,
-                        None,
-                    )
-                    .map(|ua| encode_unified_address(&ua, wallet.params()))
-                    .expect("valid")
-                }),
-                value: value_from_zatoshis(note.value()),
-                value_zat: u64::from(note.value()),
-                memo,
-                memo_str,
-                wallet_internal,
-                generated: None,
-                blocks_to_maturity: None,
-            })
         }
     }
 
     Ok(ResultType(unspent_outputs))
+}
+
+/// Returns whether `addr` has a receiver that is the address `recipient`.
+fn is_paid_by(addr: &Address, recipient: NoteRecipient) -> bool {
+    match recipient {
+        NoteRecipient::Sapling(recipient) => addr.to_sapling_address() == Some(recipient),
+        NoteRecipient::Orchard(recipient) => addr
+            .as_understood_unified_receivers()
+            .iter()
+            .any(|r| matches!(r, Receiver::Orchard(address) if address == &recipient)),
+    }
+}
+
+/// The raw encoding of `recipient`, which identifies it among the addresses of one pool.
+fn recipient_bytes(recipient: NoteRecipient) -> [u8; 43] {
+    match recipient {
+        NoteRecipient::Sapling(address) => address.to_bytes(),
+        NoteRecipient::Orchard(address) => address.to_raw_address_bytes(),
+    }
+}
+
+/// Encodes `recipient` as the `address` field of an entry.
+fn encode_recipient(recipient: NoteRecipient, params: &Network) -> String {
+    match recipient {
+        NoteRecipient::Sapling(address) => address.encode(params),
+        NoteRecipient::Orchard(address) => {
+            UnifiedAddress::from_receivers(Some(address), None, None, None, None)
+                .map(|ua| encode_unified_address(&ua, params))
+                .expect("valid")
+        }
+    }
 }
 
 /// Renders the outcome of a note's memo lookup as the `memo` and `memoStr` fields of

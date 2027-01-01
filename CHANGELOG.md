@@ -26,6 +26,11 @@ be considered breaking changes.
 
 ## [Unreleased]
 
+
+### Changed
+
+- `z_listunspent` takes less time for a wallet that has many unspent notes.
+
 ### Fixed
 
 - Official Linux release archives, Debian packages and release images now

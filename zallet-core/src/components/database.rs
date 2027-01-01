@@ -23,6 +23,11 @@ pub(crate) use connection::{DbConnection, WalletRng};
 
 mod ext;
 
+#[cfg(zallet_build = "wallet")]
+mod unspent_notes;
+#[cfg(zallet_build = "wallet")]
+pub(crate) use unspent_notes::NoteRecipient;
+
 #[cfg(test)]
 mod tests;
 
