@@ -40,6 +40,7 @@ pub(crate) struct UnspentNote {
     pub(crate) value: Zatoshis,
     pub(crate) recipient: NoteRecipient,
     pub(crate) key_scope: Scope,
+    /// The height that `WalletRead::get_tx_height` returns, which is never above the chain tip.
     pub(crate) mined_height: Option<BlockHeight>,
     memo: Option<Vec<u8>>,
 }
@@ -133,16 +134,30 @@ impl DbConnection {
         let target_height = u32::from(target_height);
 
         self.with_raw(|conn, params| {
-            // Both queries must see the same state of the wallet.
+            // All the queries must see the same state of the wallet.
             let tx = conn.unchecked_transaction()?;
+
+            // The end of a scan range is exclusive.
+            let chain_tip = tx
+                .query_row("SELECT MAX(block_range_end) FROM scan_queue", [], |row| {
+                    row.get::<_, Option<u32>>(0)
+                })?
+                .ok_or(SqliteClientError::ChainHeightUnknown)?
+                .saturating_sub(1);
 
             let mut spends = tx.prepare_cached(&format!(
                 "SELECT s.{prefix}_received_note_id, {}
-                 FROM {prefix}_received_note_spends s
-                 JOIN transactions t ON t.id_tx = s.transaction_id",
+                 FROM accounts a
+                 JOIN {prefix}_received_notes rn ON rn.account_id = a.id
+                 JOIN {prefix}_received_note_spends s ON s.{prefix}_received_note_id = rn.id
+                 JOIN transactions t ON t.id_tx = s.transaction_id
+                 WHERE a.uuid = :account",
                 lifetime_columns!("t"),
             ))?;
-            let mut rows = spends.query(named_params![":target_height": target_height])?;
+            let mut rows = spends.query(named_params![
+                ":target_height": target_height,
+                ":account": account.expose_uuid(),
+            ])?;
             let mut spent = HashSet::<i64>::new();
             while let Some(row) = rows.next()? {
                 if Lifetime::read(row, 1)?.is_unexpired(params, target_height) {
@@ -204,7 +219,10 @@ impl DbConnection {
                     value: Zatoshis::from_nonnegative_i64(row.get(6)?)?,
                     recipient,
                     key_scope,
-                    mined_height: lifetime.mined_height.map(BlockHeight::from_u32),
+                    mined_height: lifetime
+                        .mined_height
+                        .filter(|height| *height <= chain_tip)
+                        .map(BlockHeight::from_u32),
                     memo: row.get(9)?,
                 });
             }
@@ -261,8 +279,10 @@ mod tests {
     type Heights = (Option<u32>, Option<u32>, u32);
 
     /// Each way in which a transaction can be mined, pending, or expired.
-    const LIFETIMES: [Heights; 8] = [
+    const LIFETIMES: [Heights; 9] = [
         (Some(TIP - 10), Some(TIP), TIP - 10),
+        // Mined above the chain tip, for example after the tip went down.
+        (Some(TIP + 1), None, TIP),
         (Some(TIP), None, TIP),
         (None, Some(TIP + 20), TIP),
         (None, Some(TIP + 1), TIP),
@@ -412,7 +432,7 @@ mod tests {
                 let mined = LIFETIMES[0];
                 // An expired spend and a mined one.
                 let note = rows.note(pool, mined, 70_000, Some(0), diversifiers[1], true);
-                rows.spend(pool, note, LIFETIMES[7]);
+                rows.spend(pool, note, LIFETIMES[8]);
                 rows.spend(pool, note, mined);
                 for value in [0, 1, 999, 1_000, 1_001, 4_999, 5_000, 5_001] {
                     rows.note(pool, mined, value, Some(0), diversifiers[0], true);
