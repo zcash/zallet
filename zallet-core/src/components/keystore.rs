@@ -1665,6 +1665,12 @@ pub(crate) mod testing {
         (keystore, db)
     }
 
+    /// Clears the keystore's cached age identities, as relocking a keystore with
+    /// runtime-encrypted identities does.
+    pub(crate) async fn simulate_relock(keystore: &KeyStore) {
+        keystore.identities.write().await.clear();
+    }
+
     /// Builds a keystore backed by a fresh wallet database and a fresh age identity.
     ///
     /// `configure` may adjust the config before the keystore reads it, for tests that

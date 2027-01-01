@@ -26,6 +26,20 @@ be considered breaking changes.
 
 ## [Unreleased]
 
+### Changed
+
+- `pczt_inspect` reports `sapling.spends_with_proof_generation_key`, the number
+  of Sapling spends that carry a proof generation key. The key reveals the
+  incoming viewing key of the account holding the note, and only a prover
+  needs it. The field is absent when the Sapling bundle cannot be parsed, for
+  example after its anchor was redacted; the rest of the PCZT is still
+  described.
+- `pczt_sign` now fails with "Wallet is locked" (-13) on a locked wallet when
+  the PCZT's signing hints name a seed this wallet holds. Previously it
+  succeeded with every input left unsigned, or, with `strict` set, failed with
+  an error that did not mention the lock. A PCZT naming a seed this wallet does
+  not hold is unchanged, locked or not.
+
 ### Fixed
 
 - Official Linux release archives, Debian packages and release images now
@@ -40,6 +54,20 @@ be considered breaking changes.
   When the bundled utility is absent on Linux, the command now prints a warning
   with the expected path before it uses the build-time copy or `PATH`.
   Errors from the lookup of the utility now contain the path.
+
+- `z_sendfromaccount` and `pczt_prove` can now create the proofs for a
+  transaction that spends Sapling notes (#964). Previously they failed with
+  `Failed to create Sapling proofs: Prover(MissingProofGenerationKey)`, for
+  every account. `pczt_prove` now reads the wallet's seed when a Sapling spend
+  of a PCZT created by this wallet needs it, so it fails with "Wallet is
+  locked" on a locked wallet in that case. The proofs need the key of every
+  Sapling spend whenever any Sapling proof is missing, so this includes a PCZT
+  whose spends are proved and whose outputs are not; a PCZT with every Sapling
+  proof present needs no seed. A PCZT whose Sapling notes belong to a seed this
+  wallet does not hold is unchanged: it still cannot be proven here.
+  The Sapling proof generation keys `pczt_prove` and `pczt_sign` derive from the
+  seed are removed before the PCZT is returned, as ZIP 374 recommends; keys that
+  were already in the PCZT are kept.
 
 ## [0.1.0-beta.6] - 2026-12-30
 
@@ -66,6 +94,7 @@ be considered breaking changes.
   fingerprint other than its own, a mnemonic that is invalid in its recorded
   language, plaintext and encrypted seed records that name different seeds, or
   a unified full viewing key for another network.
+
 
 ### Fixed
 

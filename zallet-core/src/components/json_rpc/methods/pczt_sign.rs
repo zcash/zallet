@@ -8,14 +8,13 @@ use pczt::Pczt;
 use pczt::roles::signer::{Error as SignerError, Signer, extract_orchard_spend_auth_signatures};
 use rand::{rand_core::UnwrapErr, rngs::SysRng};
 use schemars::JsonSchema;
-use secrecy::ExposeSecret;
 use serde::Serialize;
-use zcash_keys::keys::UnifiedSpendingKey;
 use zcash_keys::keys::transparent::{NonHardenedChildIndex, TransparentKeyScope};
 
 use super::pczt_common::{
-    PROP_ADDRESS_INDEX, PROP_PRIVACY_POLICY, PROP_SCOPE, decode_key_scope, decode_pczt_base64,
-    encode_pczt_base64, read_signing_hints,
+    PROP_ADDRESS_INDEX, PROP_PRIVACY_POLICY, PROP_SCOPE, add_sapling_proof_generation_keys,
+    clear_sapling_proof_generation_keys, decode_key_scope, decode_pczt_base64, encode_pczt_base64,
+    read_signing_hints, spending_key_for_hints,
 };
 use zcash_protocol::consensus::Parameters as _;
 
@@ -233,30 +232,16 @@ pub(crate) async fn call(
     // than a server fault.
     let usk = match &hints {
         None => None,
-        Some(hints) => match keystore.decrypt_seed(&hints.seed_fp).await {
-            Ok(seed) => Some(
-                UnifiedSpendingKey::from_seed(params, seed.expose_secret(), hints.account_idx)
-                    .map_err(|e| {
-                        LegacyCode::InvalidAddressOrKey.with_message(fl!(
-                            "err-pczt-derive-spending-key",
-                            error = e.to_string()
-                        ))
-                    })?,
-            ),
-            Err(e)
-                if matches!(e.kind(), crate::error::ErrorKind::Generic)
-                    && e.to_string() == "Wallet is locked" =>
-            {
-                return Err(LegacyCode::WalletUnlockNeeded.with_message(e.to_string()));
-            }
-            Err(e) => {
-                tracing::info!(
-                    "Seed named by the PCZT's signing hints is not in this wallet; \
-                     leaving all inputs unsigned: {e}"
-                );
-                None
-            }
-        },
+        Some(hints) => spending_key_for_hints(params, &keystore, hints).await?,
+    };
+
+    // The Signer checks each Sapling spend against the spend's proof generation
+    // key before signing it, and `pczt_prove` does not leave that key in the
+    // PCZT. Set it for the notes this wallet can spend, and remove it again
+    // below, once the spends are signed.
+    let (pczt, added_proof_generation_keys) = match usk.as_ref().and_then(|usk| usk.sapling()) {
+        Some(extsk) if sapling_count > 0 => add_sapling_proof_generation_keys(pczt, extsk)?,
+        _ => (pczt, vec![]),
     };
 
     let mut signer = Signer::new(pczt, params.network_type()).map_err(PcztError::SignerInit)?;
@@ -347,8 +332,10 @@ pub(crate) async fn call(
         )));
     }
 
+    let pczt = clear_sapling_proof_generation_keys(signer.finish(), &added_proof_generation_keys)?;
+
     Ok(SignResult {
-        pczt: encode_pczt_base64(signer.finish())?,
+        pczt: encode_pczt_base64(pczt)?,
         transparent_signed,
         sapling_signed,
         orchard_signed,
