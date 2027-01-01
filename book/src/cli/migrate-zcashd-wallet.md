@@ -35,6 +35,7 @@ If you specify `--zcashd-install-dir`, Zallet uses only that installation's
 relative to the backend executable. A broken helper in either location stops
 the migration. With neither an override nor a bundle, Zallet looks for the
 copy created at build time. If that copy is absent, Zallet searches `$PATH`.
+On Linux, Zallet first prints a warning that names the absent bundle path.
 
 The wallet file is located with two flags, neither of which is required:
 

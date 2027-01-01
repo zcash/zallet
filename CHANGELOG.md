@@ -26,8 +26,37 @@ be considered breaking changes.
 
 ## [Unreleased]
 
+### Changed
+
+- The first sync of a wallet, and the recovery of its history, take less time.
+- History recovery now holds up to three batches of blocks in memory at the same
+  time. It held one before. To use less memory, decrease `recover_batch_size` in
+  the `[sync]` section.
+- The wallet gets the details of its transactions in batches, which takes less
+  time.
+- Sync takes less time for a wallet that has many transactions. Zallet adds an
+  index to the wallet database when it opens it.
+- From NU8, `z_sendmany`, `z_sendfromaccount` and `pczt_create` can pay the
+  post-quantum P2SH receiver of a unified address (ZIP 273); previously they
+  rejected such a payment. It reveals its recipient and amount like any other
+  transparent payment, so it needs a privacy policy of
+  `AllowRevealedRecipients` or weaker. Before broadcasting, Zallet checks that
+  the post-quantum outputs of the transaction are exactly the requested
+  payments. `z_viewtransaction` reports each post-quantum output as the unified
+  address holding only that receiver, with a `tOut` that follows the P2PKH and
+  P2SH outputs. `pczt_inspect` reports each post-quantum output in
+  `transparent.outputs`, after the P2PKH and P2SH outputs, with the same form
+  of address, and counts it in `fee_zat`. Before NU8, an address whose only
+  receiver is post-quantum is refused with an invalid-parameter error saying
+  so. Spending funds received at a post-quantum receiver, and shielding
+  coinbase to one, are not supported.
+
 ### Fixed
 
+- The wallet now gets the details of each send that it finds during the recovery
+  of its history. Before, a send without change could stay in the history without
+  a recipient and an amount. Wallets with such sends get the missing details
+  after the upgrade.
 - Official Linux release archives, Debian packages and release images now
   include the `db_dump` utility needed by `migrate-zcashd-wallet`, along with
   its source archive, build instructions and notices (#1059).
@@ -37,6 +66,9 @@ be considered breaking changes.
   The command uses the bundled utility unless you specify `--zcashd-install-dir`.
   A failed dump no longer reports a missing utility just because `db_dump`
   is absent from `PATH`.
+  When the bundled utility is absent on Linux, the command now prints a warning
+  with the expected path before it uses the build-time copy or `PATH`.
+  Errors from the lookup of the utility now contain the path.
 
 ## [0.1.0-beta.6] - 2026-12-30
 

@@ -7,6 +7,7 @@ use std::time::SystemTime;
 
 use nonempty::NonEmpty;
 use rand::{rand_core::UnwrapErr, rngs::SysRng};
+use rusqlite::named_params;
 use secrecy::SecretVec;
 use shardtree::{ShardTree, error::ShardTreeError};
 use transparent::{
@@ -115,6 +116,23 @@ pub(super) fn pool_with_size(
 
 pub(super) type WalletPool = deadpool::managed::Pool<WalletManager>;
 
+/// The number of prepared statements that each connection keeps.
+///
+/// Sync uses more different statements for one block than the default of `rusqlite` (16).
+/// With the default, it thus parses the same statements again for each block.
+const STATEMENT_CACHE_CAPACITY: usize = 256;
+
+/// The maximum size of the page cache of each connection, in KiB.
+///
+/// A transaction that changes more pages than the cache holds must write them to the database
+/// file early, and each such write first syncs the journal to the disk. The default size of
+/// SQLite (2 MiB) is less than one batch of transactions changes during sync. A connection
+/// uses memory only for the pages that it reads or changes.
+const PAGE_CACHE_KIB: i64 = 16 * 1024;
+
+/// The code in the `tx_retrieval_queue` table of a request for the data of a transaction.
+const ENHANCEMENT_QUERY_TYPE: i64 = 1;
+
 pub(crate) struct WalletManager {
     inner: deadpool_sqlite::Manager,
     /// Connection pools are thread-safe, but SQLite does not reliably follow the busy
@@ -156,7 +174,12 @@ impl deadpool::managed::Manager for WalletManager {
     async fn create(&self) -> Result<Self::Type, Self::Error> {
         let inner = self.inner.create().await?;
         inner
-            .interact(|conn| rusqlite::vtab::array::load_module(conn))
+            .interact(|conn| {
+                conn.set_prepared_statement_cache_capacity(STATEMENT_CACHE_CAPACITY);
+                // SQLite interprets a negative size as a number of KiB.
+                conn.pragma_update(None, "cache_size", -PAGE_CACHE_KIB)?;
+                rusqlite::vtab::array::load_module(conn)
+            })
             .await
             .map_err(|_| rusqlite::Error::UnwindingPanic)??;
         Ok(DbConnection {
@@ -248,6 +271,45 @@ impl DbConnection {
     /// so an empty result does not mean the tree is sound.
     pub(crate) fn check_witnesses(&mut self) -> Result<Vec<Range<BlockHeight>>, SqliteClientError> {
         self.with_mut(|mut db_data| db_data.check_witnesses())
+    }
+
+    /// Returns the transactions, mined at or below `max_height`, that the wallet does not have
+    /// the data of, and that it does not request the data of.
+    ///
+    /// `zcash_client_sqlite` 0.24.0 makes such a transaction when it scans a spend before the
+    /// note that is spent, and the wallet receives no change. Without the data, the wallet's
+    /// history has neither the recipient nor the amount.
+    ///
+    /// The result has the height at which each transaction was mined.
+    pub(crate) fn unrequested_transactions(
+        &self,
+        max_height: BlockHeight,
+    ) -> Result<HashMap<zcash_protocol::TxId, BlockHeight>, SqliteClientError> {
+        self.with_raw(|conn, _| {
+            conn.prepare_cached(
+                "SELECT t.txid, t.mined_height FROM transactions t
+                 WHERE t.raw IS NULL
+                 AND t.mined_height BETWEEN 0 AND :max_height
+                 AND NOT EXISTS (
+                    SELECT 1 FROM tx_retrieval_queue q
+                    WHERE q.txid = t.txid AND q.query_type = :enhancement
+                 )",
+            )?
+            .query_map(
+                named_params![
+                    ":max_height": u32::from(max_height),
+                    ":enhancement": ENHANCEMENT_QUERY_TYPE,
+                ],
+                |row| {
+                    Ok((
+                        zcash_protocol::TxId::from_bytes(row.get(0)?),
+                        BlockHeight::from_u32(row.get(1)?),
+                    ))
+                },
+            )?
+            .collect::<Result<_, _>>()
+            .map_err(SqliteClientError::from)
+        })
     }
 
     /// Queues the given block ranges to be rescanned at the given priority.
