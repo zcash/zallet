@@ -26,7 +26,6 @@ be considered breaking changes.
 
 ## [Unreleased]
 
-
 ### Changed
 
 - The first sync of a wallet, and the recovery of its history, take less time.
@@ -37,6 +36,20 @@ be considered breaking changes.
   time.
 - Sync takes less time for a wallet that has many transactions. Zallet adds an
   index to the wallet database when it opens it.
+- From NU8, `z_sendmany`, `z_sendfromaccount` and `pczt_create` can pay the
+  post-quantum P2SH receiver of a unified address (ZIP 273); previously they
+  rejected such a payment. It reveals its recipient and amount like any other
+  transparent payment, so it needs a privacy policy of
+  `AllowRevealedRecipients` or weaker. Before broadcasting, Zallet checks that
+  the post-quantum outputs of the transaction are exactly the requested
+  payments. `z_viewtransaction` reports each post-quantum output as the unified
+  address holding only that receiver, with a `tOut` that follows the P2PKH and
+  P2SH outputs. `pczt_inspect` reports each post-quantum output in
+  `transparent.outputs`, after the P2PKH and P2SH outputs, with the same form
+  of address, and counts it in `fee_zat`. Before NU8, an address whose only
+  receiver is post-quantum is refused with an invalid-parameter error saying
+  so. Spending funds received at a post-quantum receiver, and shielding
+  coinbase to one, are not supported.
 
 ### Fixed
 
