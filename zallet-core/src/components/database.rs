@@ -38,6 +38,14 @@ mod tests;
 const CREATE_MINED_HEIGHT_INDEX: &str = "CREATE INDEX IF NOT EXISTS
     ext_zallet_transactions_mined_height ON transactions (mined_height)";
 
+/// Creates an index on the mined transactions that the wallet does not have the data of, for
+/// `DbConnection::unrequested_transactions`. The index is small, because the wallet gets the data
+/// of each transaction soon after it finds the transaction.
+///
+/// This is not a migration, for the same reason as [`CREATE_MINED_HEIGHT_INDEX`].
+const CREATE_WITHOUT_DATA_INDEX: &str = "CREATE INDEX IF NOT EXISTS
+    ext_zallet_transactions_without_data ON transactions (mined_height) WHERE raw IS NULL";
+
 pub(crate) type DbHandle = deadpool::managed::Object<connection::WalletManager>;
 
 // Old databases are accepted only if the last recorded Zallet version is at
@@ -155,6 +163,7 @@ impl Database {
 
         handle.with_raw_mut(|conn, _| {
             conn.execute(CREATE_MINED_HEIGHT_INDEX, [])
+                .and_then(|_| conn.execute(CREATE_WITHOUT_DATA_INDEX, []))
                 .map_err(|e| ErrorKind::Init.context(e))
         })?;
 

@@ -7,6 +7,7 @@ use std::time::SystemTime;
 
 use nonempty::NonEmpty;
 use rand::{rand_core::UnwrapErr, rngs::SysRng};
+use rusqlite::named_params;
 use secrecy::SecretVec;
 use shardtree::{ShardTree, error::ShardTreeError};
 use transparent::{
@@ -128,6 +129,9 @@ const STATEMENT_CACHE_CAPACITY: usize = 256;
 /// SQLite (2 MiB) is less than one batch of transactions changes during sync. A connection
 /// uses memory only for the pages that it reads or changes.
 const PAGE_CACHE_KIB: i64 = 16 * 1024;
+
+/// The code in the `tx_retrieval_queue` table of a request for the data of a transaction.
+const ENHANCEMENT_QUERY_TYPE: i64 = 1;
 
 pub(crate) struct WalletManager {
     inner: deadpool_sqlite::Manager,
@@ -267,6 +271,45 @@ impl DbConnection {
     /// so an empty result does not mean the tree is sound.
     pub(crate) fn check_witnesses(&mut self) -> Result<Vec<Range<BlockHeight>>, SqliteClientError> {
         self.with_mut(|mut db_data| db_data.check_witnesses())
+    }
+
+    /// Returns the transactions, mined at or below `max_height`, that the wallet does not have
+    /// the data of, and that it does not request the data of.
+    ///
+    /// `zcash_client_sqlite` 0.24.0 makes such a transaction when it scans a spend before the
+    /// note that is spent, and the wallet receives no change. Without the data, the wallet's
+    /// history has neither the recipient nor the amount.
+    ///
+    /// The result has the height at which each transaction was mined.
+    pub(crate) fn unrequested_transactions(
+        &self,
+        max_height: BlockHeight,
+    ) -> Result<HashMap<zcash_protocol::TxId, BlockHeight>, SqliteClientError> {
+        self.with_raw(|conn, _| {
+            conn.prepare_cached(
+                "SELECT t.txid, t.mined_height FROM transactions t
+                 WHERE t.raw IS NULL
+                 AND t.mined_height BETWEEN 0 AND :max_height
+                 AND NOT EXISTS (
+                    SELECT 1 FROM tx_retrieval_queue q
+                    WHERE q.txid = t.txid AND q.query_type = :enhancement
+                 )",
+            )?
+            .query_map(
+                named_params![
+                    ":max_height": u32::from(max_height),
+                    ":enhancement": ENHANCEMENT_QUERY_TYPE,
+                ],
+                |row| {
+                    Ok((
+                        zcash_protocol::TxId::from_bytes(row.get(0)?),
+                        BlockHeight::from_u32(row.get(1)?),
+                    ))
+                },
+            )?
+            .collect::<Result<_, _>>()
+            .map_err(SqliteClientError::from)
+        })
     }
 
     /// Queues the given block ranges to be rescanned at the given priority.
