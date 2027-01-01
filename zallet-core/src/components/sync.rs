@@ -45,7 +45,11 @@ use futures::{StreamExt as _, TryStreamExt as _, stream};
 use jsonrpsee::tracing::{self, debug, info, warn};
 #[cfg(not(feature = "spend-index"))]
 use std::ops::Range;
-use tokio::{sync::Notify, task::AbortHandle, time};
+use tokio::{
+    sync::Notify,
+    task::{AbortHandle, JoinHandle},
+    time,
+};
 #[cfg(not(feature = "spend-index"))]
 use zcash_client_backend::data_api::{
     CoinbaseFilter, InputSource, TransactionsInvolvingAddress,
@@ -140,13 +144,22 @@ impl Drop for PendingWalletSyncTasks {
 /// reintroduce the starvation this guards against, so change them together.
 pub(crate) const LONG_LIVED_SYNC_CONNECTIONS: usize = 4;
 
+/// The time that the batch decryptor waits for more outputs before it starts a partial batch.
+///
+/// The last outputs of each scanned range usually do not fill a batch, so sync waits for this
+/// time once for each range and once for each new block. Sync holds all the blocks of a range
+/// in memory before it queues the first one, so a longer time does not fill more batches.
+const DECRYPTION_START_DELAY: Duration = Duration::from_millis(5);
+
 impl WalletSync {
     /// Builds the batch decryptor. Split from [`WalletSync::spawn`] so the RPC server can be
     /// handed a handle before `spawn`'s initial scan, which would otherwise delay RPC startup.
     pub(crate) fn build_decryptor() -> (WalletDecryptorHandle, WalletDecryptorEngine) {
-        // The batch decryptor's built-in defaults (queue size 1000, batch-size threshold
-        // 200, batch start delay 500ms) are appropriate for Zallet, so use them as-is.
-        decryptor::new().build()
+        // The built-in queue size (1000) and batch-size threshold (200) are appropriate for
+        // Zallet, so use them as-is.
+        decryptor::new()
+            .batch_start_delay(DECRYPTION_START_DELAY)
+            .build()
     }
 
     /// Initializes wallet sync and returns its complete task set.
@@ -1164,19 +1177,23 @@ async fn recover_history<C: Chain>(
         };
 
         // Limit the number of blocks we download and scan at any one time.
-        for scan_range in (0..).scan(Some(scan_range), |acc, _| {
-            acc.clone().map(|remaining| {
-                if let Some((cur, next)) =
-                    remaining.split_at(remaining.block_range().start + batch_size)
-                {
-                    *acc = Some(next);
-                    cur
-                } else {
-                    *acc = None;
-                    remaining
-                }
+        let batches = (0..)
+            .scan(Some(scan_range), |acc, _| {
+                acc.clone().map(|remaining| {
+                    if let Some((cur, next)) =
+                        remaining.split_at(remaining.block_range().start + batch_size)
+                    {
+                        *acc = Some(next);
+                        cur
+                    } else {
+                        *acc = None;
+                        remaining
+                    }
+                })
             })
-        }) {
+            .collect::<Vec<_>>();
+        let mut ahead = RecoverAhead::default();
+        for (i, scan_range) in batches.iter().enumerate() {
             // A note commitment tree divergence can surface here just as easily as in
             // `steady_state`, but this task must not repair it: it holds its own database
             // connection, so rolling back here would race `steady_state` doing the same.
@@ -1185,12 +1202,13 @@ async fn recover_history<C: Chain>(
             // down.
             let mut attempt = 0;
             let outcome = loop {
-                let chain_view = chain.snapshot().await.map_err(SyncError::Chain)?;
-                match steps::scan_blocks(
-                    chain_view,
+                match recover_batch(
+                    &chain,
                     db_data,
                     params,
-                    &scan_range,
+                    scan_range,
+                    &batches[i + 1..],
+                    &mut ahead,
                     &decryptor,
                     shutdown_height,
                 )
@@ -1247,6 +1265,131 @@ async fn recover_history<C: Chain>(
             }
         }
     }
+}
+
+/// The work on the batches after the one that [`recover_batch`] stores.
+///
+/// Dropping this value stops the work.
+struct RecoverAhead<V> {
+    /// The scan of the next batch.
+    scan: Option<ScanAhead>,
+    /// The fetch of the batch after the next one.
+    fetch: Option<StageHandle<steps::FetchedRange<V>>>,
+}
+
+impl<V> Default for RecoverAhead<V> {
+    fn default() -> Self {
+        Self {
+            scan: None,
+            fetch: None,
+        }
+    }
+}
+
+struct ScanAhead {
+    /// The state that must not change before the result is stored.
+    external: steps::ExternalState,
+    task: StageHandle<(steps::ScannedRange, steps::ScanContext)>,
+}
+
+/// A task that stops when this handle is dropped.
+struct StageHandle<T>(JoinHandle<Result<T, SyncError>>);
+
+impl<T: Send + 'static> StageHandle<T> {
+    fn spawn(stage: impl Future<Output = Result<T, SyncError>> + Send + 'static) -> Self {
+        Self(crate::spawn!("Recover ahead", stage))
+    }
+
+    async fn finish(mut self) -> Result<T, SyncError> {
+        (&mut self.0)
+            .await
+            .map_err(|e| SyncError::Chain(ChainError::backend(e)))?
+    }
+}
+
+impl<T> Drop for StageHandle<T> {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
+/// Starts to fetch a batch of blocks.
+fn fetch_ahead<C: Chain>(
+    chain: &C,
+    range: &ScanRange,
+    decryptor: &WalletDecryptorHandle,
+    shutdown_height: Option<BlockHeight>,
+) -> StageHandle<steps::FetchedRange<C::View>> {
+    let chain = chain.clone();
+    let range = range.clone();
+    let decryptor = decryptor.clone();
+    StageHandle::spawn(async move {
+        let chain_view = chain.snapshot().await.map_err(SyncError::Chain)?;
+        steps::fetch_range(chain_view, &range, &decryptor, shutdown_height).await
+    })
+}
+
+/// Scans and stores one batch of blocks for [`recover_history`].
+///
+/// While this function stores `range`, separate tasks scan the first range of `following` and
+/// fetch the second one. They stay in `ahead` for the next call. The stored result is the same
+/// as without these tasks. If the scan of `range` can have missed something, this function
+/// discards it and scans the batch again.
+#[allow(clippy::too_many_arguments)]
+async fn recover_batch<C: Chain>(
+    chain: &C,
+    db_data: &mut DbConnection,
+    params: &Network,
+    range: &ScanRange,
+    following: &[ScanRange],
+    ahead: &mut RecoverAhead<C::View>,
+    decryptor: &WalletDecryptorHandle,
+    shutdown_height: Option<BlockHeight>,
+) -> Result<ControlFlow<BlockHeight>, SyncError> {
+    let start_fetch = |range: &ScanRange| fetch_ahead(chain, range, decryptor, shutdown_height);
+
+    // Taking the value also makes sure that a retry after an error scans the batch again.
+    let RecoverAhead { scan, mut fetch } = std::mem::take(ahead);
+    let mut scanned = None;
+    if let Some(scan) = scan {
+        let result = scan.task.finish().await?;
+        if scan.external.is_outdated(db_data)? {
+            // The decryption of the fetched blocks can have used outdated keys, too.
+            fetch = None;
+        } else {
+            scanned = Some(result);
+        }
+    }
+    let (scanned, context) = match scanned {
+        Some(scanned) => scanned,
+        None => {
+            let context = steps::ScanContext::load(db_data)?;
+            let fetched = start_fetch(range);
+            // Fetch the next batch during this scan, too.
+            fetch = following.first().map(start_fetch);
+            steps::scan_fetched(params, fetched.finish().await?, context).await?
+        }
+    };
+
+    if let Some(next) = following.first() {
+        let external = steps::ExternalState::of(&context);
+        let fetched = fetch.unwrap_or_else(|| start_fetch(next));
+        let params = *params;
+        let task = StageHandle::spawn(async move {
+            steps::scan_fetched(&params, fetched.finish().await?, context).await
+        });
+        *ahead = RecoverAhead {
+            scan: Some(ScanAhead { external, task }),
+            fetch: following.get(1).map(start_fetch),
+        };
+    }
+
+    let outcome = scanned.store(db_data);
+    if outcome.is_err() {
+        // The scan of the next batch assumes that this one is stored.
+        *ahead = RecoverAhead::default();
+    }
+    outcome
 }
 
 /// Computes the half-open block range `[start, end)` to query for a transparent-address data

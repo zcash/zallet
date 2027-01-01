@@ -1,31 +1,41 @@
+use std::collections::{HashMap, HashSet};
 use std::convert::Infallible;
 use std::ops::{ControlFlow, Range};
+use std::sync::Arc;
 
-use futures::TryStreamExt as _;
+use futures::{StreamExt as _, TryStreamExt as _, stream};
 use jsonrpsee::tracing::info;
+use tokio::sync::oneshot;
+use transparent::bundle::OutPoint;
 use zcash_client_backend::{
     address::TransparentReceiver,
     data_api::{
-        BlockMetadata, WalletCommitmentTrees, WalletRead, WalletWrite, chain::ChainState,
-        scanning::ScanRange,
+        BlockMetadata, ScannedBlock, WalletCommitmentTrees, WalletRead, WalletWrite,
+        chain::ChainState, scanning::ScanRange,
     },
     scanning::{
-        SpendIdentifiers,
-        full::{self, ScanBlockError},
+        ScanningKeys, SpendIdentifiers,
+        full::{self, BatchResult, ScanBlockError},
     },
 };
-use zcash_primitives::block::Block;
+use zcash_client_sqlite::AccountUuid;
+use zcash_keys::keys::transparent::TransparentKeyScope;
+use zcash_primitives::{
+    block::{Block, BlockHash, BlockHeader},
+    transaction::Transaction,
+};
 use zcash_protocol::consensus::BlockHeight;
+use zip32::Scope;
 
 use crate::{
     components::{
-        chain::{Chain, ChainError, ChainView},
+        chain::{Chain, ChainError, ChainView, READ_AHEAD},
         database::DbConnection,
     },
     network::Network,
 };
 
-use super::{SyncError, WalletDecryptorHandle};
+use super::{SyncError, WalletDecryptorHandle, parallel_map};
 
 pub(super) async fn update_subtree_roots<C: Chain>(
     chain: &C,
@@ -130,7 +140,103 @@ async fn collect_block_range<V: ChainView>(
     Ok(Some((from_state, blocks)))
 }
 
-/// Scans a contiguous sequence of blocks in the main chain.
+/// The wallet state that a scan compares blocks with.
+pub(super) struct ScanContext {
+    /// The accounts that existed before the first block was fetched.
+    accounts: Arc<HashSet<AccountUuid>>,
+    /// The identifiers of the unspent outputs we are tracking.
+    spend_ids: SpendIdentifiers<AccountUuid>,
+    /// The transparent addresses we control.
+    addresses: Arc<TransparentReceiverAccounts>,
+}
+
+type TransparentReceiverAccounts =
+    HashMap<TransparentReceiver, (AccountUuid, Option<TransparentKeyScope>)>;
+
+impl ScanContext {
+    /// Reads the current state from the wallet database.
+    ///
+    /// Call this before you fetch the blocks to scan, so that `accounts` has no account whose
+    /// keys were not used to decrypt them.
+    pub(super) fn load(db_data: &DbConnection) -> Result<Self, SyncError> {
+        Ok(Self {
+            accounts: Arc::new(db_data.get_account_ids()?.into_iter().collect()),
+            spend_ids: SpendIdentifiers::unspent(db_data)?,
+            addresses: Arc::new(db_data.get_transparent_receiver_accounts()?),
+        })
+    }
+
+    /// Records what `scanned_block` changes, so that the next block can be scanned before
+    /// `scanned_block` is stored.
+    fn update_with(&mut self, scanned_block: &ScannedBlock<AccountUuid>) {
+        // An update reads the complete set of identifiers, and most blocks change nothing.
+        if !scanned_block.transactions().is_empty() {
+            self.spend_ids.update_with(scanned_block);
+        }
+    }
+}
+
+/// The parts of the wallet state that a scan uses, and that something other than the scan can
+/// add to while the scan runs.
+pub(super) struct ExternalState {
+    /// The accounts whose viewing keys the scan uses.
+    accounts: Arc<HashSet<AccountUuid>>,
+    addresses: Arc<TransparentReceiverAccounts>,
+    outpoints: HashSet<OutPoint>,
+}
+
+impl ExternalState {
+    /// Records the state that a scan with `context` uses.
+    pub(super) fn of(context: &ScanContext) -> Self {
+        Self {
+            accounts: context.accounts.clone(),
+            addresses: context.addresses.clone(),
+            outpoints: context.spend_ids.transparent().keys().cloned().collect(),
+        }
+    }
+
+    /// Returns whether the wallet database has an account, a transparent address, or an unspent
+    /// transparent output that is not in this state.
+    ///
+    /// The scan can then have missed a payment or a spend. An output that is only in this state
+    /// has no such effect.
+    pub(super) fn is_outdated(&self, db_data: &DbConnection) -> Result<bool, SyncError> {
+        Ok(db_data
+            .get_account_ids()?
+            .iter()
+            .any(|account| !self.accounts.contains(account))
+            || db_data.get_transparent_receiver_accounts()? != *self.addresses
+            || db_data
+                .get_unspent_transparent_outpoints()?
+                .keys()
+                .any(|outpoint| !self.outpoints.contains(outpoint)))
+    }
+}
+
+/// Blocks that were scanned, but are not stored yet.
+pub(super) struct ScannedRange {
+    /// The chain state before the first block, and the blocks. `None` if there was nothing to
+    /// scan.
+    scanned: Option<(ChainState, Vec<ScannedBlock<AccountUuid>>)>,
+    outcome: ControlFlow<BlockHeight>,
+}
+
+impl ScannedRange {
+    /// Stores the blocks in the wallet database.
+    ///
+    /// Returns [`ControlFlow::Break`] if the scan stopped at a consensus-divergence height.
+    pub(super) fn store(
+        self,
+        db_data: &mut DbConnection,
+    ) -> Result<ControlFlow<BlockHeight>, SyncError> {
+        if let Some((from_state, blocks)) = self.scanned {
+            tokio::task::block_in_place(|| db_data.put_blocks(&from_state, blocks))?;
+        }
+        Ok(self.outcome)
+    }
+}
+
+/// Scans a contiguous sequence of blocks in the main chain, and stores the result.
 pub(super) async fn scan_blocks<V: ChainView>(
     chain_view: V,
     db_data: &mut DbConnection,
@@ -139,12 +245,92 @@ pub(super) async fn scan_blocks<V: ChainView>(
     decryptor: &WalletDecryptorHandle,
     shutdown_height: Option<BlockHeight>,
 ) -> Result<ControlFlow<BlockHeight>, SyncError> {
+    let context = ScanContext::load(db_data)?;
+    let fetched = fetch_range(chain_view, scan_range, decryptor, shutdown_height).await?;
+    let (scanned, _) = scan_fetched(params, fetched, context).await?;
+    scanned.store(db_data)
+}
+
+/// Blocks whose decryption has started.
+pub(super) struct FetchedRange<V> {
+    /// The view that the blocks are from.
+    chain_view: V,
+    /// The chain state before the first block, and the blocks. `None` if there was nothing to
+    /// fetch.
+    fetched: Option<(ChainState, Vec<FetchedBlock>)>,
+    outcome: ControlFlow<BlockHeight>,
+}
+
+struct FetchedBlock {
+    id: BlockId,
+    decrypted: PendingBlock,
+}
+
+/// What a scan must know about a block, except its contents.
+#[derive(Clone, Copy)]
+struct BlockId {
+    height: BlockHeight,
+    hash: BlockHash,
+    /// The metadata of the block before this one.
+    prior: BlockMetadata,
+}
+
+type WalletScanningKeys = ScanningKeys<AccountUuid, (AccountUuid, Scope)>;
+
+/// A block after trial decryption: the keys that were used, the header, and the transactions.
+type DecryptedBlock = (
+    Arc<WalletScanningKeys>,
+    BlockHeader,
+    Vec<BatchResult<(AccountUuid, Scope)>>,
+);
+
+/// Receives a block when its decryption is complete.
+type PendingBlock = oneshot::Receiver<DecryptedBlock>;
+
+/// Returns the metadata of `block`, which is the next block after `prior`.
+fn next_metadata(prior: &BlockMetadata, block: &Block) -> BlockMetadata {
+    let outputs = |count: fn(&Transaction) -> usize| block.vtx().iter().map(count).sum::<usize>();
+    let size = |prior: Option<u32>, added: usize| prior.map(|size| size + added as u32);
+    BlockMetadata::from_parts(
+        block.claimed_height(),
+        block.header().hash(),
+        size(
+            prior.sapling_tree_size(),
+            outputs(|tx| {
+                tx.sapling_bundle()
+                    .map_or(0, |b| b.shielded_outputs().len())
+            }),
+        ),
+        size(
+            prior.orchard_tree_size(),
+            outputs(|tx| tx.orchard_bundle().map_or(0, |b| b.actions().len())),
+        ),
+        size(
+            prior.ironwood_tree_size(),
+            outputs(|tx| tx.ironwood_bundle().map_or(0, |b| b.actions().len())),
+        ),
+    )
+}
+
+/// Fetches a contiguous sequence of blocks in the main chain, and starts to decrypt them.
+pub(super) async fn fetch_range<V: ChainView>(
+    chain_view: V,
+    scan_range: &ScanRange,
+    decryptor: &WalletDecryptorHandle,
+    shutdown_height: Option<BlockHeight>,
+) -> Result<FetchedRange<V>, SyncError> {
     // Clamp the range to stop before any known consensus-divergence height (see
     // [`clamp_to_boundary`]). If the whole range is at or beyond the boundary there is nothing
     // left to scan; otherwise `boundary` is `Some(height)` when we trimmed, which we report
     // after scanning so the caller can shut down.
     let boundary = match clamp_to_boundary(scan_range.block_range(), shutdown_height) {
-        ControlFlow::Break(end) => return Ok(ControlFlow::Break(end)),
+        ControlFlow::Break(end) => {
+            return Ok(FetchedRange {
+                chain_view,
+                fetched: None,
+                outcome: ControlFlow::Break(end),
+            });
+        }
         ControlFlow::Continue(boundary) => boundary,
     };
     let clamped;
@@ -157,67 +343,9 @@ pub(super) async fn scan_blocks<V: ChainView>(
 
     // Load the whole fixed-view batch before beginning decryption or database work. An
     // expired view therefore discards every block collected from that view.
-    if let Some((from_state, blocks_to_apply)) =
+    let Some((from_state, blocks_to_apply)) =
         collect_block_range(&chain_view, scan_range.block_range()).await?
-    {
-        info!("Scanning blocks {}", scan_range);
-
-        // Queue the blocks for batch decryption.
-        let mut batch = Vec::with_capacity(scan_range.len());
-        for block in blocks_to_apply {
-            let height = block.claimed_height();
-            let result = decryptor
-                .queue_block(block)
-                .await
-                .ok_or(SyncError::BatchDecryptorUnavailable)?;
-            batch.push((height, result));
-        }
-
-        let mut prior_block_metadata = Some(BlockMetadata::from_parts(
-            from_state.block_height(),
-            from_state.block_hash(),
-            Some(from_state.final_sapling_tree().tree_size() as u32),
-            Some(from_state.final_orchard_tree().tree_size() as u32),
-            Some(from_state.final_ironwood_tree().tree_size() as u32),
-        ));
-
-        // Get the identifiers of the unspent outputs we are tracking, and the transparent
-        // addresses we control.
-        let mut spend_ids = SpendIdentifiers::unspent(db_data)?;
-        let addresses = db_data.get_transparent_receiver_accounts()?;
-
-        // Now wait on the batch and scan each block as it becomes available.
-        let mut scanned_blocks = Vec::with_capacity(scan_range.len());
-        for (height, result) in batch {
-            let (scanning_keys, header, vtx) = result
-                .await
-                .map_err(|_| SyncError::BatchDecryptorUnavailable)?;
-
-            let scanned_block = full::scan_block(
-                params,
-                height,
-                &header,
-                vtx,
-                &scanning_keys,
-                &spend_ids,
-                prior_block_metadata.as_ref(),
-                |address| {
-                    Ok::<_, Infallible>(
-                        addresses
-                            .get(&TransparentReceiver::Legacy(*address))
-                            .copied(),
-                    )
-                },
-            )
-            .map_err(scan_block_error)?;
-
-            spend_ids.update_with(&scanned_block);
-            prior_block_metadata = Some(scanned_block.to_block_metadata());
-            scanned_blocks.push(scanned_block);
-        }
-
-        tokio::task::block_in_place(|| db_data.put_blocks(&from_state, scanned_blocks))?;
-    } else {
+    else {
         info!(
             "{} is greater than chain view's tip ({}), skipping",
             scan_range.block_range().start - 1,
@@ -225,13 +353,228 @@ pub(super) async fn scan_blocks<V: ChainView>(
         );
         // The range starts beyond the chain view's tip (a reorg race), so we scanned nothing
         // and have not reached the divergence boundary; let the caller retry.
-        return Ok(ControlFlow::Continue(()));
+        return Ok(FetchedRange {
+            chain_view,
+            fetched: None,
+            outcome: ControlFlow::Continue(()),
+        });
+    };
+    info!("Scanning blocks {}", scan_range);
+
+    // Queue the blocks for batch decryption.
+    let mut prior = BlockMetadata::from_parts(
+        from_state.block_height(),
+        from_state.block_hash(),
+        Some(from_state.final_sapling_tree().tree_size() as u32),
+        Some(from_state.final_orchard_tree().tree_size() as u32),
+        Some(from_state.final_ironwood_tree().tree_size() as u32),
+    );
+    let mut batch = Vec::with_capacity(scan_range.len());
+    for block in blocks_to_apply {
+        let id = BlockId {
+            height: block.claimed_height(),
+            hash: block.header().hash(),
+            prior,
+        };
+        prior = next_metadata(&prior, &block);
+        let decrypted = decryptor
+            .queue_block(block)
+            .await
+            .ok_or(SyncError::BatchDecryptorUnavailable)?;
+        batch.push(FetchedBlock { id, decrypted });
     }
 
-    Ok(match boundary {
-        Some(end) => ControlFlow::Break(end),
-        None => ControlFlow::Continue(()),
+    Ok(FetchedRange {
+        chain_view,
+        fetched: Some((from_state, batch)),
+        outcome: match boundary {
+            Some(end) => ControlFlow::Break(end),
+            None => ControlFlow::Continue(()),
+        },
     })
+}
+
+/// Scans fetched blocks. This does not use the wallet database.
+///
+/// Returns the scanned blocks, and the context for a scan of the blocks that follow them.
+pub(super) async fn scan_fetched<V: ChainView>(
+    params: &Network,
+    fetched: FetchedRange<V>,
+    mut context: ScanContext,
+) -> Result<(ScannedRange, ScanContext), SyncError> {
+    let FetchedRange {
+        chain_view,
+        fetched,
+        outcome,
+    } = fetched;
+    let Some((from_state, batch)) = fetched else {
+        let nothing = ScannedRange {
+            scanned: None,
+            outcome,
+        };
+        return Ok((nothing, context));
+    };
+
+    let mut blocks = Vec::with_capacity(batch.len());
+    let mut decrypted = Vec::with_capacity(batch.len());
+    for block in batch {
+        let contents = block
+            .decrypted
+            .await
+            .map_err(|_| SyncError::BatchDecryptorUnavailable)?;
+        blocks.push((block.id, contents.0.clone()));
+        decrypted.push((block.id, contents));
+    }
+
+    // Scan all the blocks in parallel. This finds each spend of an output that the wallet had
+    // before the first block.
+    let mut scanned = tokio::task::block_in_place(|| {
+        parallel_map(decrypted, |(id, contents)| {
+            scan_decrypted(params, id, contents, &context)
+        })
+    })
+    .into_iter()
+    .collect::<Result<Vec<_>, _>>()?;
+    for block in &scanned {
+        context.update_with(block);
+    }
+
+    // The wallet can also receive an output and spend it in the same range. Scan the blocks with
+    // these spends again, now that the context has the outputs. The scan consumed the first copy
+    // of each block.
+    let spending = spends_within_range(&scanned);
+    let again = spending
+        .iter()
+        .map(|index| blocks[*index].clone())
+        .collect::<Vec<_>>();
+    let again = stream::iter(again)
+        .map(move |(id, scanning_keys)| {
+            let chain_view = chain_view.clone();
+            async move {
+                match chain_view.get_block(id.height).await? {
+                    Some(block) if block.header().hash() == id.hash => {
+                        Ok((id, scanning_keys, block))
+                    }
+                    _ => Err(ChainError::view_expired(format!(
+                        "the block at height {} changed during its scan",
+                        id.height
+                    ))),
+                }
+            }
+        })
+        .buffered(READ_AHEAD)
+        .try_collect::<Vec<_>>()
+        .await
+        .map_err(SyncError::Chain)?;
+    let rescanned = tokio::task::block_in_place(|| {
+        parallel_map(again, |(id, scanning_keys, block)| {
+            let (header, vtx) = full::decrypt_block(params, block, &scanning_keys);
+            scan_decrypted(params, id, (scanning_keys, header, vtx), &context)
+        })
+    });
+    for (index, block) in spending.into_iter().zip(rescanned) {
+        let block = block?;
+        context.update_with(&block);
+        scanned[index] = block;
+    }
+
+    let scanned = ScannedRange {
+        scanned: Some((from_state, scanned)),
+        outcome,
+    };
+    Ok((scanned, context))
+}
+
+/// Scans one decrypted block.
+fn scan_decrypted(
+    params: &Network,
+    id: BlockId,
+    (scanning_keys, header, vtx): DecryptedBlock,
+    context: &ScanContext,
+) -> Result<ScannedBlock<AccountUuid>, SyncError> {
+    full::scan_block(
+        params,
+        id.height,
+        &header,
+        vtx,
+        &scanning_keys,
+        &context.spend_ids,
+        Some(&id.prior),
+        |address| {
+            Ok::<_, Infallible>(
+                context
+                    .addresses
+                    .get(&TransparentReceiver::Legacy(*address))
+                    .copied(),
+            )
+        },
+    )
+    .map_err(scan_block_error)
+}
+
+/// Identifies an output by what a transaction reveals when it spends the output.
+#[derive(PartialEq, Eq, Hash)]
+enum SpendId {
+    Sapling([u8; 32]),
+    Orchard([u8; 32]),
+    Ironwood([u8; 32]),
+    Transparent(OutPoint),
+}
+
+/// Returns the indices of the blocks with a spend that did not match an unspent output, but that
+/// matches an output that the wallet received in one of `blocks`.
+fn spends_within_range(blocks: &[ScannedBlock<AccountUuid>]) -> Vec<usize> {
+    let received = blocks
+        .iter()
+        .flat_map(|block| block.transactions())
+        .flat_map(|tx| {
+            let sapling = tx.sapling_outputs().iter().filter_map(|out| out.nf());
+            let orchard = tx.orchard_outputs().iter().filter_map(|out| out.nf());
+            let ironwood = tx.ironwood_outputs().iter().filter_map(|out| out.nf());
+            sapling
+                .map(|nf| SpendId::Sapling(nf.0))
+                .chain(orchard.map(|nf| SpendId::Orchard(nf.to_bytes())))
+                .chain(ironwood.map(|nf| SpendId::Ironwood(nf.to_bytes())))
+                .chain(
+                    tx.transparent_outputs()
+                        .iter()
+                        .map(|out| SpendId::Transparent(out.outpoint().clone())),
+                )
+        })
+        .collect::<HashSet<_>>();
+    if received.is_empty() {
+        return vec![];
+    }
+
+    let spends_received = |block: &ScannedBlock<AccountUuid>| {
+        let sapling = block.sapling().nullifier_map().iter();
+        let orchard = block.orchard().nullifier_map().iter();
+        let ironwood = block.ironwood().nullifier_map().iter();
+        sapling
+            .flat_map(|(_, _, nfs)| nfs)
+            .map(|nf| SpendId::Sapling(nf.0))
+            .chain(
+                orchard
+                    .flat_map(|(_, _, nfs)| nfs)
+                    .map(|nf| SpendId::Orchard(nf.to_bytes())),
+            )
+            .chain(
+                ironwood
+                    .flat_map(|(_, _, nfs)| nfs)
+                    .map(|nf| SpendId::Ironwood(nf.to_bytes())),
+            )
+            .chain(
+                block
+                    .transparent_spend_map()
+                    .iter()
+                    .flat_map(|(_, _, outpoints)| outpoints)
+                    .map(|outpoint| SpendId::Transparent(outpoint.clone())),
+            )
+            .any(|id| received.contains(&id))
+    };
+    (0..blocks.len())
+        .filter(|index| spends_received(&blocks[*index]))
+        .collect()
 }
 
 /// Scans a block in the main chain.
@@ -310,11 +653,14 @@ pub(super) async fn scan_block<V: ChainView>(
 
 #[cfg(test)]
 mod tests {
-    use std::ops::ControlFlow;
+    use std::{collections::HashSet, ops::ControlFlow};
 
+    use secrecy::SecretVec;
+    use zcash_client_backend::data_api::{AccountBirthday, WalletWrite as _, chain::ChainState};
     use zcash_protocol::consensus::BlockHeight;
 
-    use super::clamp_to_boundary;
+    use super::{BlockHash, DbConnection, ExternalState, ScanContext, clamp_to_boundary};
+    use crate::{components::database::Database, config::ZalletConfig};
 
     fn h(height: u32) -> BlockHeight {
         BlockHeight::from_u32(height)
@@ -371,5 +717,61 @@ mod tests {
             clamp_to_boundary(&(h(150)..h(200)), Some(h(100))),
             ControlFlow::Break(h(100)),
         );
+    }
+
+    /// A scan that ran while the wallet changed is outdated if it can have missed something.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn external_state_is_outdated_after_the_wallet_gets_an_account() {
+        crate::i18n::load_languages(&[]);
+        let datadir = tempfile::tempdir().expect("creates temporary data directory");
+        let config = ZalletConfig {
+            datadir: Some(datadir.path().to_path_buf()),
+            ..Default::default()
+        };
+        let database = Database::open(&config).await.expect("creates the wallet");
+        let mut wallet = database.handle().await.expect("opens the wallet");
+        let create_account = |wallet: &mut DbConnection, seed: u8| {
+            wallet
+                .create_account(
+                    "test",
+                    &SecretVec::new(vec![seed; 32]),
+                    &AccountBirthday::from_parts(
+                        ChainState::empty(h(2_000_000), BlockHash([0; 32])),
+                        None,
+                    ),
+                    None,
+                )
+                .expect("creates an account");
+        };
+        create_account(&mut wallet, 1);
+
+        let context = ScanContext::load(&wallet).expect("reads the wallet");
+        let unchanged = ExternalState::of(&context);
+        assert!(!unchanged.is_outdated(&wallet).expect("reads the wallet"));
+
+        // Each part alone must make the state outdated.
+        create_account(&mut wallet, 2);
+        let new = ExternalState::of(&ScanContext::load(&wallet).expect("reads the wallet"));
+        let missing_account = ExternalState {
+            accounts: context.accounts.clone(),
+            addresses: new.addresses.clone(),
+            outpoints: HashSet::new(),
+        };
+        let missing_address = ExternalState {
+            accounts: new.accounts.clone(),
+            addresses: context.addresses.clone(),
+            outpoints: HashSet::new(),
+        };
+        assert!(
+            missing_account
+                .is_outdated(&wallet)
+                .expect("reads the wallet")
+        );
+        assert!(
+            missing_address
+                .is_outdated(&wallet)
+                .expect("reads the wallet")
+        );
+        assert!(!new.is_outdated(&wallet).expect("reads the wallet"));
     }
 }
