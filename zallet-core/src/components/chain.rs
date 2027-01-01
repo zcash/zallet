@@ -742,6 +742,9 @@ pub trait ChainView: Clone + Send + Sync + 'static {
     ) -> impl Future<Output = Result<Option<BlockHeight>, ChainError>> + Send;
 }
 
+/// The number of chain reads that sync has in progress at the same time.
+pub(crate) const READ_AHEAD: usize = 32;
+
 /// A block's height and hash.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ChainBlock {

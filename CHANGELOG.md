@@ -29,11 +29,17 @@ be considered breaking changes.
 
 ### Changed
 
+- The wallet gets the details of its transactions in batches, which takes less
+  time.
 - Sync takes less time for a wallet that has many transactions. Zallet adds an
   index to the wallet database when it opens it.
 
 ### Fixed
 
+- The wallet now gets the details of each send that it finds during the recovery
+  of its history. Before, a send without change could stay in the history without
+  a recipient and an amount. Wallets with such sends get the missing details
+  after the upgrade.
 - Official Linux release archives, Debian packages and release images now
   include the `db_dump` utility needed by `migrate-zcashd-wallet`, along with
   its source archive, build instructions and notices (#1059).

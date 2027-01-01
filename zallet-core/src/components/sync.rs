@@ -31,17 +31,18 @@
 //!   the `ChainView` being up to 100 blocks behind the wallet's view of the chain tip at
 //!   process start.
 
+use std::collections::{HashMap, HashSet};
+use std::num::NonZeroUsize;
 use std::ops::ControlFlow;
 use std::sync::{
     Arc,
     atomic::{AtomicU32, Ordering},
+    mpsc,
 };
 use std::time::Duration;
 
-use futures::TryStreamExt as _;
+use futures::{StreamExt as _, TryStreamExt as _, stream};
 use jsonrpsee::tracing::{self, debug, info, warn};
-#[cfg(not(feature = "spend-index"))]
-use std::collections::HashSet;
 #[cfg(not(feature = "spend-index"))]
 use std::ops::Range;
 use tokio::{sync::Notify, task::AbortHandle, time};
@@ -52,24 +53,25 @@ use zcash_client_backend::data_api::{
 };
 use zcash_client_backend::{
     data_api::{
-        TransactionDataRequest, TransactionStatus, WalletRead, WalletWrite,
+        DecryptedTransaction, TransactionDataRequest, TransactionStatus, WalletRead, WalletWrite,
         scanning::{ScanPriority, ScanRange},
         wallet::decrypt_and_store_transaction,
     },
+    decrypt_transaction,
     scanning::ScanningKeys,
     sync::decryptor,
 };
 use zcash_client_sqlite::AccountUuid;
 use zcash_client_sqlite::error::SqliteClientError;
-use zcash_primitives::block::BlockHash;
-#[cfg(not(feature = "spend-index"))]
+use zcash_keys::keys::UnifiedFullViewingKey;
+use zcash_primitives::{block::BlockHash, transaction::Transaction};
 use zcash_protocol::TxId;
 use zcash_protocol::consensus::BlockHeight;
 use zip32::Scope;
 
 use super::{
     TaskHandle,
-    chain::{Chain, ChainBlock, ChainError, ChainView},
+    chain::{Chain, ChainBlock, ChainError, ChainTx, ChainView, READ_AHEAD},
     database::{Database, DbConnection},
 };
 use crate::{config::ZalletConfig, error::Error, fl, network::Network};
@@ -1346,8 +1348,8 @@ async fn service_address_request<V: ChainView>(
 #[cfg(not(feature = "spend-index"))]
 fn required_address_history_transaction(
     transaction_id: TxId,
-    transaction: Option<super::chain::ChainTx>,
-) -> Result<super::chain::ChainTx, ChainError> {
+    transaction: Option<ChainTx>,
+) -> Result<ChainTx, ChainError> {
     transaction.ok_or_else(|| {
         ChainError::invalid_data(std::io::Error::new(
             std::io::ErrorKind::InvalidData,
@@ -1367,34 +1369,255 @@ async fn data_requests<C: Chain>(
     db_data: &mut DbConnection,
     data_request_signal: Arc<Notify>,
 ) -> Result<(), SyncError> {
+    let mut unavailable = HashSet::new();
     loop {
         data_request_signal.notified().await;
+        service_data_requests(&chain, params, db_data, &mut unavailable).await?;
+    }
+}
 
-        let chain_view = chain.snapshot().await.map_err(SyncError::Chain)?;
+/// Services each queued request once. An error ends the [`data_requests`] task.
+///
+/// This also fetches the data of the transactions that the wallet does not request, see
+/// [`DbConnection::unrequested_transactions`]. `unavailable` has the ones that stay without data
+/// after a successful attempt, so that they are not fetched again until the next start.
+async fn service_data_requests<C: Chain>(
+    chain: &C,
+    params: &Network,
+    db_data: &mut DbConnection,
+    unavailable: &mut HashSet<TxId>,
+) -> Result<(), SyncError> {
+    let chain_view = chain.snapshot().await.map_err(SyncError::Chain)?;
 
-        let requests = db_data.transaction_data_requests()?;
-        if requests.is_empty() {
-            debug!("No transaction data requests, waiting for new work.");
-            continue;
-        }
+    let requests = db_data.transaction_data_requests()?;
+    let mut unrequested = db_data.unrequested_transactions()?;
+    unrequested.retain(|txid| !unavailable.contains(txid));
+    if requests.is_empty() && unrequested.is_empty() {
+        debug!("No transaction data requests, waiting for new work.");
+        return Ok(());
+    }
 
-        let view_tip = chain_view.tip().await.map_err(SyncError::Chain)?.height();
-        info!("{} transaction data requests to service", requests.len());
-        for request in requests {
-            let description = describe_data_request(&request);
-            match service_data_request(&chain_view, params, db_data, request, view_tip).await {
-                Ok(()) => {}
-                // Invalid data from the chain source indicates a bug, corruption, or a version
-                // mismatch; retrying cannot help.
-                Err(e @ SyncError::Chain(ChainError::InvalidData(_))) => return Err(e),
-                // Any other failure concerns this request alone. Returning it would end this
-                // task and shut Zallet down, and because the request stays queued, the next
-                // start would fail in the same way (#568). The remaining requests may also
-                // record the state that this one needs in order to succeed.
-                Err(e) => warn!("Failed to service {description} (will retry): {e}"),
-            }
+    let view_tip = chain_view.tip().await.map_err(SyncError::Chain)?.height();
+    info!(
+        "{} transaction data requests to service, and {} transactions without a request",
+        requests.len(),
+        unrequested.len(),
+    );
+    let mut enhancements = unrequested.iter().copied().collect::<Vec<_>>();
+    let mut others = vec![];
+    for request in requests {
+        match request {
+            TransactionDataRequest::Enhancement(txid) => enhancements.push(txid),
+            other => others.push(other),
         }
     }
+    let serviced = enhance_transactions(&chain_view, params, db_data, enhancements).await?;
+    if !unrequested.is_empty() {
+        let still_without_data = db_data.unrequested_transactions()?;
+        unavailable.extend(
+            serviced
+                .into_iter()
+                .filter(|txid| unrequested.contains(txid) && still_without_data.contains(txid)),
+        );
+    }
+    for request in others {
+        let description = describe_data_request(&request);
+        let outcome = service_data_request(&chain_view, params, db_data, request, view_tip).await;
+        tolerate_request_failure(&description, outcome)?;
+    }
+    Ok(())
+}
+
+/// Decides if the failure of one request must end the [`data_requests`] task.
+fn tolerate_request_failure(
+    description: &str,
+    outcome: Result<(), SyncError>,
+) -> Result<(), SyncError> {
+    match outcome {
+        Ok(()) => Ok(()),
+        // Invalid data from the chain source indicates a bug, corruption, or a version
+        // mismatch; retrying cannot help.
+        Err(e @ SyncError::Chain(ChainError::InvalidData(_))) => Err(e),
+        // Any other failure concerns this request alone. Returning it would end this
+        // task and shut Zallet down, and because the request stays queued, the next
+        // start would fail in the same way (#568). The remaining requests may also
+        // record the state that this one needs in order to succeed.
+        Err(e) => {
+            warn!("Failed to service {description} (will retry): {e}");
+            Ok(())
+        }
+    }
+}
+
+/// The number of transactions that [`enhance_transactions`] stores in one database
+/// transaction.
+///
+/// A larger batch has less overhead for each transaction. A smaller batch holds the wallet's
+/// write lock for less time, and JSON-RPC methods wait for that lock.
+const ENHANCEMENT_BATCH_SIZE: usize = 100;
+
+/// The number of batches that [`enhance_transactions`] fetches at the same time.
+const ENHANCEMENT_BATCHES_AHEAD: usize = 8;
+
+/// Fetches the full data of each transaction in `txids`, and records it in the wallet.
+///
+/// A failure that concerns one transaction leaves its request queued, and has no effect on
+/// the other transactions. Returns the transactions without a failure.
+async fn enhance_transactions<V: ChainView>(
+    chain_view: &V,
+    params: &Network,
+    db_data: &mut DbConnection,
+    txids: Vec<TxId>,
+) -> Result<Vec<TxId>, SyncError> {
+    // A null transaction ID identifies no transaction.
+    let mut fetches = stream::iter(txids.into_iter().filter(|txid| !txid.is_null()))
+        .map(|txid| {
+            let view = chain_view.clone();
+            // A task for each transaction also parses the transactions in parallel.
+            let fetch = tokio::spawn(async move { view.get_transaction(txid).await });
+            async move { (txid, fetch.await) }
+        })
+        .buffered(READ_AHEAD)
+        .chunks(ENHANCEMENT_BATCHES_AHEAD * ENHANCEMENT_BATCH_SIZE);
+
+    let mut serviced = vec![];
+    while let Some(batch) = fetches.next().await {
+        let mut found = Vec::with_capacity(batch.len());
+        for (txid, fetched) in batch {
+            let outcome = match fetched.map_err(ChainError::backend).flatten() {
+                Ok(Some(tx)) => {
+                    found.push(tx);
+                    Ok(())
+                }
+                Ok(None) => db_data
+                    .set_transaction_status(txid, TransactionStatus::TxidNotRecognized)
+                    .map(|()| serviced.push(txid))
+                    .map_err(SyncError::from),
+                Err(e) => Err(SyncError::Chain(e)),
+            };
+            tolerate_request_failure(&format!("enhancement request for {txid}"), outcome)?;
+        }
+
+        info!("Enhancing {} transactions", found.len());
+        let state = DecryptionState::load(db_data, &found)?;
+        let mut failed = vec![];
+        tokio::task::block_in_place(|| {
+            std::thread::scope(|scope| {
+                // Decrypt each batch while the one before it is stored.
+                let (sender, receiver) = mpsc::sync_channel(1);
+                let (state, found) = (&state, &found);
+                scope.spawn(move || {
+                    for batch in found.chunks(ENHANCEMENT_BATCH_SIZE) {
+                        // An error means that the receiver stopped early.
+                        if sender.send((batch, state.decrypt(params, batch))).is_err() {
+                            break;
+                        }
+                    }
+                });
+                for (batch, decrypted) in receiver {
+                    match store_transactions(db_data, decrypted) {
+                        Ok(()) => serviced.extend(batch.iter().map(|tx| tx.inner().txid())),
+                        Err(e) => {
+                            debug!("Failed to store a batch of transactions: {e}");
+                            failed.extend(batch);
+                        }
+                    }
+                }
+            })
+        });
+
+        // A batch that fails is rolled back. Store each of its transactions alone, so that only
+        // the ones that cannot be stored stay queued.
+        for tx in failed {
+            let decrypted = state.decrypt(params, std::slice::from_ref(tx));
+            let txid = tx.inner().txid();
+            let outcome = store_transactions(db_data, decrypted).map(|()| serviced.push(txid));
+            tolerate_request_failure(&format!("enhancement request for {txid}"), outcome)?;
+        }
+    }
+    Ok(serviced)
+}
+
+/// Maps `f` over `items` on all cores, and keeps the order.
+///
+/// The caller must be on a thread that is allowed to block.
+fn parallel_map<T: Send, U: Send>(items: Vec<T>, f: impl Fn(T) -> U + Sync) -> Vec<U> {
+    let threads = std::thread::available_parallelism().map_or(1, NonZeroUsize::get);
+    let per_thread = items.len().div_ceil(threads).max(1);
+    let mut items = items.into_iter();
+    let chunks = std::iter::from_fn(|| {
+        let chunk = items.by_ref().take(per_thread).collect::<Vec<_>>();
+        (!chunk.is_empty()).then_some(chunk)
+    });
+    std::thread::scope(|scope| {
+        let f = &f;
+        let workers = chunks
+            .map(|chunk| scope.spawn(move || chunk.into_iter().map(f).collect::<Vec<_>>()))
+            .collect::<Vec<_>>();
+        workers
+            .into_iter()
+            .flat_map(|worker| worker.join().expect("the function does not panic"))
+            .collect()
+    })
+}
+
+/// The wallet state that the decryption of a transaction uses.
+struct DecryptionState {
+    ufvks: HashMap<AccountUuid, UnifiedFullViewingKey>,
+    chain_tip: Option<BlockHeight>,
+    /// The heights that the wallet knows for transactions that the chain view reports as
+    /// unmined.
+    known_heights: HashMap<TxId, BlockHeight>,
+}
+
+impl DecryptionState {
+    /// Reads the state for the decryption of `txs`.
+    fn load(db_data: &DbConnection, txs: &[ChainTx]) -> Result<Self, SyncError> {
+        let mut known_heights = HashMap::new();
+        for tx in txs.iter().filter(|tx| tx.mined_height().is_none()) {
+            let txid = tx.inner().txid();
+            if let Some(height) = db_data.get_tx_height(txid)? {
+                known_heights.insert(txid, height);
+            }
+        }
+        Ok(Self {
+            ufvks: db_data.get_unified_full_viewing_keys()?,
+            chain_tip: db_data.chain_height()?,
+            known_heights,
+        })
+    }
+
+    /// Decrypts `txs` with the wallet's viewing keys.
+    fn decrypt<'a>(&self, params: &Network, txs: &'a [ChainTx]) -> Vec<DecryptedTx<'a>> {
+        parallel_map(txs.iter().collect(), |tx| {
+            decrypt_transaction(
+                params,
+                tx.mined_height()
+                    .or_else(|| self.known_heights.get(&tx.inner().txid()).copied()),
+                self.chain_tip,
+                tx.inner(),
+                &self.ufvks,
+            )
+        })
+    }
+}
+
+type DecryptedTx<'a> = DecryptedTransaction<'a, Transaction, AccountUuid>;
+
+/// Records `txs` in one database transaction.
+fn store_transactions(
+    db_data: &mut DbConnection,
+    txs: Vec<DecryptedTx<'_>>,
+) -> Result<(), SyncError> {
+    db_data.with_mut(|mut db_data| {
+        db_data.transactionally(|wdb| {
+            for tx in txs {
+                wdb.store_decrypted_tx(tx)?;
+            }
+            Ok::<_, SqliteClientError>(())
+        })
+    })?;
+    Ok(())
 }
 
 /// Describes a request for the log, without naming the address it concerns.
@@ -1437,26 +1660,7 @@ async fn service_data_request<V: ChainView>(
             db_data.set_transaction_status(txid, status)?;
         }
         TransactionDataRequest::Enhancement(txid) => {
-            if txid.is_null() {
-                return Ok(());
-            }
-
-            info!("Enhancing {txid}");
-            match chain_view
-                .get_transaction(txid)
-                .await
-                .map_err(SyncError::Chain)?
-            {
-                Some(tx) => {
-                    // TODO: Route individual-transaction scanning through the batch
-                    // decryptor (`Handle::queue_tx`) once a single-tx store path
-                    // exists. See zcash/zallet#477.
-                    decrypt_and_store_transaction(params, db_data, tx.inner(), tx.mined_height())?;
-                }
-                None => {
-                    db_data.set_transaction_status(txid, TransactionStatus::TxidNotRecognized)?;
-                }
-            }
+            enhance_transactions(chain_view, params, db_data, vec![txid]).await?;
         }
         // With `spend-index`, spend detection uses `GetSpendingTx` (below) and any
         // remaining `TransactionsInvolvingAddress` requests are ephemeral-address
@@ -2266,12 +2470,10 @@ mod address_history_tests {
 
 #[cfg(test)]
 mod data_request_containment_tests {
-    use std::sync::Arc;
+    use std::collections::HashSet;
 
-    use futures::FutureExt as _;
     use rusqlite::named_params;
     use secrecy::SecretVec;
-    use tokio::sync::Notify;
     use transparent::address::TransparentAddress;
     use zcash_client_backend::data_api::{
         AccountBirthday, TransactionDataRequest, WalletRead, WalletWrite, chain::ChainState,
@@ -2284,10 +2486,10 @@ mod data_request_containment_tests {
         consensus::{BlockHeight, BranchId},
     };
 
-    use super::{DbConnection, data_requests};
+    use super::{DbConnection, DecryptionState, service_data_requests, store_transactions};
     use crate::{
         components::{
-            chain::MockChain,
+            chain::{ChainTx, MockChain},
             database::{Database, DbHandle},
         },
         config::ZalletConfig,
@@ -2366,19 +2568,62 @@ mod data_request_containment_tests {
             .collect()
     }
 
-    /// Runs [`data_requests`] until it has serviced the queue once, and checks that it is
-    /// then waiting for the next signal rather than having exited.
-    fn run_one_pass(wallet: &mut DbConnection, chain: MockChain) {
+    /// Services the queue once, and checks that the failures in it do not end the
+    /// [`data_requests`](super::data_requests) task.
+    async fn run_one_pass(wallet: &mut DbConnection, chain: MockChain) {
         let params = *wallet.params();
-        let signal = Arc::new(Notify::new());
-        signal.notify_one();
-        // The mock chain and the wallet database never yield, so the first poll services
-        // every queued request.
-        let exited = data_requests(chain, &params, wallet, signal).now_or_never();
-        assert!(
-            exited.is_none(),
-            "the data-requests task exited: {exited:?}"
+        service_data_requests(&chain, &params, wallet, &mut HashSet::new())
+            .await
+            .expect("the data-requests task continues");
+    }
+
+    /// The wallet must fetch the data of a mined transaction that has none, also if nothing
+    /// requests it. It must not fetch it again and again if the chain does not have it.
+    #[tokio::test(flavor = "multi_thread")]
+    #[expect(
+        clippy::await_holding_invalid_type,
+        reason = "the test stands in for the data-requests task, which retains its pooled \
+                  connection; nothing else uses this pool"
+    )]
+    async fn data_of_an_unrequested_transaction_is_fetched() {
+        let datadir = tempfile::tempdir().expect("creates temporary data directory");
+        let (mut wallet, account_id) = wallet_at_tip(&datadir).await;
+        let address = wallet
+            .get_transparent_receivers(account_id, false, false)
+            .expect("reads transparent receivers")
+            .into_keys()
+            .find_map(|receiver| receiver.legacy().copied())
+            .expect("the account has a transparent address");
+        let raw = raw_v1_tx_paying(&address);
+        let txid = chain_tx(&raw).inner().txid();
+        wallet.with_raw_mut(|conn, _| {
+            for txid in [txid, UNKNOWN_TXID] {
+                conn.execute(
+                    "INSERT INTO transactions (txid, mined_height, min_observed_height)
+                     VALUES (:txid, :height, :height)",
+                    named_params! {":txid": txid.as_ref(), ":height": TIP},
+                )
+                .expect("stores a transaction without data");
+            }
+        });
+        assert_eq!(queued_transactions(&wallet), []);
+        assert_eq!(
+            wallet.unrequested_transactions().expect("reads the wallet"),
+            HashSet::from([txid, UNKNOWN_TXID]),
         );
+
+        let params = *wallet.params();
+        let chain = MockChain::reporting(Vec::new(), TIP).with_transaction(raw);
+        let mut unavailable = HashSet::new();
+        service_data_requests(&chain, &params, &mut wallet, &mut unavailable)
+            .await
+            .expect("the data-requests task continues");
+
+        assert_eq!(
+            wallet.unrequested_transactions().expect("reads the wallet"),
+            HashSet::from([UNKNOWN_TXID]),
+        );
+        assert_eq!(unavailable, HashSet::from([UNKNOWN_TXID]));
     }
 
     /// The raw bytes of a v1 transaction with one output, which pays `address`.
@@ -2405,6 +2650,11 @@ mod data_request_containment_tests {
     /// One transaction whose status the wallet cannot record must neither end the task, which
     /// shuts Zallet down, nor keep the requests queued behind it from being serviced (#568).
     #[tokio::test(flavor = "multi_thread")]
+    #[expect(
+        clippy::await_holding_invalid_type,
+        reason = "the test stands in for the data-requests task, which retains its pooled \
+                  connection; nothing else uses this pool"
+    )]
     async fn failing_status_request_does_not_block_others() {
         let failing = TxId::from_bytes([1; 32]);
         let datadir = tempfile::tempdir().expect("creates temporary data directory");
@@ -2421,7 +2671,7 @@ mod data_request_containment_tests {
             .expect("creates trigger");
         });
 
-        run_one_pass(&mut wallet, MockChain::reporting(Vec::new(), TIP));
+        run_one_pass(&mut wallet, MockChain::reporting(Vec::new(), TIP)).await;
 
         assert_eq!(queued_transactions(&wallet), [failing]);
     }
@@ -2430,6 +2680,11 @@ mod data_request_containment_tests {
     /// those that cannot be read must have no wider effect than a failing status request
     /// (#568).
     #[tokio::test(flavor = "multi_thread")]
+    #[expect(
+        clippy::await_holding_invalid_type,
+        reason = "the test stands in for the data-requests task, which retains its pooled \
+                  connection; nothing else uses this pool"
+    )]
     async fn unreadable_stored_transaction_does_not_block_others() {
         let datadir = tempfile::tempdir().expect("creates temporary data directory");
         let (mut wallet, account_id) = wallet_at_tip(&datadir).await;
@@ -2471,9 +2726,66 @@ mod data_request_containment_tests {
         run_one_pass(
             &mut wallet,
             MockChain::reporting(Vec::new(), TIP).with_transaction(raw),
-        );
+        )
+        .await;
 
         assert_eq!(queued_transactions(&wallet), [received.txid()]);
+    }
+
+    /// Reads a transaction as a chain view returns it.
+    fn chain_tx(raw: &[u8]) -> ChainTx {
+        let tx = Transaction::read(raw, BranchId::Sprout).expect("is valid");
+        let mined = Some(BlockHeight::from_u32(TIP));
+        ChainTx::new(tx, raw.to_vec(), None, mined, None)
+    }
+
+    /// A batch of transactions is stored in one database transaction. If one of them cannot be
+    /// stored, the wallet must have none of them.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn failed_batch_stores_nothing() {
+        let datadir = tempfile::tempdir().expect("creates temporary data directory");
+        let (mut wallet, account_id) = wallet_at_tip(&datadir).await;
+        let address = wallet
+            .get_transparent_receivers(account_id, false, false)
+            .expect("reads transparent receivers")
+            .into_keys()
+            .find_map(|receiver| receiver.legacy().copied())
+            .expect("the account has a transparent address");
+        let first = raw_v1_tx_paying(&address);
+        let mut second = first.clone();
+        *second.last_mut().expect("is not empty") = 1; // a different lock time
+        let txs = [chain_tx(&first), chain_tx(&second)];
+        let stored = |wallet: &DbConnection| {
+            wallet.with_raw(|conn, _| {
+                conn.query_row("SELECT COUNT(*) FROM transactions", [], |row| {
+                    row.get::<_, usize>(0)
+                })
+                .expect("counts the transactions")
+            })
+        };
+        wallet.with_raw_mut(|conn, _| {
+            conn.execute_batch(&format!(
+                "CREATE TRIGGER fail_second_transaction
+                 BEFORE INSERT ON transactions
+                 WHEN NEW.txid = X'{}'
+                 BEGIN SELECT RAISE(ABORT, 'cannot store this transaction'); END",
+                hex::encode(txs[1].inner().txid().as_ref()),
+            ))
+            .expect("creates trigger");
+        });
+        let params = *wallet.params();
+
+        let state = DecryptionState::load(&wallet, &txs).expect("reads the wallet");
+        store_transactions(&mut wallet, state.decrypt(&params, &txs))
+            .expect_err("the second insert fails");
+        assert_eq!(stored(&wallet), 0);
+
+        wallet.with_raw_mut(|conn, _| {
+            conn.execute_batch("DROP TRIGGER fail_second_transaction")
+                .expect("drops trigger");
+        });
+        store_transactions(&mut wallet, state.decrypt(&params, &txs)).expect("stores both");
+        assert_eq!(stored(&wallet), 2);
     }
 }
 
