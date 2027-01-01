@@ -158,6 +158,10 @@ pub trait Chain: Clone + Send + Sync + 'static {
     -> impl Future<Output = Result<Vec<ReportedUpgrade>, Error>> + Send;
 
     /// Broadcasts a transaction to the network's mempool.
+    ///
+    /// Returns [`ChainError::Rejected`] only if the backing node explicitly refused the
+    /// transaction under the rules it applies. After any other error, the node may have
+    /// accepted the transaction or may still accept it.
     fn broadcast_transaction(
         &self,
         tx: &Transaction,

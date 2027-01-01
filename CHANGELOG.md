@@ -51,6 +51,10 @@ be considered breaking changes.
   receiver is post-quantum is refused with an invalid-parameter error saying
   so. Spending funds received at a post-quantum receiver, and shielding
   coinbase to one, are not supported.
+- When `zebrad` refuses a transaction because it is non-standard or uses a
+  frozen shielded pool, the error of the send operation now says "transaction
+  rejected by the node" instead of "chain backend error". The inputs of the
+  transaction still stay locked until it expires (#942).
 
 ### Fixed
 
