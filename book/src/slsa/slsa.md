@@ -334,7 +334,7 @@ curl -sSfO https://apt.z.cash/zcash.asc
 gpg --dearmor < zcash.asc > zcash-apt.gpg
 
 # 3. Verify both dists using that keyring
-for dist in bullseye bookworm; do
+for dist in bookworm; do
   curl -sSfO "https://apt.z.cash/dists/${dist}/Release"
   curl -sSfO "https://apt.z.cash/dists/${dist}/Release.gpg"
   gpgv --keyring ./zcash-apt.gpg "Release.gpg" "Release"

@@ -21,13 +21,7 @@ gpg --export B1C9095EAA1848DBB54D9DDA1D05FDC66B372CFE | sudo apt-key add -
 Key fingerprint = B1C9 095E AA18 48DB B54D 9DDA 1D05 FDC6 6B37 2CFE
 ```
 
-Add the repository to your Bullseye sources:
-
-```bash
-echo "deb [arch=amd64] https://apt.z.cash/ bullseye main" | sudo tee /etc/apt/sources.list.d/zcash.list
-```
-
-Or add the repository to your Bookworm sources:
+Add the repository to your Bookworm sources:
 
 ```bash
 echo "deb [arch=amd64] https://apt.z.cash/ bookworm main" | sudo tee /etc/apt/sources.list.d/zcash.list

@@ -157,7 +157,7 @@ gh workflow run release.yml -f tag=v<version>
 Triggered by the `v*.*.*` tag push, `release.yml` runs:
 
 1. **set_env** — validates the tag is semver, sets the platform list (amd64 via
-   StageX, arm64 via Nix) and APT distribution targets (bullseye, bookworm).
+   StageX, arm64 via Nix) and APT distribution targets (bookworm).
 2. **container** — builds the amd64 runtime image via StageX (full-source
    bootstrapped), pushes to `docker.io/zodlinc/zallet` by digest.
 3. **container_arm64** — builds the arm64 runtime via Nix (rebuild-reproducible,
@@ -181,7 +181,7 @@ Triggered by the `v*.*.*` tag push, `release.yml` runs:
    that a final `always()` step deletes.
 7. **apt_publish** — takes the signed `.deb`s by artifact ID from
    `sign_artifacts`, regenerates the APT index from the `.deb` pool with
-   `aptly`, publishes to the `apt.z.cash` S3 bucket (bullseye + bookworm,
+   `aptly`, publishes to the `apt.z.cash` S3 bucket (bookworm,
    both architectures in one consistent index). The signing key is held in an
    ephemeral GnuPG home only while the index is signed.
 8. **publish** — creates or updates the GitHub Release with auto-generated
@@ -209,6 +209,6 @@ After the pipeline completes:
 2. **Docker Hub** — verify `docker.io/zodlinc/zallet:v<version>` is a multi-arch
    manifest (both `linux/amd64` and `linux/arm64`).
 3. **APT repository** — verify `apt.z.cash` serves the new `.deb` in its
-   bullseye and bookworm indices.
+   bookworm index.
 4. **Trackers** — update any release tracking issues (dagny, GitHub, beads) to
    reflect that the release has shipped.

@@ -45,6 +45,8 @@ be considered breaking changes.
 
 ### Changed
 
+- Debian packages are now published for `bookworm` only. Debian 11 (`bullseye`)
+  is past security support, so no new packages are published to its index.
 - `migrate-zcashd-wallet` now creates an account for each Sapling key that
   `zcashd` held outside a unified account: a spending account for each key from
   `z_getnewaddress` or `z_importkey`, and a view-only account for each key from

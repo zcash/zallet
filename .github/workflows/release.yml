@@ -45,7 +45,7 @@ jobs:
       # `apt-get install` fails in a bullseye container. The binaries are static
       # musl builds, so the smoke test is as meaningful on any supported release.
       SMOKE_TEST_DISTRO: bookworm
-      APT_DISTRIBUTIONS: bullseye,bookworm # TODO bullseye,bookworm,trixie
+      APT_DISTRIBUTIONS: bookworm # TODO bookworm,trixie
     steps:
       - id: version_step
         run: |

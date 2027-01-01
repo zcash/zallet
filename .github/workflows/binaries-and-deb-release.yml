@@ -83,7 +83,7 @@ on:
       apt-distributions:
         description: "Comma- or newline-separated Debian distributions to mirror/publish to apt.z.cash"
         required: false
-        default: bullseye,bookworm,trixie
+        default: bookworm,trixie
         type: string
 
 permissions:
