@@ -20,7 +20,7 @@ Levels:
 | PP-1 | `meet` allows exactly what its two policies allow together | zcash/zcash#6240, `PrivacyPolicy` variants | `meet` | `meet_is_the_union_of_permissions` | Proved |
 | PP-2 | A policy is compatible with a requirement exactly when it allows all of it | `is_compatible_with` | `is_compatible_with`, `allow_revealed_amounts`, `allow_revealed_recipients` | `compatibility_is_permission_inclusion` | Proved |
 | PP-3 | A step requires the policy that allows exactly what the step reveals | `PrivacyPolicy` and `IncompatiblePrivacyPolicy` variants | `requirement` | `a_step_requires_exactly_what_it_reveals` | Proved |
-| PP-4 | A proposal is accepted exactly when the policy allows all that it reveals | `enforce_privacy_policy` | `enforce_policy` | `enforcement_accepts_exactly_the_allowed_proposals` | Proved |
+| PP-4 | A proposal is accepted exactly when the policy allows all that it reveals. A refusal has the error of the first step that the policy does not allow | `enforce_privacy_policy` | `enforce_policy` | `enforcement_accepts_exactly_the_allowed_proposals` | Proved |
 | PP-5 | The reported policy is the strictest one that is accepted | `required_privacy_policy` | `required_policy` | `the_reported_policy_is_the_strictest_sufficient_one` | Proved |
 | PP-6 | A crossing is reported exactly when value can enter a pool from a different pool | `shielded_pool_crossed_into` | `shielded_pool_crossed_into`, `all_shielded_pools` | `a_crossing_is_reported_exactly_when_two_pools_differ` | Proved |
 | PP-7 | Each policy has one name, and the name parses to the same policy | `z_sendmany` parameter `privacyPolicy` | `from`, `fmt`, `from_str` | `names_round_trip` | Exhaustive |
