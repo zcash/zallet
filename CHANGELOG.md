@@ -36,6 +36,7 @@ be considered breaking changes.
   time.
 - Sync takes less time for a wallet that has many transactions. Zallet adds an
   index to the wallet database when it opens it.
+- `z_listunspent` takes less time for a wallet that has many unspent notes.
 - From NU8, `z_sendmany`, `z_sendfromaccount` and `pczt_create` can pay the
   post-quantum P2SH receiver of a unified address (ZIP 273); previously they
   rejected such a payment. It reveals its recipient and amount like any other
