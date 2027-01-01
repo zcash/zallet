@@ -443,8 +443,9 @@ as_of_version = "0.1.0-beta.6"
 #
 # Larger batches improve scanning throughput, but increase peak memory usage: every
 # block in a batch is held in memory while it is downloaded and trial-decrypted.
-# Mainnet blocks can currently be up to 2 MiB each, so a batch of N blocks can require
-# on the order of N * 2 MiB of memory.
+# Zallet works on up to three batches at the same time. Mainnet blocks can currently be
+# up to 2 MiB each, so a batch size of N blocks can require on the order of N * 6 MiB of
+# memory.
 #recover_batch_size = 1000
 
 # The maximum number of blocks the wallet may lag behind the chain tip while still
