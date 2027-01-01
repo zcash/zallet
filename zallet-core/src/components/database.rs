@@ -31,6 +31,18 @@ pub(crate) use unspent_notes::NoteRecipient;
 #[cfg(test)]
 mod tests;
 
+/// Creates an index on the height at which a transaction was mined.
+///
+/// `zcash_client_sqlite` updates the transactions at the height of each block that it stores.
+/// It has no index for this, so without ours it reads the complete table for each block, and
+/// the time to sync grows with the product of the blocks and the transactions.
+///
+/// This runs each time the wallet is opened, and is not a migration. A migration of
+/// `zcash_client_sqlite` that replaces the table also removes the index, and the next start
+/// then creates it again.
+const CREATE_MINED_HEIGHT_INDEX: &str = "CREATE INDEX IF NOT EXISTS
+    ext_zallet_transactions_mined_height ON transactions (mined_height)";
+
 pub(crate) type DbHandle = deadpool::managed::Object<connection::WalletManager>;
 
 // Old databases are accepted only if the last recorded Zallet version is at
@@ -144,6 +156,11 @@ impl Database {
             }?;
 
             Ok::<(), Error>(())
+        })?;
+
+        handle.with_raw_mut(|conn, _| {
+            conn.execute(CREATE_MINED_HEIGHT_INDEX, [])
+                .map_err(|e| ErrorKind::Init.context(e))
         })?;
 
         let now = ::time::OffsetDateTime::now_utc();
