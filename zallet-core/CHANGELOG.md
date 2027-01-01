@@ -21,6 +21,12 @@ should be considered breaking changes.
 
 ## [Unreleased]
 
+
+### Added
+
+- `components::chain::stream_blocks_ahead`, which a chain backend can use to
+  implement `ChainView::stream_blocks`. It reads several blocks at the same time.
+
 ## [0.1.0-beta.6] - 2026-12-30
 
 ### Changed

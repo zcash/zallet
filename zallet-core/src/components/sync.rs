@@ -138,13 +138,22 @@ impl Drop for PendingWalletSyncTasks {
 /// reintroduce the starvation this guards against, so change them together.
 pub(crate) const LONG_LIVED_SYNC_CONNECTIONS: usize = 4;
 
+/// The time that the batch decryptor waits for more outputs before it starts a partial batch.
+///
+/// The last outputs of each scanned range usually do not fill a batch, so sync waits for this
+/// time once for each range and once for each new block. Sync holds all the blocks of a range
+/// in memory before it queues the first one, so a longer time does not fill more batches.
+const DECRYPTION_START_DELAY: Duration = Duration::from_millis(5);
+
 impl WalletSync {
     /// Builds the batch decryptor. Split from [`WalletSync::spawn`] so the RPC server can be
     /// handed a handle before `spawn`'s initial scan, which would otherwise delay RPC startup.
     pub(crate) fn build_decryptor() -> (WalletDecryptorHandle, WalletDecryptorEngine) {
-        // The batch decryptor's built-in defaults (queue size 1000, batch-size threshold
-        // 200, batch start delay 500ms) are appropriate for Zallet, so use them as-is.
-        decryptor::new().build()
+        // The built-in queue size (1000) and batch-size threshold (200) are appropriate for
+        // Zallet, so use them as-is.
+        decryptor::new()
+            .batch_start_delay(DECRYPTION_START_DELAY)
+            .build()
     }
 
     /// Initializes wallet sync and returns its complete task set.
@@ -1162,19 +1171,23 @@ async fn recover_history<C: Chain>(
         };
 
         // Limit the number of blocks we download and scan at any one time.
-        for scan_range in (0..).scan(Some(scan_range), |acc, _| {
-            acc.clone().map(|remaining| {
-                if let Some((cur, next)) =
-                    remaining.split_at(remaining.block_range().start + batch_size)
-                {
-                    *acc = Some(next);
-                    cur
-                } else {
-                    *acc = None;
-                    remaining
-                }
+        let batches = (0..)
+            .scan(Some(scan_range), |acc, _| {
+                acc.clone().map(|remaining| {
+                    if let Some((cur, next)) =
+                        remaining.split_at(remaining.block_range().start + batch_size)
+                    {
+                        *acc = Some(next);
+                        cur
+                    } else {
+                        *acc = None;
+                        remaining
+                    }
+                })
             })
-        }) {
+            .collect::<Vec<_>>();
+        let mut ahead = RecoverAhead::default();
+        for (i, scan_range) in batches.iter().enumerate() {
             // A note commitment tree divergence can surface here just as easily as in
             // `steady_state`, but this task must not repair it: it holds its own database
             // connection, so rolling back here would race `steady_state` doing the same.
@@ -1183,12 +1196,13 @@ async fn recover_history<C: Chain>(
             // down.
             let mut attempt = 0;
             let outcome = loop {
-                let chain_view = chain.snapshot().await.map_err(SyncError::Chain)?;
-                match steps::scan_blocks(
-                    chain_view,
+                match recover_batch(
+                    &chain,
                     db_data,
                     params,
-                    &scan_range,
+                    scan_range,
+                    &batches[i + 1..],
+                    &mut ahead,
                     &decryptor,
                     shutdown_height,
                 )
@@ -1242,6 +1256,112 @@ async fn recover_history<C: Chain>(
 
             if scan_ranges_updated {
                 break;
+            }
+        }
+    }
+}
+
+/// The work on the batches after the one that [`recover_batch`] stores.
+///
+/// Dropping this value stops the work.
+struct RecoverAhead<V> {
+    /// The scan of the next batch.
+    scan: Option<Stage<(steps::ScannedRange, steps::ScanContext)>>,
+    /// The fetch of the batch after the next one.
+    fetch: Option<Stage<steps::FetchedRange<V>>>,
+}
+
+impl<V> Default for RecoverAhead<V> {
+    fn default() -> Self {
+        Self {
+            scan: None,
+            fetch: None,
+        }
+    }
+}
+
+type Stage<T> = AbortOnDrop<Result<T, SyncError>>;
+
+/// Waits for the result of `stage`.
+async fn finish<T: Send + 'static>(stage: Stage<T>) -> Result<T, SyncError> {
+    stage
+        .join()
+        .await
+        .map_err(|e| SyncError::Chain(ChainError::backend(e)))?
+}
+
+/// Starts to fetch a batch of blocks.
+fn fetch_ahead<C: Chain>(
+    chain: &C,
+    range: &ScanRange,
+    decryptor: &WalletDecryptorHandle,
+    shutdown_height: Option<BlockHeight>,
+) -> Stage<steps::FetchedRange<C::View>> {
+    let chain = chain.clone();
+    let range = range.clone();
+    let decryptor = decryptor.clone();
+    AbortOnDrop::spawn(async move {
+        let chain_view = chain.snapshot().await.map_err(SyncError::Chain)?;
+        steps::fetch_range(chain_view, &range, &decryptor, shutdown_height).await
+    })
+}
+
+/// Scans and stores one batch of blocks for [`recover_history`].
+///
+/// While this function stores `range`, separate tasks scan the first range of `following` and
+/// fetch the second one. They stay in `ahead` for the next call. The stored result is the same
+/// as without these tasks. If a scan can have missed something, this function discards it and
+/// scans the batch again.
+#[allow(clippy::too_many_arguments)]
+async fn recover_batch<C: Chain>(
+    chain: &C,
+    db_data: &mut DbConnection,
+    params: &Network,
+    range: &ScanRange,
+    following: &[ScanRange],
+    ahead: &mut RecoverAhead<C::View>,
+    decryptor: &WalletDecryptorHandle,
+    shutdown_height: Option<BlockHeight>,
+) -> Result<ControlFlow<BlockHeight>, SyncError> {
+    let start_fetch = |range: &ScanRange| fetch_ahead(chain, range, decryptor, shutdown_height);
+
+    // Taking the value also makes sure that a call after an error scans the batch again.
+    let RecoverAhead { scan, mut fetch } = std::mem::take(ahead);
+    let mut scanned = match scan {
+        Some(scan) => Some(finish(scan).await?),
+        None => None,
+    };
+    loop {
+        let (current, context) = match scanned.take() {
+            Some(scanned) => scanned,
+            None => {
+                let context = steps::ScanContext::load(db_data)?;
+                let fetched = start_fetch(range);
+                // Fetch the next batch during this scan, too.
+                fetch = following.first().map(start_fetch);
+                steps::scan_fetched(params, finish(fetched).await?, context).await?
+            }
+        };
+
+        // These tasks stop if this function returns an error before it puts them in `ahead`.
+        let next = following.first().map(|next| {
+            let fetched = fetch.take().unwrap_or_else(|| start_fetch(next));
+            let params = *params;
+            RecoverAhead {
+                scan: Some(AbortOnDrop::spawn(async move {
+                    steps::scan_fetched(&params, finish(fetched).await?, context).await
+                })),
+                fetch: following.get(1).map(start_fetch),
+            }
+        });
+
+        match current.store(db_data)? {
+            steps::StoreOutcome::Stored(outcome) => {
+                *ahead = next.unwrap_or_default();
+                return Ok(outcome);
+            }
+            steps::StoreOutcome::Outdated => {
+                info!("The wallet changed during the scan of {range}, scanning it again");
             }
         }
     }

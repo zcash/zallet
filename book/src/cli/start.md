@@ -23,9 +23,9 @@ recover_batch_size = 10000
 ```
 
 Larger batches improve scanning throughput, but increase peak memory usage: every block
-in a batch is held in memory while it is downloaded and trial-decrypted. Mainnet blocks
-can currently be up to 2 MiB each, so a batch of `N` blocks can require on the order of
-`N × 2 MiB` of memory. The default of `1000` is conservative; operators running on
+in a batch is held in memory while it is downloaded and trial-decrypted. Zallet works on up
+to three batches at the same time. Mainnet blocks can currently be up to 2 MiB each, so a
+batch size of `N` blocks can require on the order of `N × 6 MiB` of memory. The default of `1000` is conservative; operators running on
 server-class hardware may wish to raise it to speed up initial sync.
 
 [configuration file]: example-config.md

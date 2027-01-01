@@ -28,6 +28,10 @@ be considered breaking changes.
 
 ### Changed
 
+- The first sync of a wallet, and the recovery of its history, take less time.
+- History recovery now holds up to three batches of blocks in memory at the same
+  time. It held one before. To use less memory, decrease `recover_batch_size` in
+  the `[sync]` section.
 - The wallet gets the details of its transactions in batches, which takes less
   time.
 - Sync takes less time for a wallet that has many transactions. Zallet adds an

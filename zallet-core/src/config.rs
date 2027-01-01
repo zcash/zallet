@@ -892,8 +892,9 @@ pub struct SyncSection {
     ///
     /// Larger batches improve scanning throughput, but increase peak memory usage: every
     /// block in a batch is held in memory while it is downloaded and trial-decrypted.
-    /// Mainnet blocks can currently be up to 2 MiB each, so a batch of N blocks can require
-    /// on the order of N * 2 MiB of memory.
+    /// Zallet works on up to three batches at the same time. Mainnet blocks can currently be
+    /// up to 2 MiB each, so a batch size of N blocks can require on the order of N * 6 MiB of
+    /// memory.
     pub recover_batch_size: Option<NonZeroU32>,
 
     /// The maximum number of blocks the wallet may lag behind the chain tip while still

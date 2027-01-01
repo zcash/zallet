@@ -9,7 +9,11 @@ use std::fmt;
 use std::future::Future;
 use std::ops::Range;
 
-use futures::{future::BoxFuture, stream::BoxStream};
+use futures::{
+    StreamExt as _, TryStreamExt as _,
+    future::{self, BoxFuture},
+    stream::{self, BoxStream},
+};
 use nonempty::NonEmpty;
 use serde::Deserialize;
 use tracing::{error, info, warn};
@@ -34,7 +38,7 @@ use crate::error::{Error, ErrorKind};
 use crate::fl;
 use crate::network::{NETWORK_UPGRADES, Network};
 
-use crate::{components::TaskHandle, config::ZalletConfig};
+use crate::{components::TaskHandle, config::ZalletConfig, task::AbortOnDrop};
 
 mod error;
 pub use error::ChainError;
@@ -743,7 +747,41 @@ pub trait ChainView: Clone + Send + Sync + 'static {
 }
 
 /// The number of chain reads that sync has in progress at the same time.
+///
+/// Each block read can hold one block in memory, and a block can be 2 MiB. This value thus
+/// limits the memory that reads use to about 64 MiB.
 pub(crate) const READ_AHEAD: usize = 32;
+
+/// Streams the blocks of `range` from `view` in height order, and reads ahead.
+///
+/// The stream first reads only the first block. A view can use that read to fill a cache that the
+/// other reads use. After that, the stream reads up to 32 blocks at the same time with
+/// [`ChainView::get_block`]. It ends before the first height at which the view has no block. If
+/// the stream is dropped, its reads stop.
+///
+/// A backend that has no faster way to read a range can use this function to implement
+/// [`ChainView::stream_blocks`].
+pub fn stream_blocks_ahead<V: ChainView>(
+    view: &V,
+    range: Range<BlockHeight>,
+) -> BoxStream<'static, Result<Block, ChainError>> {
+    let view = view.clone();
+    let read = move |height| {
+        let view = view.clone();
+        // A task for each block also parses the blocks in parallel.
+        AbortOnDrop::spawn(async move { view.get_block(BlockHeight::from_u32(height)).await })
+            .join()
+    };
+    let mut heights = u32::from(range.start)..u32::from(range.end);
+    let first = heights.next();
+    stream::iter(first)
+        .then(read.clone())
+        .chain(stream::iter(heights).map(read).buffered(READ_AHEAD))
+        .map(|joined| joined.map_err(ChainError::backend)?)
+        .try_take_while(|block| future::ready(Ok(block.is_some())))
+        .try_filter_map(|block| future::ready(Ok(block)))
+        .boxed()
+}
 
 /// A block's height and hash.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -891,11 +929,12 @@ mod tests {
     use std::ops::Range;
     use std::sync::{
         Arc,
-        atomic::{AtomicU32, Ordering},
+        atomic::{AtomicBool, AtomicU32, Ordering},
     };
+    use std::time::Duration;
 
     use futures::{
-        StreamExt as _,
+        FutureExt as _, StreamExt as _, TryStreamExt as _,
         future::BoxFuture,
         stream::{self, BoxStream},
     };
@@ -1052,6 +1091,204 @@ mod tests {
         async fn block_height(&self, _hash: &BlockHash) -> Result<Option<BlockHeight>, ChainError> {
             Ok(None)
         }
+    }
+
+    /// A view that has a block at each height below `end`. It returns a block faster at a higher
+    /// height, and fails at `failing`.
+    #[derive(Clone)]
+    struct NumberedView {
+        end: u32,
+        failing: Option<u32>,
+        /// The reads that are in progress.
+        active: Arc<AtomicU32>,
+        /// Whether a read is complete.
+        complete: Arc<AtomicBool>,
+    }
+
+    /// Counts a read until it is complete or stopped.
+    struct ActiveRead(Arc<AtomicU32>);
+
+    impl Drop for ActiveRead {
+        fn drop(&mut self) {
+            self.0.fetch_sub(1, Ordering::SeqCst);
+        }
+    }
+
+    /// The raw bytes of a block with only a coinbase transaction at `height`.
+    fn numbered_block(height: u32) -> Vec<u8> {
+        let mut raw = vec![4, 0, 0, 0];
+        raw.extend_from_slice(&[0; 32 * 3 + 4 + 4 + 32]); // the rest of the header
+        raw.push(0); // empty solution
+        raw.push(1); // transaction count
+        raw.extend_from_slice(&[1, 0, 0, 0, 1]); // v1, one input
+        raw.extend_from_slice(&[0; 32]); // null prevout
+        raw.extend_from_slice(&u32::MAX.to_le_bytes());
+        let [a, b, c, _] = height.to_le_bytes();
+        raw.extend_from_slice(&[5, 3, a, b, c, 0]); // the height, then padding
+        raw.extend_from_slice(&u32::MAX.to_le_bytes());
+        raw.extend_from_slice(&[0, 0, 0, 0, 0]); // no outputs, lock time
+        raw
+    }
+
+    impl NumberedView {
+        fn new(end: u32, failing: Option<u32>) -> Self {
+            Self {
+                end,
+                failing,
+                active: Arc::default(),
+                complete: Arc::default(),
+            }
+        }
+
+        async fn heights(self, range: Range<u32>) -> Result<Vec<u32>, ChainError> {
+            super::stream_blocks_ahead(
+                &self,
+                BlockHeight::from_u32(range.start)..BlockHeight::from_u32(range.end),
+            )
+            .map_ok(|block| u32::from(block.claimed_height()))
+            .try_collect()
+            .await
+        }
+    }
+
+    impl ChainView for NumberedView {
+        async fn get_block(&self, height: BlockHeight) -> Result<Option<Block>, ChainError> {
+            let height = u32::from(height);
+            let others = self.active.fetch_add(1, Ordering::SeqCst);
+            let _active = ActiveRead(self.active.clone());
+            assert!(
+                others == 0 || self.complete.load(Ordering::SeqCst),
+                "the first read must be alone"
+            );
+            tokio::time::sleep(Duration::from_millis(u64::from(10 - height % 10))).await;
+            self.complete.store(true, Ordering::SeqCst);
+            if self.failing == Some(height) {
+                return Err(ChainError::view_expired("test failure"));
+            }
+            Ok((height < self.end).then(|| {
+                Block::read(numbered_block(height).as_slice(), &Network::MainNetwork)
+                    .expect("the block is valid")
+            }))
+        }
+
+        async fn tip(&self) -> Result<ChainBlock, ChainError> {
+            unimplemented!("not used by the block stream")
+        }
+
+        async fn find_fork_point(
+            &self,
+            _: &BlockLocator,
+        ) -> Result<Option<ChainBlock>, ChainError> {
+            unimplemented!("not used by the block stream")
+        }
+
+        async fn tree_state_as_of(&self, _: BlockHeight) -> Result<Option<ChainState>, ChainError> {
+            unimplemented!("not used by the block stream")
+        }
+
+        async fn get_block_header(
+            &self,
+            _: BlockHeight,
+        ) -> Result<Option<BlockHeader>, ChainError> {
+            unimplemented!("not used by the block stream")
+        }
+
+        fn stream_blocks_to_tip(&self, _: BlockHeight) -> BoxStream<'_, Result<Block, ChainError>> {
+            unimplemented!("not used by the block stream")
+        }
+
+        fn stream_blocks(
+            &self,
+            _: &Range<BlockHeight>,
+        ) -> BoxStream<'_, Result<Block, ChainError>> {
+            unimplemented!("not used by the block stream")
+        }
+
+        async fn get_mempool_stream(
+            &self,
+        ) -> Result<Option<BoxStream<'_, Result<Transaction, ChainError>>>, ChainError> {
+            unimplemented!("not used by the block stream")
+        }
+
+        async fn get_transaction(&self, _: TxId) -> Result<Option<ChainTx>, ChainError> {
+            unimplemented!("not used by the block stream")
+        }
+
+        async fn get_transaction_status(&self, _: TxId) -> Result<TransactionStatus, ChainError> {
+            unimplemented!("not used by the block stream")
+        }
+
+        #[cfg(feature = "spend-index")]
+        async fn outpoint_spend_status(&self, _: &OutPoint) -> Result<SpendStatus, ChainError> {
+            unimplemented!("not used by the block stream")
+        }
+
+        #[cfg(not(feature = "spend-index"))]
+        async fn get_address_unspent_outpoints(
+            &self,
+            _: &TransparentAddress,
+        ) -> Result<Vec<(TxId, u32)>, ChainError> {
+            unimplemented!("not used by the block stream")
+        }
+
+        #[cfg(not(feature = "spend-index"))]
+        async fn get_address_tx_ids(
+            &self,
+            _: &TransparentAddress,
+            _: Range<BlockHeight>,
+        ) -> Result<Vec<TxId>, ChainError> {
+            unimplemented!("not used by the block stream")
+        }
+
+        #[cfg(all(zallet_build = "wallet", feature = "zcashd-import"))]
+        async fn block_height(&self, _: &BlockHash) -> Result<Option<BlockHeight>, ChainError> {
+            unimplemented!("not used by the block stream")
+        }
+    }
+
+    #[tokio::test]
+    async fn blocks_read_ahead_stay_in_order() {
+        let view = NumberedView::new(1_000, None);
+        let expected: Vec<u32> = (200..400).collect();
+        assert_eq!(view.heights(200..400).await.unwrap(), expected);
+    }
+
+    #[tokio::test]
+    async fn blocks_read_ahead_end_at_the_first_missing_block() {
+        let view = NumberedView::new(250, None);
+        let expected: Vec<u32> = (200..250).collect();
+        assert_eq!(view.heights(200..400).await.unwrap(), expected);
+    }
+
+    #[tokio::test]
+    async fn blocks_read_ahead_report_a_failed_read() {
+        let view = NumberedView::new(1_000, Some(250));
+        assert!(matches!(
+            view.heights(200..400).await,
+            Err(ChainError::ViewExpired(_))
+        ));
+    }
+
+    #[tokio::test]
+    async fn dropped_stream_stops_its_reads() {
+        let view = NumberedView::new(1_000, None);
+        let active = view.active.clone();
+        let mut blocks = super::stream_blocks_ahead(
+            &view,
+            BlockHeight::from_u32(200)..BlockHeight::from_u32(400),
+        );
+        assert!(blocks.next().await.is_some_and(|block| block.is_ok()));
+        // This starts to read ahead. A read needs at least one millisecond.
+        assert!(blocks.next().now_or_never().is_none());
+        tokio::task::yield_now().await;
+        assert_eq!(active.load(Ordering::SeqCst) as usize, super::READ_AHEAD);
+
+        drop(blocks);
+        // The runtime drops the cancelled tasks when it runs the next time.
+        for _ in 0..10 {
+            tokio::task::yield_now().await;
+        }
+        assert_eq!(active.load(Ordering::SeqCst), 0);
     }
 
     #[tokio::test]
