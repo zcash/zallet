@@ -364,4 +364,71 @@ mod tests {
         let (names, _) = receiver_set(&network(), None, None).unwrap();
         assert_eq!(names, ["orchard", "sapling", "p2pkh"]);
     }
+
+    #[cfg(zallet_build = "wallet")]
+    #[test]
+    fn call_applies_the_rules_of_the_next_block() {
+        use secrecy::SecretVec;
+        use zcash_client_backend::data_api::{AccountBirthday, WalletWrite, chain::ChainState};
+        use zcash_primitives::block::BlockHash;
+        use zcash_protocol::consensus::{BranchId, H0, NetworkType};
+
+        use crate::components::keystore::testing::{keystore_and_database_with_config, run_async};
+
+        let datadir = tempfile::tempdir().unwrap();
+
+        run_async(|| async {
+            let (keystore, database) =
+                keystore_and_database_with_config(&datadir, None, |config| {
+                    config.consensus.network = NetworkType::Regtest;
+                    config.consensus.regtest_nuparams = [(BranchId::Nu7, 1), (BranchId::Nu8, NU8)]
+                        .map(|(branch, height)| {
+                            format!("{:08x}:{height}", u32::from(branch))
+                                .try_into()
+                                .unwrap()
+                        })
+                        .to_vec();
+                    config.keystore.require_backup = Some(false);
+                })
+                .await;
+
+            let account = database
+                .handle()
+                .await
+                .unwrap()
+                .create_account(
+                    "test",
+                    &SecretVec::new(vec![0; 32]),
+                    &AccountBirthday::from_parts(ChainState::empty(H0, BlockHash([0; 32])), None),
+                    None,
+                )
+                .unwrap()
+                .0
+                .expose_uuid()
+                .to_string();
+
+            for (tip, expected) in [
+                (NU8 - 2, &["orchard", "sapling", "p2pkh"][..]),
+                (NU8 - 1, &["orchard", "p2pkh"][..]),
+            ] {
+                database
+                    .handle()
+                    .await
+                    .unwrap()
+                    .update_chain_tip(BlockHeight::from_u32(tip))
+                    .unwrap();
+
+                let address = super::call(
+                    &database,
+                    keystore.clone(),
+                    account.clone().into(),
+                    None,
+                    None,
+                )
+                .await
+                .unwrap();
+                assert_eq!(address.receiver_types, expected, "tip {tip}");
+            }
+        });
+    }
 }
