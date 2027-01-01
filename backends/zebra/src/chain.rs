@@ -180,8 +180,7 @@ impl Chain for ZebraChain {
         tx.write(&mut tx_bytes).map_err(ChainError::backend)?;
         self.validator_rpc
             .send_raw_transaction(hex::encode(&tx_bytes))
-            .await
-            .map_err(ChainError::backend)?;
+            .await?;
         Ok(())
     }
 
