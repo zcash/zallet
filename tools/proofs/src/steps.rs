@@ -63,28 +63,38 @@ mod tests {
     #[derive(Debug, PartialEq)]
     struct Value(usize, usize);
 
-    /// The payment index of a position. The indices ascend, but they are not the positions.
-    fn index_of(position: usize) -> usize {
-        2 * position + 1
-    }
+    /// The payment index of a position.
+    type IndexOf = fn(usize) -> usize;
+
+    /// The payment indices of the cases. They ascend. They are the positions, or they have gaps
+    /// and do not start at zero.
+    const INDICES: [IndexOf; 2] = [|position| position, |position| 2 * position + 1];
 
     /// The answer of the request of step `s` at a payment index.
+    ///
+    /// The answer for a shielded payment is a refusal. The code must not use it, because only
+    /// the payments of the transparent pool need an amount and a transparent receiver.
     fn request(
         s: usize,
         step: &[Payment],
+        index_of: IndexOf,
         index: usize,
     ) -> Option<(Option<Value>, Result<Address, PaymentError>)> {
         let position = (0..step.len()).find(|p| index_of(*p) == index)?;
         let value = Some(Value(s, position));
         match step[position] {
-            Payment::Absent => None,
+            Payment::Absent | Payment::Shielded(ShieldedPool::Sapling) => None,
             // The amount is examined first, so this receiver has no effect.
-            Payment::WithoutAmount => Some((None, Err(PaymentError::NotTransparent))),
+            Payment::WithoutAmount | Payment::Shielded(ShieldedPool::Orchard) => {
+                Some((None, Err(PaymentError::NotTransparent)))
+            }
             Payment::ToUnifiedWithoutReceiver => {
                 Some((value, Err(PaymentError::NoTransparentReceiver)))
             }
-            Payment::ToOtherKind => Some((value, Err(PaymentError::NotTransparent))),
-            Payment::Shielded(_) | Payment::Payable => Some((value, Ok((s, position)))),
+            Payment::ToOtherKind | Payment::Shielded(ShieldedPool::Ironwood) => {
+                Some((value, Err(PaymentError::NotTransparent)))
+            }
+            Payment::Payable => Some((value, Ok((s, position)))),
         }
     }
 
@@ -95,38 +105,47 @@ mod tests {
     /// amount or no receiver.
     #[test]
     fn the_payments_are_exactly_those_of_each_step() {
-        for (max_steps, max_payments) in [(2, 3), (3, 2)] {
-            for steps in lists(&lists(&PAYMENTS, max_payments), max_steps) {
-                let result = transparent_payments(steps.iter().enumerate().map(|(s, step)| {
-                    let pools = step.iter().enumerate().map(|(position, payment)| {
-                        let pool = match payment {
-                            Payment::Shielded(pool) => PoolType::Shielded(*pool),
-                            _ => PoolType::Transparent,
-                        };
-                        (index_of(position), pool)
-                    });
-                    (pools, move |index| request(s, step, index))
-                }));
+        for index_of in INDICES {
+            for (max_steps, max_payments) in [(2, 3), (3, 2)] {
+                for steps in lists(&lists(&PAYMENTS, max_payments), max_steps) {
+                    let result = transparent_payments(steps.iter().enumerate().map(|(s, step)| {
+                        let pools = step.iter().enumerate().map(|(position, payment)| {
+                            let pool = match payment {
+                                Payment::Shielded(pool) => PoolType::Shielded(*pool),
+                                _ => PoolType::Transparent,
+                            };
+                            (index_of(position), pool)
+                        });
+                        (pools, move |index| request(s, step, index_of, index))
+                    }));
 
-                let cause = steps.iter().flatten().find_map(|payment| match payment {
-                    Payment::Shielded(_) | Payment::Payable => None,
-                    Payment::Absent => Some(PaymentError::Nonexistent),
-                    Payment::WithoutAmount => Some(PaymentError::NoAmount),
-                    Payment::ToUnifiedWithoutReceiver => Some(PaymentError::NoTransparentReceiver),
-                    Payment::ToOtherKind => Some(PaymentError::NotTransparent),
-                });
-                let expected = match cause {
-                    Some(cause) => Err(cause),
-                    None => Ok((0..steps.len())
-                        .map(|s| {
-                            (0..steps[s].len())
-                                .filter(|p| matches!(steps[s][*p], Payment::Payable))
-                                .map(|p| ((s, p), Value(s, p)))
-                                .collect()
-                        })
-                        .collect()),
-                };
-                assert_eq!(result, expected, "{steps:?}");
+                    let cause = steps.iter().flatten().find_map(|payment| match payment {
+                        Payment::Shielded(_) | Payment::Payable => None,
+                        Payment::Absent => Some(PaymentError::Nonexistent),
+                        Payment::WithoutAmount => Some(PaymentError::NoAmount),
+                        Payment::ToUnifiedWithoutReceiver => {
+                            Some(PaymentError::NoTransparentReceiver)
+                        }
+                        Payment::ToOtherKind => Some(PaymentError::NotTransparent),
+                    });
+                    let expected = match cause {
+                        Some(cause) => Err(cause),
+                        None => Ok((0..steps.len())
+                            .map(|s| {
+                                (0..steps[s].len())
+                                    .filter(|p| matches!(steps[s][*p], Payment::Payable))
+                                    .map(|p| ((s, p), Value(s, p)))
+                                    .collect()
+                            })
+                            .collect()),
+                    };
+                    assert_eq!(
+                        result,
+                        expected,
+                        "{steps:?} at {:?}",
+                        [0, 1, 2].map(index_of)
+                    );
+                }
             }
         }
     }

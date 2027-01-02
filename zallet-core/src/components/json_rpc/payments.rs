@@ -3685,6 +3685,74 @@ mod proposal_policy_tests {
         );
     }
 
+    /// The payments of each step are read from the request of that step, at the payment index,
+    /// and in step order. As in a payment to a TEX address (ZIP 320), the second step spends
+    /// the output of the first.
+    #[test]
+    fn proposed_payments_are_read_for_each_step() {
+        let params = Network::Consensus(consensus::Network::TestNetwork);
+        let value = Zatoshis::const_from_u64;
+        let balance = |change, fee| TransactionBalance::new(change, value(fee)).expect("valid");
+        let anchor = Some(BlockHeight::from_u32(100));
+        let request = |index, recipient: Address, amount| {
+            TransactionRequest::from_indexed(BTreeMap::from([(
+                index,
+                Payment::without_memo(recipient.to_zcash_address(&params), value(amount)),
+            )]))
+            .expect("the index is valid")
+        };
+        let p2sh = TransparentAddress::ScriptHash([2; 20]);
+
+        let first = Step::from_parts(
+            &[],
+            request(1, Address::Transparent(p2sh), 100),
+            BTreeMap::from([(1, PoolType::Transparent)]),
+            vec![],
+            Some(shielded_inputs_spending(&[ShieldedPool::Orchard])),
+            anchor,
+            vec![],
+            balance(
+                vec![ChangeValue::transparent(value(15_000))],
+                NOTE_VALUE - 15_100,
+            ),
+            false,
+            false,
+        )
+        .expect("valid step");
+        let second = Step::from_parts(
+            std::slice::from_ref(&first),
+            request(0, Address::Tex([4; 20]), 200),
+            BTreeMap::from([(0, PoolType::Transparent)]),
+            vec![],
+            None,
+            anchor,
+            vec![StepOutput::new(0, StepOutputIndex::Change(0))],
+            balance(vec![], 14_800),
+            false,
+            false,
+        )
+        .expect("valid step");
+        let proposal = Proposal::multi_step(
+            (),
+            TargetHeight::from(BlockHeight::from_u32(TARGET_HEIGHT)),
+            ConfirmationsPolicy::default(),
+            NonEmpty::from((first, vec![second])),
+        )
+        .expect("valid proposal");
+
+        let paid = |addr, amount| TransparentPayments {
+            legacy: vec![(addr, value(amount))],
+            pq: vec![],
+        };
+        assert_eq!(
+            proposed_transparent_payments(&params, &proposal),
+            Ok(vec![
+                paid(p2sh, 100),
+                paid(TransparentAddress::PublicKeyHash([4; 20]), 200),
+            ]),
+        );
+    }
+
     /// A step that keeps value within a single shielded pool reveals nothing, whichever
     /// pool it is.
     #[test]

@@ -69,7 +69,8 @@ Levels:
   `check_transparent_outputs` in `payments.rs` reads the record and derives the address with
   secp256k1. It has unit tests and no proof.
 - SP-1 and SP-2 examine each proposal of two steps with at most three payments, and of three
-  steps with at most two payments. The payment indices ascend.
+  steps with at most two payments. The payment indices ascend: 0, 1, 2 or 1, 3, 5. The request
+  gives no usable amount or receiver for a shielded payment, thus the code must not read them.
 - SP-1, SP-2 and SV-1 use small types. The code is generic over the addresses, the values, the
   transactions and the errors, thus it can only move them.
 - SV-1 and SV-2 examine at most three transactions and three steps. They assume that the wallet
