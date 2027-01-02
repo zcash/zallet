@@ -35,7 +35,7 @@ use transparent::bundle::OutPoint;
 use zallet_core::components::chain::SpendStatus;
 use zallet_core::components::chain::{
     BlockLocator, Chain, ChainBlock, ChainError, ChainFactory, ChainTx, ChainView, ReportedUpgrade,
-    TreePool, empty_tree_is_legitimate,
+    TreePool, empty_tree_is_legitimate, stream_blocks_ahead,
 };
 use zallet_core::{
     components::TaskHandle,
@@ -284,27 +284,6 @@ impl<R: ChainReader> ZebraChainView<R> {
         }
         Ok(Some(cur_hash))
     }
-
-    fn stream_blocks_inner(
-        &self,
-        start: BlockHeight,
-        end: BlockHeight,
-    ) -> BoxStream<'_, Result<Block, ChainError>> {
-        let view = self.clone();
-        futures::stream::try_unfold(start, move |height| {
-            let view = view.clone();
-            async move {
-                if height > end {
-                    return Ok(None);
-                }
-                match view.get_block(height).await? {
-                    Some(block) => Ok(Some((block, height + 1))),
-                    None => Ok(None),
-                }
-            }
-        })
-        .boxed()
-    }
 }
 
 impl<R: ChainReader> ChainView for ZebraChainView<R> {
@@ -426,14 +405,14 @@ impl<R: ChainReader> ChainView for ZebraChainView<R> {
     }
 
     fn stream_blocks_to_tip(&self, start: BlockHeight) -> BoxStream<'_, Result<Block, ChainError>> {
-        self.stream_blocks_inner(start, self.tip.height())
+        stream_blocks_ahead(self, start..self.tip.height() + 1)
     }
 
     fn stream_blocks(
         &self,
         range: &Range<BlockHeight>,
     ) -> BoxStream<'_, Result<Block, ChainError>> {
-        self.stream_blocks_inner(range.start, range.end - 1)
+        stream_blocks_ahead(self, range.clone())
     }
 
     async fn get_mempool_stream(

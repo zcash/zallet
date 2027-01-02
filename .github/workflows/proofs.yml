@@ -6,6 +6,8 @@ on:
       - zallet-core/src/**
       - tools/proofs/**
       - Cargo.lock
+      - Cargo.toml
+      - rust-toolchain.toml
       - .github/workflows/proofs.yml
   push:
     branches: main
@@ -39,7 +41,7 @@ jobs:
           - name: Proofs (code to spec, transparent outputs)
             run: tools/proofs/mutants.py transparent_outputs.rs
           - name: Proofs (code to spec, policies)
-            run: tools/proofs/mutants.py privacy.rs dust.rs action_limit.rs boundary.rs
+            run: tools/proofs/mutants.py privacy.rs step_pools.rs dust.rs action_limit.rs boundary.rs
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:

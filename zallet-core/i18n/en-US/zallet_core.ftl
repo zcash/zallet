@@ -499,8 +499,9 @@ err-sapling-pool-deposit =
     This transaction would have Sapling outputs together with inputs from outside the
     Sapling pool, which ZIP 219 forbids wallets from creating from NU8 activation. Pay an
     address with an Orchard receiver instead, or fund the payment from Sapling only.
-err-pq-receiver-unsupported =
-    Sending to a post-quantum P2SH receiver is not supported: {$address}
+err-pq-receiver-before-nu8 =
+    Cannot pay {$address} yet: its only receiver is a post-quantum P2SH receiver, which can
+    be paid only once NU8 has activated.
 err-invalid-from-address =
     Invalid from address: should be a taddr, zaddr, or UA.
 err-from-address-no-payment-source =
@@ -549,10 +550,23 @@ err-migrate-wallet-duplicate-import =
 err-migrate-wallet-bdb-parse =
     An error occurred in parsing the {-zcashd} wallet file at '{$path}': '{$err}'
 err-migrate-wallet-db-dump-not-found =
-    The {-db_dump} command line utility was not found. Either set the
-    {-zcashd-install-dir} command-line argument to the local zcashd installation
-    root (which must contain the `zcutil/bin/` utilities) or ensure that {-db_dump}
-    is available on the system `$PATH`.
+    The {-db_dump} command line utility was not found. The official Linux
+    packages contain it (`libexec/zallet/db_dump`): if you use one, check that
+    the package is complete. As an alternative, set the {-zcashd-install-dir}
+    command-line argument to the local zcashd installation root (which must
+    contain the `zcutil/bin/` utilities) or ensure that {-db_dump} is available
+    on the system `$PATH`.
+err-migrate-wallet-db-dump-not-in-install-dir =
+    The {-db_dump} command line utility was not found at '{$path}'. The
+    {-zcashd-install-dir} command-line argument must be the root of a local
+    zcashd installation that contains `zcutil/bin/db_dump`.
+err-migrate-wallet-db-dump-lookup =
+    An error occurred in the lookup of the {-db_dump} command line utility at
+    '{$path}': '{$err}'
+err-migrate-wallet-backend-location =
+    {-zallet} could not find the location of its own executable, which it needs
+    to find the bundled {-db_dump} command line utility: '{$err}'. As an
+    alternative, set the {-zcashd-install-dir} command-line argument.
 err-migrate-wallet-db-dump =
     An error occurred in extracting wallet data from '{$path}': '{$err}'
 err-migrate-wallet-invalid-mnemonic =

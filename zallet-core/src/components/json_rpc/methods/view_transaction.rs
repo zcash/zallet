@@ -15,9 +15,9 @@ use zcash_address::{
 };
 use zcash_client_backend::data_api::WalletRead;
 use zcash_client_sqlite::{AccountUuid, error::SqliteClientError};
-use zcash_keys::address::TransparentReceiver;
+use zcash_keys::address::{Address, TransparentReceiver};
 use zcash_keys::encoding::AddressCodec;
-use zcash_keys::keys::transparent::TransparentKeyScope;
+use zcash_keys::keys::transparent::{TransparentKeyScope, pq::output_receiver};
 use zcash_note_encryption::{try_note_decryption, try_output_recovery_with_ovk};
 use zcash_primitives::{block::Block, transaction::coinbase::is_coinbase};
 use zcash_protocol::{
@@ -199,7 +199,10 @@ struct Output {
     /// One of `["transparent", "sapling", "orchard", "ironwood"]`.
     pool: &'static str,
 
-    /// (transparent) the index of the output within the `vout`.
+    /// (transparent) the index of the output among the transparent outputs.
+    ///
+    /// P2PKH and P2SH outputs are numbered first, then post-quantum outputs, which is the
+    /// index an outpoint uses to refer to the output.
     #[serde(rename = "tOut")]
     #[serde(skip_serializing_if = "Option::is_none")]
     t_out: Option<u16>,
@@ -222,7 +225,8 @@ struct Output {
     ///
     /// Omitted if this output was received on an account-internal address (e.g. change outputs),
     /// or is a transparent output to a script that is not either P2PKH or P2SH (and thus doesn't
-    /// have an address encoding).
+    /// have an address encoding). A post-quantum transparent output is reported as the unified
+    /// address that holds only its post-quantum P2SH receiver.
     #[serde(skip_serializing_if = "Option::is_none")]
     address: Option<String>,
 
@@ -897,6 +901,50 @@ pub(crate) async fn call<C: Chain>(
                 address,
                 outgoing,
                 wallet_internal,
+                value: value_from_zatoshis(output.value()),
+                value_zat: output.value().into_u64(),
+                memo: None,
+                memo_str: None,
+            });
+        }
+
+        // Post-quantum outputs, which are numbered after the P2PKH and P2SH outputs.
+        for (index, output) in bundle.pq_outputs().iter().enumerate() {
+            let idx = bundle
+                .pq_output_index(index)
+                .and_then(|n| u16::try_from(n).ok())
+                .ok_or_else(|| {
+                    LegacyCode::Misc
+                        .with_static("Transaction has too many transparent outputs to report.")
+                })?;
+            let receiver = TransparentReceiver::PqP2sh(output_receiver(output));
+            let (account_uuid, wallet_scope) = account_ids
+                .iter()
+                .find_map(|account| {
+                    match wallet.get_transparent_address_metadata(*account, &receiver) {
+                        Ok(Some(metadata)) => {
+                            Some((account.expose_uuid().to_string(), metadata.scope()))
+                        }
+                        _ => None,
+                    }
+                })
+                .unzip();
+
+            let outgoing = match (&account_uuid, funded_by_this_wallet) {
+                (None, true) => Some(true),
+                (Some(_), _) => Some(false),
+                (None, false) => None,
+            };
+
+            outputs.push(Output {
+                pool: POOL_TRANSPARENT,
+                t_out: Some(idx),
+                output: None,
+                action: None,
+                account_uuid,
+                address: Some(Address::from(receiver).encode(wallet.params())),
+                outgoing,
+                wallet_internal: wallet_scope == Some(Some(TransparentKeyScope::INTERNAL)),
                 value: value_from_zatoshis(output.value()),
                 value_zat: output.value().into_u64(),
                 memo: None,
