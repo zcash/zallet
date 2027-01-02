@@ -209,8 +209,10 @@ sign anything that reveals more.
   signs. Set it for a PCZT that names no account, such as one from a
   view-only account: without it, no input of such a PCZT is signed. The
   call fails, and signs nothing, if the PCZT names a different account or
-  if the wallet has no seed for this account. This parameter only selects
-  the key. It does not check what the PCZT pays.
+  only a part of one. It also fails if the wallet has no seed for this
+  account, or if that seed does not give the recorded viewing key of the
+  account. This parameter only selects the key. It does not check what
+  the PCZT pays.
 
 ## `rpc.discover`
 

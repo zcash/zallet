@@ -11,13 +11,13 @@ use schemars::JsonSchema;
 use secrecy::ExposeSecret;
 use serde::Serialize;
 use zcash_client_backend::data_api::{Account as _, AccountSource, WalletRead as _};
-use zcash_client_sqlite::AccountUuid;
+use zcash_client_sqlite::{AccountUuid, wallet::Account};
 use zcash_keys::keys::UnifiedSpendingKey;
 use zcash_keys::keys::transparent::{NonHardenedChildIndex, TransparentKeyScope};
 
 use super::pczt_common::{
-    PROP_ADDRESS_INDEX, PROP_PRIVACY_POLICY, PROP_SCOPE, SigningHints, decode_key_scope,
-    decode_pczt_base64, encode_pczt_base64, read_signing_hints,
+    PROP_ADDRESS_INDEX, PROP_PRIVACY_POLICY, PROP_SCOPE, RecordedHints, SigningHints,
+    decode_key_scope, decode_pczt_base64, encode_pczt_base64, read_signing_hints,
 };
 use zcash_protocol::consensus::Parameters as _;
 
@@ -132,21 +132,19 @@ fn check_privacy_policy(pczt: &Pczt, acknowledged: PrivacyPolicy) -> RpcResult<(
     }
 }
 
-/// Reads the source of the account that the `account` parameter names.
+/// Reads the account that the `account` parameter names.
 ///
 /// An account that does not exist is an error, and so is a malformed UUID.
-async fn read_account_source(wallet: &Database, account: &str) -> RpcResult<AccountSource> {
+async fn read_account(wallet: &Database, account: &str) -> RpcResult<Account> {
     let account_id = account.parse().map(AccountUuid::from_uuid).map_err(|_| {
         LegacyCode::InvalidParameter.with_message(format!("not a valid UUID: {account}"))
     })?;
 
-    Ok(wallet_handle(wallet)
+    wallet_handle(wallet)
         .await?
         .get_account(account_id)
         .map_err(|e| LegacyCode::Database.with_message(e.to_string()))?
-        .ok_or_else(|| LegacyCode::InvalidParameter.with_message(fl!("err-account-not-found")))?
-        .source()
-        .clone())
+        .ok_or_else(|| LegacyCode::InvalidParameter.with_message(fl!("err-account-not-found")))
 }
 
 /// Selects the hints that locate the signing key.
@@ -154,7 +152,7 @@ async fn read_account_source(wallet: &Database, account: &str) -> RpcResult<Acco
 /// `recorded` holds the hints of the PCZT. `account` is the source of the account that
 /// the caller named, or `None` if the caller named no account.
 ///
-/// - With no `account`, the recorded hints are selected.
+/// - With no `account`, the recorded hints are selected. An incomplete pair selects no key.
 /// - With an `account`, the hints of that account are selected. These are the hints
 ///   that `pczt_create` records for it.
 ///
@@ -163,12 +161,13 @@ async fn read_account_source(wallet: &Database, account: &str) -> RpcResult<Acco
 /// - The account has no account-level derivation from a seed.
 /// - The recorded hints name a different seed or a different account index. The PCZT and
 ///   the caller then disagree about the signer, and neither is a safe choice.
+/// - The PCZT has only one of the two hints, so the comparison is not possible.
 fn select_signing_hints(
-    recorded: Option<SigningHints>,
+    recorded: RecordedHints,
     account: Option<&AccountSource>,
 ) -> RpcResult<Option<SigningHints>> {
     let Some(source) = account else {
-        return Ok(recorded);
+        return Ok(recorded.complete());
     };
 
     let derivation = source.key_derivation().ok_or_else(|| {
@@ -181,10 +180,31 @@ fn select_signing_hints(
     };
 
     match recorded {
-        Some(recorded) if recorded != named => {
+        RecordedHints::Absent => Ok(Some(named)),
+        RecordedHints::Complete(recorded) if recorded == named => Ok(Some(named)),
+        RecordedHints::Complete(_) => {
             Err(LegacyCode::InvalidParameter.with_message(fl!("err-pczt-account-mismatch")))
         }
-        _ => Ok(Some(named)),
+        RecordedHints::Incomplete => {
+            Err(LegacyCode::InvalidParameter.with_message(fl!("err-pczt-incomplete-hints")))
+        }
+    }
+}
+
+/// Requires that `usk` is the spending key of `account`.
+///
+/// `usk` comes from the seed and the account index in the account record. The wallet
+/// database does not protect the integrity of that record. A changed seed fingerprint or
+/// index can thus select a different key that the keystore holds. So `usk` must give
+/// exactly the viewing key that the record holds.
+fn ensure_key_belongs_to_account(usk: &UnifiedSpendingKey, account: &Account) -> RpcResult<()> {
+    if account
+        .ufvk()
+        .is_some_and(|recorded| recorded.is_equivalent_to(&usk.to_unified_full_viewing_key()))
+    {
+        Ok(())
+    } else {
+        Err(LegacyCode::Wallet.with_message(fl!("err-pczt-account-key-mismatch")))
     }
 }
 
@@ -216,11 +236,14 @@ pub(crate) async fn call(
 
     // The wallet connection is released here, before the keystore takes its own to
     // decrypt the seed (see `Database::handle`).
-    let account_source = match account.as_deref() {
-        Some(account) => Some(read_account_source(wallet, account).await?),
+    let account = match account.as_deref() {
+        Some(account) => Some(read_account(wallet, account).await?),
         None => None,
     };
-    let hints = select_signing_hints(read_signing_hints(&pczt)?, account_source.as_ref())?;
+    let hints = select_signing_hints(
+        read_signing_hints(&pczt)?,
+        account.as_ref().map(|account| account.source()),
+    )?;
 
     // Read the per-input transparent derivation hints before the Signer
     // consumes the PCZT.
@@ -321,7 +344,7 @@ pub(crate) async fn call(
             {
                 return Err(LegacyCode::WalletUnlockNeeded.with_message(e.to_string()));
             }
-            Err(e) if account_source.is_some() => {
+            Err(e) if account.is_some() => {
                 return Err(LegacyCode::Database
                     .with_message(fl!("err-pczt-account-seed", error = e.to_string())));
             }
@@ -334,6 +357,10 @@ pub(crate) async fn call(
             }
         },
     };
+
+    if let (Some(usk), Some(account)) = (&usk, &account) {
+        ensure_key_belongs_to_account(usk, account)?;
+    }
 
     let mut signer = Signer::new(pczt, params.network_type()).map_err(PcztError::SignerInit)?;
 
@@ -511,6 +538,17 @@ mod tests {
         )
     }
 
+    fn key_mismatch() -> (i32, String) {
+        refusal(LegacyCode::Wallet, fl!("err-pczt-account-key-mismatch"))
+    }
+
+    fn incomplete() -> (i32, String) {
+        refusal(
+            LegacyCode::InvalidParameter,
+            fl!("err-pczt-incomplete-hints"),
+        )
+    }
+
     fn without_seed() -> (i32, String) {
         refusal(
             LegacyCode::InvalidAddressOrKey,
@@ -523,6 +561,14 @@ mod tests {
             seed_fp: SeedFingerprint::from_bytes(seed_fp),
             account_idx: AccountId::try_from(index).expect("the index is in range"),
         })
+    }
+
+    fn arb_recorded() -> impl Strategy<Value = RecordedHints> {
+        prop_oneof![
+            Just(RecordedHints::Absent),
+            Just(RecordedHints::Incomplete),
+            arb_hints().prop_map(RecordedHints::Complete),
+        ]
     }
 
     /// The source of a derived account for which `pczt_create` records `hints`.
@@ -541,17 +587,24 @@ mod tests {
     }
 
     proptest! {
-        /// With no `account`, the hints of the PCZT select the key, as before.
+        /// With no `account`, the hints of the PCZT select the key, as before. A PCZT that
+        /// does not have the two hints selects no key.
         #[test]
-        fn no_account_selects_the_recorded_hints(recorded in proptest::option::of(arb_hints())) {
-            prop_assert_eq!(outcome(select_signing_hints(recorded, None)), Ok(recorded));
+        fn no_account_selects_the_recorded_hints(hints in arb_hints()) {
+            for (recorded, expected) in [
+                (RecordedHints::Absent, None),
+                (RecordedHints::Incomplete, None),
+                (RecordedHints::Complete(hints), Some(hints)),
+            ] {
+                prop_assert_eq!(outcome(select_signing_hints(recorded, None)), Ok(expected));
+            }
         }
 
         /// A PCZT from a view-only account has no hints. The account selects the key.
         #[test]
         fn account_selects_its_key_for_a_pczt_without_hints(named in arb_hints()) {
             prop_assert_eq!(
-                outcome(select_signing_hints(None, Some(&derived(named)))),
+                outcome(select_signing_hints(RecordedHints::Absent, Some(&derived(named)))),
                 Ok(Some(named)),
             );
         }
@@ -560,8 +613,24 @@ mod tests {
         #[test]
         fn account_agrees_with_equal_hints(named in arb_hints()) {
             prop_assert_eq!(
-                outcome(select_signing_hints(Some(named), Some(&derived(named)))),
+                outcome(select_signing_hints(
+                    RecordedHints::Complete(named),
+                    Some(&derived(named)),
+                )),
                 Ok(Some(named)),
+            );
+        }
+
+        /// One hint is not sufficient for the comparison with the account.
+        #[test]
+        fn account_refuses_an_incomplete_pair_of_hints(named in arb_hints()) {
+            crate::i18n::load_languages(&[]);
+            prop_assert_eq!(
+                outcome(select_signing_hints(
+                    RecordedHints::Incomplete,
+                    Some(&derived(named)),
+                )),
+                Err(incomplete()),
             );
         }
 
@@ -580,7 +649,10 @@ mod tests {
             let other_index = SigningHints { account_idx: other.account_idx, ..named };
             for recorded in [other_seed, other_index, other] {
                 prop_assert_eq!(
-                    outcome(select_signing_hints(Some(recorded), Some(&derived(named)))),
+                    outcome(select_signing_hints(
+                        RecordedHints::Complete(recorded),
+                        Some(&derived(named)),
+                    )),
                     Err(mismatch()),
                 );
             }
@@ -590,7 +662,7 @@ mod tests {
         /// without hints in the PCZT.
         #[test]
         fn account_without_an_account_level_derivation_is_refused(
-            recorded in proptest::option::of(arb_hints()),
+            recorded in arb_recorded(),
             legacy in arb_hints(),
         ) {
             crate::i18n::load_languages(&[]);
@@ -655,16 +727,31 @@ mod tests {
 
         /// A PCZT with one P2PKH input, which the account of this wallet can spend.
         ///
-        /// It has the hints of a transparent input and a recorded privacy policy. A
-        /// view-only account records the same. `recorded` holds the account hints.
+        /// `recorded` holds the account hints. A view-only account records none.
         fn pczt(&self, recorded: Option<SigningHints>) -> String {
+            self.pczt_spending(
+                &self.usk,
+                recorded.map(|hints| hints.seed_fp),
+                recorded.map(|hints| hints.account_idx),
+            )
+        }
+
+        /// A PCZT with one P2PKH input, which `usk` can spend.
+        ///
+        /// It has the hints of a transparent input and a recorded privacy policy. A
+        /// view-only account records the same.
+        fn pczt_spending(
+            &self,
+            usk: &UnifiedSpendingKey,
+            seed_fp: Option<SeedFingerprint>,
+            account_idx: Option<AccountId>,
+        ) -> String {
             let params = *self.database.params();
             let scope = TransparentKeyScope::EXTERNAL;
             let address_index = NonHardenedChildIndex::ZERO;
-            let pubkey = self
-                .usk
+            let pubkey = usk
                 .transparent()
-                .expect("the account has a transparent key")
+                .expect("the key has a transparent part")
                 .derive_secret_key(scope, address_index)
                 .unwrap()
                 .public_key();
@@ -712,14 +799,16 @@ mod tests {
                         PROP_PRIVACY_POLICY.to_string(),
                         TRANSPARENT_POLICY.to_string().into_bytes(),
                     );
-                    if let Some(hints) = recorded {
+                    if let Some(seed_fp) = seed_fp {
                         global.set_proprietary(
                             PROP_SEED_FINGERPRINT.to_string(),
-                            hints.seed_fp.to_bytes().to_vec(),
+                            seed_fp.to_bytes().to_vec(),
                         );
+                    }
+                    if let Some(account_idx) = account_idx {
                         global.set_proprietary(
                             PROP_ACCOUNT_INDEX.to_string(),
-                            u32::from(hints.account_idx).to_le_bytes().to_vec(),
+                            u32::from(account_idx).to_le_bytes().to_vec(),
                         );
                     }
                 })
@@ -740,6 +829,38 @@ mod tests {
                 .finish();
 
             encode_pczt_base64(pczt).unwrap()
+        }
+
+        /// The spending key that `hints` name. The keystore holds the seed.
+        async fn derive(&self, hints: SigningHints) -> UnifiedSpendingKey {
+            let seed = self.keystore.decrypt_seed(&hints.seed_fp).await.unwrap();
+            UnifiedSpendingKey::from_seed(
+                self.database.params(),
+                seed.expose_secret(),
+                hints.account_idx,
+            )
+            .unwrap()
+        }
+
+        /// Writes `value` to one column of the account record, as a tool outside the
+        /// wallet can do.
+        async fn change_account_record(&self, column: &str, value: impl rusqlite::ToSql) {
+            let changed = self
+                .database
+                .handle()
+                .await
+                .unwrap()
+                .with_raw_mut(|conn, _| {
+                    conn.execute(
+                        &format!("UPDATE accounts SET {column} = :value WHERE uuid = :uuid"),
+                        rusqlite::named_params! {
+                            ":value": value,
+                            ":uuid": self.account.expose_uuid().as_bytes(),
+                        },
+                    )
+                })
+                .unwrap();
+            assert_eq!(changed, 1);
         }
 
         /// Calls `pczt_sign`. Returns the count of signed inputs and the unsigned inputs.
@@ -825,6 +946,124 @@ mod tests {
                     Ok((0, vec![0])),
                     Err(mismatch()),
                 ),
+            );
+        });
+    }
+
+    /// A PCZT with only a seed fingerprint, or only an account index, is refused if the
+    /// caller names an account. Without `account`, its inputs stay unsigned, as before.
+    #[test]
+    fn incomplete_hints_are_refused_for_a_named_account() {
+        run_async(|| async {
+            let wallet = TestWallet::new().await;
+            let foreign_seed_fp =
+                SeedFingerprint::from_seed(&FOREIGN_SEED).expect("the length is valid");
+            let other_index = wallet
+                .hints
+                .account_idx
+                .next()
+                .expect("the index is in range");
+
+            for (seed_fp, account_idx) in [
+                (Some(foreign_seed_fp), None),
+                (None, Some(other_index)),
+                (Some(wallet.hints.seed_fp), None),
+                (None, Some(wallet.hints.account_idx)),
+            ] {
+                let pczt = wallet.pczt_spending(&wallet.usk, seed_fp, account_idx);
+                assert_eq!(
+                    (
+                        wallet.sign(&pczt, TRANSPARENT_POLICY, None).await,
+                        wallet
+                            .sign(&pczt, TRANSPARENT_POLICY, uuid_of(wallet.account))
+                            .await,
+                    ),
+                    (Ok((0, vec![0])), Err(incomplete())),
+                    "seed fingerprint: {seed_fp:?}, account index: {account_idx:?}",
+                );
+            }
+        });
+    }
+
+    /// The key must be the key of the account that the caller names, also if the account
+    /// record was changed to select a different key of the same seed.
+    #[test]
+    fn named_account_with_a_changed_index_is_refused() {
+        run_async(|| async {
+            let wallet = TestWallet::new().await;
+            let other = SigningHints {
+                account_idx: wallet
+                    .hints
+                    .account_idx
+                    .next()
+                    .expect("the index is in range"),
+                ..wallet.hints
+            };
+            let other_usk = wallet.derive(other).await;
+            wallet
+                .change_account_record("hd_account_index", u32::from(other.account_idx))
+                .await;
+
+            // The wallet can sign with the other key. Only the named account forbids it.
+            let without_hints = wallet.pczt_spending(&other_usk, None, None);
+            let with_hints =
+                wallet.pczt_spending(&other_usk, Some(other.seed_fp), Some(other.account_idx));
+            assert_eq!(
+                (
+                    wallet.sign(&with_hints, TRANSPARENT_POLICY, None).await,
+                    wallet
+                        .sign(&without_hints, TRANSPARENT_POLICY, uuid_of(wallet.account))
+                        .await,
+                    wallet
+                        .sign(&with_hints, TRANSPARENT_POLICY, uuid_of(wallet.account))
+                        .await,
+                ),
+                (Ok((1, vec![])), Err(key_mismatch()), Err(key_mismatch())),
+            );
+        });
+    }
+
+    /// The comparison with the recorded viewing key includes each component of the key.
+    #[test]
+    fn named_account_with_one_changed_key_component_is_refused() {
+        run_async(|| async {
+            let wallet = TestWallet::new().await;
+            let other_index = wallet
+                .hints
+                .account_idx
+                .next()
+                .expect("the index is in range");
+            let other = wallet
+                .derive(SigningHints {
+                    account_idx: other_index,
+                    ..wallet.hints
+                })
+                .await;
+            let changed = UnifiedSpendingKey::from_parts(
+                wallet.usk.transparent().cloned(),
+                wallet.usk.sapling().cloned(),
+                other.orchard().cloned(),
+            )
+            .expect("the components make a valid key")
+            .to_unified_full_viewing_key();
+            wallet
+                .change_account_record(
+                    "ufvk",
+                    changed
+                        .encode(wallet.database.params())
+                        .expect("the key has an encoding"),
+                )
+                .await;
+
+            assert_eq!(
+                wallet
+                    .sign(
+                        &wallet.pczt(None),
+                        TRANSPARENT_POLICY,
+                        uuid_of(wallet.account),
+                    )
+                    .await,
+                Err(key_mismatch()),
             );
         });
     }

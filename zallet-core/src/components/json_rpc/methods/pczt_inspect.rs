@@ -24,7 +24,8 @@ use zcash_protocol::TxId;
 use zcash_script::script;
 
 use super::pczt_common::{
-    PROP_BACKEND_PROPOSAL_INFO, PROP_PRIVACY_POLICY, decode_pczt_base64, read_signing_hints,
+    PROP_BACKEND_PROPOSAL_INFO, PROP_PRIVACY_POLICY, RecordedHints, decode_pczt_base64,
+    read_signing_hints,
 };
 use super::pczt_error::PcztError;
 use crate::network::Network;
@@ -232,7 +233,7 @@ pub(crate) fn call(params: &Network, pczt_base64: &str) -> Response {
     // validation belongs to `pczt_sign`.
     let signing_hints = read_signing_hints(&pczt)
         .ok()
-        .flatten()
+        .and_then(RecordedHints::complete)
         .map(|hints| SigningHintsInfo {
             seed_fingerprint: hints.seed_fp.to_string(),
             account_index: hints.account_idx.into(),

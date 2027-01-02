@@ -485,6 +485,12 @@ err-pczt-account-without-seed =
 # “account” is the name of an RPC parameter, so it is not translated.
 err-pczt-account-mismatch =
     The PCZT names a different account than the account parameter. Nothing was signed.
+err-pczt-incomplete-hints =
+    The PCZT holds only a seed fingerprint or only an account index, so it cannot be
+    compared with the account parameter. Nothing was signed.
+err-pczt-account-key-mismatch =
+    The seed of this account does not give the viewing key that the wallet has recorded
+    for it. The wallet database is corrupted or has been tampered with. Nothing was signed.
 err-pczt-account-seed = Failed to decrypt the seed of this account: {$error}
 err-pczt-strict-unsigned =
     Strict mode: {$transparent} transparent, {$sapling} sapling, {$orchard}
