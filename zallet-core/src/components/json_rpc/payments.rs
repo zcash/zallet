@@ -1,4 +1,4 @@
-use std::{collections::HashSet, convert::Infallible, fmt, num::NonZeroU32};
+use std::{collections::HashSet, convert::Infallible, num::NonZeroU32};
 
 use abscissa_core::Application;
 use jsonrpsee::core::JsonValue;
@@ -59,6 +59,16 @@ use super::{
     },
 };
 
+mod action_limit;
+mod dust;
+mod privacy;
+mod step_pools;
+
+use dust::TRANSPARENT_DUST_THRESHOLD;
+use privacy::StepFlows;
+pub(super) use privacy::{IncompatiblePrivacyPolicy, PrivacyPolicy, all_shielded_pools};
+use step_pools::{StepPools, breaks_sapling_deposit_rule};
+
 // `deny_unknown_fields` matches `zcashd`, which rejects unknown keys in the
 // amounts objects. Silently ignoring them is dangerous for a payment API: a
 // misspelled `memo` key would send the payment without its memo.
@@ -90,38 +100,6 @@ impl AmountParameter {
     pub fn memo(&self) -> &Option<String> {
         &self.memo
     }
-}
-
-/// Smallest value a P2PKH or P2SH output can carry and still be relayed.
-///
-/// Both zcashd and zebra reject a transaction with a smaller non-`OP_RETURN` transparent
-/// output as non-standard, so it would never reach the mempool. The node applies this
-/// rule only at broadcast, after the wallet has signed and recorded the transaction, so
-/// we check it up front. Value and formula follow `CTxOut::GetDustThreshold`:
-/// `3 * (rate * (output_size + 148) / 1000)` with a rate of 100 zat/kB.
-pub(super) const TRANSPARENT_DUST_THRESHOLD: Zatoshis = {
-    let p2pkh = transparent_dust_threshold(P2PKH_OUTPUT_SIZE);
-    let p2sh = transparent_dust_threshold(P2SH_OUTPUT_SIZE);
-    Zatoshis::const_from_u64(if p2pkh > p2sh { p2pkh } else { p2sh })
-};
-
-/// Relay fee rate used by the dust rule, in zatoshis per 1000 bytes (`DEFAULT_MIN_RELAY_TX_FEE / 10`
-/// in zcashd, `ONE_THIRD_DUST_THRESHOLD_RATE` in zebra).
-const DUST_THRESHOLD_RATE: u64 = 100;
-
-/// Serialized size of a P2PKH output: 8-byte value, 1-byte script length, 25-byte script.
-const P2PKH_OUTPUT_SIZE: u64 = 8 + 1 + 25;
-
-/// Serialized size of a P2SH output: 8-byte value, 1-byte script length, 23-byte script.
-const P2SH_OUTPUT_SIZE: u64 = 8 + 1 + 23;
-
-/// Dust threshold in zatoshis for a transparent output of the given serialized size.
-///
-/// Spending an output costs about 148 bytes of input, so the node treats an output
-/// as dust when that input would cost more than a third of the output's value at the
-/// relay fee rate.
-const fn transparent_dust_threshold(output_size: u64) -> u64 {
-    3 * (DUST_THRESHOLD_RATE * (output_size + 148) / 1000)
 }
 
 /// Parses an array of output amounts into a ZIP 321 transaction request.
@@ -461,273 +439,34 @@ pub(super) fn propose_and_check(
     Ok(proposal)
 }
 
-/// A strategy to use for managing privacy when constructing a transaction.
-///
-/// Policy for what information leakage is acceptable in a transaction created via a
-/// JSON-RPC method.
-///
-/// This should only be used with existing JSON-RPC methods; it was introduced in `zcashd`
-/// because shoe-horning cross-pool controls into existing methods was hard. A better
-/// approach for new JSON-RPC methods is to design the interaction pattern such that the
-/// caller receives a "transaction proposal", and they can consider the privacy
-/// implications of a proposal before committing to it.
-//
-// Note: This intentionally does not implement `PartialOrd`. See `Self::meet` for a
-// correct comparison.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) enum PrivacyPolicy {
-    /// Only allow fully-shielded transactions (involving a single shielded value pool).
-    FullPrivacy,
-
-    /// Allow funds to cross between shielded value pools, revealing the amount that
-    /// crosses pools.
-    AllowRevealedAmounts,
-
-    /// Allow transparent recipients.
-    ///
-    /// This also implies revealing information described under
-    /// [`PrivacyPolicy::AllowRevealedAmounts`].
-    AllowRevealedRecipients,
-
-    /// Allow transparent funds to be spent, revealing the sending addresses and amounts.
-    ///
-    /// This implies revealing information described under
-    /// [`PrivacyPolicy::AllowRevealedAmounts`].
-    AllowRevealedSenders,
-
-    /// Allow transaction to both spend transparent funds and have transparent recipients.
-    ///
-    /// This implies revealing information described under
-    /// [`PrivacyPolicy::AllowRevealedSenders`] and
-    /// [`PrivacyPolicy::AllowRevealedRecipients`].
-    AllowFullyTransparent,
-
-    /// Allow selecting transparent coins from the full account, rather than just the
-    /// funds sent to the transparent receiver in the provided Unified Address.
-    ///
-    /// This implies revealing information described under
-    /// [`PrivacyPolicy::AllowRevealedSenders`].
-    AllowLinkingAccountAddresses,
-
-    /// Allow the transaction to reveal any information necessary to create it.
-    ///
-    /// This implies revealing information described under
-    /// [`PrivacyPolicy::AllowFullyTransparent`] and
-    /// [`PrivacyPolicy::AllowLinkingAccountAddresses`].
-    NoPrivacy,
-}
-
-impl From<PrivacyPolicy> for &'static str {
-    fn from(value: PrivacyPolicy) -> Self {
-        match value {
-            PrivacyPolicy::FullPrivacy => "FullPrivacy",
-            PrivacyPolicy::AllowRevealedAmounts => "AllowRevealedAmounts",
-            PrivacyPolicy::AllowRevealedRecipients => "AllowRevealedRecipients",
-            PrivacyPolicy::AllowRevealedSenders => "AllowRevealedSenders",
-            PrivacyPolicy::AllowFullyTransparent => "AllowFullyTransparent",
-            PrivacyPolicy::AllowLinkingAccountAddresses => "AllowLinkingAccountAddresses",
-            PrivacyPolicy::NoPrivacy => "NoPrivacy",
-        }
-    }
-}
-
-impl fmt::Display for PrivacyPolicy {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}", <&'static str>::from(*self))
-    }
-}
-
-impl PrivacyPolicy {
-    pub(super) fn from_str(s: &str) -> Option<Self> {
-        match s {
-            "FullPrivacy" => Some(Self::FullPrivacy),
-            "AllowRevealedAmounts" => Some(Self::AllowRevealedAmounts),
-            "AllowRevealedRecipients" => Some(Self::AllowRevealedRecipients),
-            "AllowRevealedSenders" => Some(Self::AllowRevealedSenders),
-            "AllowFullyTransparent" => Some(Self::AllowFullyTransparent),
-            "AllowLinkingAccountAddresses" => Some(Self::AllowLinkingAccountAddresses),
-            "NoPrivacy" => Some(Self::NoPrivacy),
-            // Unknown privacy policy.
-            _ => None,
-        }
-    }
-
-    /// Returns the meet (greatest lower bound) of `self` and `other`.
-    ///
-    /// Privacy policies form a lattice where the relation is "strictness". I.e., `x ≤ y`
-    /// means "Policy `x` allows at least everything that policy `y` allows."
-    ///
-    /// This function returns the strictest policy that allows everything allowed by
-    /// `self` and also everything allowed by `other`.
-    ///
-    /// See [zcash/zcash#6240] for the graph that this models.
-    ///
-    /// [zcash/zcash#6240]: https://github.com/zcash/zcash/issues/6240
-    pub(super) fn meet(self, other: Self) -> Self {
-        match self {
-            PrivacyPolicy::FullPrivacy => other,
-            PrivacyPolicy::AllowRevealedAmounts => match other {
-                PrivacyPolicy::FullPrivacy => self,
-                _ => other,
-            },
-            PrivacyPolicy::AllowRevealedRecipients => match other {
-                PrivacyPolicy::FullPrivacy | PrivacyPolicy::AllowRevealedAmounts => self,
-                PrivacyPolicy::AllowRevealedSenders => PrivacyPolicy::AllowFullyTransparent,
-                PrivacyPolicy::AllowLinkingAccountAddresses => PrivacyPolicy::NoPrivacy,
-                _ => other,
-            },
-            PrivacyPolicy::AllowRevealedSenders => match other {
-                PrivacyPolicy::FullPrivacy | PrivacyPolicy::AllowRevealedAmounts => self,
-                PrivacyPolicy::AllowRevealedRecipients => PrivacyPolicy::AllowFullyTransparent,
-                _ => other,
-            },
-            PrivacyPolicy::AllowFullyTransparent => match other {
-                PrivacyPolicy::FullPrivacy
-                | PrivacyPolicy::AllowRevealedAmounts
-                | PrivacyPolicy::AllowRevealedRecipients
-                | PrivacyPolicy::AllowRevealedSenders => self,
-                PrivacyPolicy::AllowLinkingAccountAddresses => PrivacyPolicy::NoPrivacy,
-                _ => other,
-            },
-            PrivacyPolicy::AllowLinkingAccountAddresses => match other {
-                PrivacyPolicy::FullPrivacy
-                | PrivacyPolicy::AllowRevealedAmounts
-                | PrivacyPolicy::AllowRevealedSenders => self,
-                PrivacyPolicy::AllowRevealedRecipients | PrivacyPolicy::AllowFullyTransparent => {
-                    PrivacyPolicy::NoPrivacy
-                }
-                _ => other,
-            },
-            PrivacyPolicy::NoPrivacy => self,
-        }
-    }
-
-    /// This policy is compatible with a given policy if it is identical to or less strict
-    /// than the given policy.
-    ///
-    /// For example, if a transaction requires a policy no stricter than
-    /// [`PrivacyPolicy::AllowRevealedSenders`], then that transaction can safely be
-    /// constructed if the user specifies [`PrivacyPolicy::AllowLinkingAccountAddresses`],
-    /// because `AllowLinkingAccountAddresses` is compatible with `AllowRevealedSenders`
-    /// (the transaction will not link addresses anyway). However, if the transaction
-    /// required [`PrivacyPolicy::AllowRevealedRecipients`], it could not be constructed,
-    /// because `AllowLinkingAccountAddresses` is _not_ compatible with
-    /// `AllowRevealedRecipients` (the transaction reveals recipients, which is not
-    /// allowed by `AllowLinkingAccountAddresses`.
-    pub(super) fn is_compatible_with(&self, other: Self) -> bool {
-        self == &self.meet(other)
-    }
-
-    pub(super) fn allow_revealed_amounts(&self) -> bool {
-        self.is_compatible_with(PrivacyPolicy::AllowRevealedAmounts)
-    }
-
-    pub(super) fn allow_revealed_recipients(&self) -> bool {
-        self.is_compatible_with(PrivacyPolicy::AllowRevealedRecipients)
-    }
-}
-
-/// What a single proposal step reveals: the least permissive [`PrivacyPolicy`] that still
-/// allows it, and the error describing the leak if the caller's policy does not reach it.
-///
-/// Returns `None` when the step reveals nothing, which every policy permits.
-///
-/// This is the single source of truth for the privacy implications of a step.
-/// [`enforce_privacy_policy`] and [`required_privacy_policy`] are both derived from it, so
-/// the check and the report cannot disagree about what a proposal leaks.
-fn step_privacy_requirement<NoteRef>(
-    step: &Step<NoteRef>,
-) -> Option<(PrivacyPolicy, IncompatiblePrivacyPolicy)> {
-    let has_transparent_recipient = step.output_in_pool(PoolType::Transparent);
-    let has_transparent_change = step.change_in_pool(PoolType::Transparent);
-
-    if step.input_in_pool(PoolType::Transparent) {
-        let received_addrs = step
+/// Reads the pools that a proposal step spends from and pays into.
+fn step_pools<NoteRef>(step: &Step<NoteRef>) -> StepPools<TransparentReceiver> {
+    StepPools {
+        transparent_inputs: step
             .transparent_inputs()
             .iter()
             .map(|input| input.recipient())
-            .collect::<HashSet<_>>();
-
-        if received_addrs.len() > 1 {
-            if has_transparent_recipient || has_transparent_change {
-                Some((
-                    PrivacyPolicy::NoPrivacy,
-                    IncompatiblePrivacyPolicy::NoPrivacy,
-                ))
-            } else {
-                Some((
-                    PrivacyPolicy::AllowLinkingAccountAddresses,
-                    IncompatiblePrivacyPolicy::LinkingAccountAddresses,
-                ))
-            }
-        } else if has_transparent_recipient || has_transparent_change {
-            Some((
-                PrivacyPolicy::AllowFullyTransparent,
-                IncompatiblePrivacyPolicy::FullyTransparent,
-            ))
-        } else {
-            Some((
-                PrivacyPolicy::AllowRevealedSenders,
-                IncompatiblePrivacyPolicy::TransparentSender,
-            ))
-        }
-    } else if has_transparent_recipient {
-        Some((
-            PrivacyPolicy::AllowRevealedRecipients,
-            IncompatiblePrivacyPolicy::TransparentRecipient,
-        ))
-    } else if has_transparent_change {
-        // The same policy as an explicit transparent recipient, but reported separately:
-        // the caller did not ask for this output.
-        Some((
-            PrivacyPolicy::AllowRevealedRecipients,
-            IncompatiblePrivacyPolicy::TransparentChange,
-        ))
-    } else {
-        shielded_pool_crossed_into(step).map(|pool| {
-            // TODO: This should only trigger when there is a non-fee valueBalance.
-            // TODO: Determine whether this is due to the presence of an explicit
-            // recipient address in that pool, or having insufficient funds to pay a
-            // UA within a single pool.
-            (
-                PrivacyPolicy::AllowRevealedAmounts,
-                IncompatiblePrivacyPolicy::RevealingShieldedAmount(pool),
-            )
-        })
+            .collect(),
+        spends_prior_step: !step.prior_step_inputs().is_empty(),
+        spent_notes: step
+            .shielded_inputs()
+            .iter()
+            .flat_map(|inputs| inputs.notes())
+            .map(|note| note.note().pool())
+            .collect(),
+        payments: step.payment_pools().values().copied().collect(),
+        change: step
+            .balance()
+            .proposed_change()
+            .iter()
+            .map(|change| change.output_pool())
+            .collect(),
     }
 }
 
-/// Every shielded pool, for the privacy checks below, which must consider all cross-pool
-/// value flows.
-///
-/// Written as a match so that adding a `ShieldedPool` variant fails compilation here,
-/// forcing the new pool to be modeled by the privacy policy rather than bypassing it.
-pub(super) fn all_shielded_pools() -> [ShieldedPool; 3] {
-    match ShieldedPool::Sapling {
-        ShieldedPool::Sapling | ShieldedPool::Orchard | ShieldedPool::Ironwood => [
-            ShieldedPool::Sapling,
-            ShieldedPool::Orchard,
-            ShieldedPool::Ironwood,
-        ],
-    }
-}
-
-/// Returns a shielded pool that the given step moves value into from a different
-/// shielded pool, if any.
-///
-/// Crossing between shielded pools reveals the crossing amount in the transaction's
-/// public value balances, so it requires [`PrivacyPolicy::AllowRevealedAmounts`].
-fn shielded_pool_crossed_into<NoteRef>(step: &Step<NoteRef>) -> Option<ShieldedPool> {
-    let input_pools = all_shielded_pools()
-        .into_iter()
-        .filter(|pool| step.input_in_pool(PoolType::Shielded(*pool)))
-        .collect::<Vec<_>>();
-
-    all_shielded_pools().into_iter().find(|pool| {
-        (step.output_in_pool(PoolType::Shielded(*pool))
-            || step.change_in_pool(PoolType::Shielded(*pool)))
-            && input_pools.iter().any(|input_pool| input_pool != pool)
-    })
+/// Reads from a proposal step the facts that decide what the step reveals.
+fn step_flows<NoteRef>(step: &Step<NoteRef>) -> StepFlows {
+    step_pools(step).flows()
 }
 
 /// Returns whether the only receiver of `ua` that a payment could use is a post-quantum
@@ -766,18 +505,7 @@ pub(super) fn enforce_privacy_policy<FeeRuleT, NoteRef>(
     proposal: &Proposal<FeeRuleT, NoteRef>,
     privacy_policy: PrivacyPolicy,
 ) -> Result<(), IncompatiblePrivacyPolicy> {
-    for step in proposal.steps() {
-        // Each `allow_*` predicate is itself `is_compatible_with` of the corresponding
-        // policy, so checking the step's requirement directly is the same test the
-        // per-branch predicates used to perform.
-        if let Some((required, incompatible)) = step_privacy_requirement(step)
-            && !privacy_policy.is_compatible_with(required)
-        {
-            return Err(incompatible);
-        }
-    }
-
-    Ok(())
+    privacy::enforce_policy(proposal.steps().iter().map(step_flows), privacy_policy)
 }
 
 /// Returns the privacy policy required to execute the given proposal.
@@ -789,7 +517,7 @@ pub(super) fn enforce_privacy_policy<FeeRuleT, NoteRef>(
 /// transaction; the returned value is itself the strictest such policy.
 ///
 /// Both directions read the same per-step classification from
-/// [`step_privacy_requirement`], so `enforce_privacy_policy(proposal, p)` succeeds exactly
+/// [`StepFlows::requirement`], so `enforce_privacy_policy(proposal, p)` succeeds exactly
 /// when `p.is_compatible_with(required_privacy_policy(proposal))`.
 ///
 /// This reports the privacy implications of a proposed transaction without requiring the
@@ -797,22 +525,7 @@ pub(super) fn enforce_privacy_policy<FeeRuleT, NoteRef>(
 pub(super) fn required_privacy_policy<FeeRuleT, NoteRef>(
     proposal: &Proposal<FeeRuleT, NoteRef>,
 ) -> PrivacyPolicy {
-    // The required policy for the whole proposal is the meet (greatest lower bound, i.e.
-    // most-permissive-needed) of the policies required by each step. We start from
-    // `FullPrivacy` (the strictest policy, the lattice top); `meet` with each step's
-    // requirement relaxes it exactly as much as that step's leakage demands. A step that
-    // reveals nothing has no requirement, and leaves the running policy alone.
-    proposal
-        .steps()
-        .iter()
-        .fold(PrivacyPolicy::FullPrivacy, |required, step| {
-            required.meet(
-                step_privacy_requirement(step)
-                    .map_or(PrivacyPolicy::FullPrivacy, |(step_required, _)| {
-                        step_required
-                    }),
-            )
-        })
+    privacy::required_policy(proposal.steps().iter().map(step_flows))
 }
 
 /// A proposal step that would create a Sapling output while spending value from outside the
@@ -861,46 +574,13 @@ pub(super) fn check_sapling_pool_deposit<P, FeeRuleT, NoteRef>(
 where
     P: consensus::Parameters,
 {
-    if !params.is_nu_active(NetworkUpgrade::Nu8, proposal.min_target_height().into()) {
-        return Ok(());
+    let nu8_active = params.is_nu_active(NetworkUpgrade::Nu8, proposal.min_target_height().into());
+
+    if breaks_sapling_deposit_rule(nu8_active, proposal.steps().iter().map(step_pools)) {
+        Err(SaplingPoolDeposit)
+    } else {
+        Ok(())
     }
-
-    let sapling = PoolType::Shielded(ShieldedPool::Sapling);
-
-    for step in proposal.steps() {
-        // A Sapling output: any payment routed to the Sapling pool, or any change returned
-        // to it. Value is deliberately not consulted, so a zero-value memo-only payment to a
-        // Sapling receiver counts.
-        let creates_sapling_output = step.payment_pools().values().any(|pool| *pool == sapling)
-            || step
-                .balance()
-                .proposed_change()
-                .iter()
-                .any(|change| change.output_pool() == sapling);
-
-        if !creates_sapling_output {
-            continue;
-        }
-
-        // An input from outside the Sapling pool: a transparent input, a shielded input note
-        // in another pool, or an output carried over from a prior step. A prior step's output
-        // is treated as outside-Sapling unconditionally: Zallet's send path rejects
-        // multi-step proposals before this check, so the case does not arise in practice, and
-        // this stays correct without relying on that.
-        let spends_outside_sapling = !step.transparent_inputs().is_empty()
-            || !step.prior_step_inputs().is_empty()
-            || step
-                .shielded_inputs()
-                .iter()
-                .flat_map(|inputs| inputs.notes())
-                .any(|note| note.note().pool() != ShieldedPool::Sapling);
-
-        if spends_outside_sapling {
-            return Err(SaplingPoolDeposit);
-        }
-    }
-
-    Ok(())
 }
 
 /// A shielded pool in which a proposal step exceeds the per-pool action limit.
@@ -942,17 +622,7 @@ pub(super) fn check_shielded_action_limits<FeeRuleT, NoteRef>(
                     .filter(|change| change.output_pool() == PoolType::Shielded(pool))
                     .count();
 
-            let actions = spends.max(outputs);
-
-            if actions > limit {
-                let (count, kind) = if outputs <= limit {
-                    (spends, "inputs")
-                } else if spends <= limit {
-                    (outputs, "outputs")
-                } else {
-                    (actions, "actions")
-                };
-
+            if let Some((count, kind)) = action_limit::exceeded(spends, outputs, limit) {
                 return Err(ShieldedActionLimitExceeded { pool, count, kind });
             }
         }
@@ -974,41 +644,6 @@ pub(super) fn parse_privacy_policy(privacy_policy: Option<&str>) -> RpcResult<Pr
         }),
         None => Ok(PrivacyPolicy::FullPrivacy),
     }
-}
-
-#[derive(Debug, PartialEq, Eq)]
-pub(super) enum IncompatiblePrivacyPolicy {
-    /// Requested [`PrivacyPolicy`] doesn’t include `NoPrivacy`.
-    NoPrivacy,
-
-    /// Requested [`PrivacyPolicy`] doesn’t include `AllowLinkingAccountAddresses`.
-    LinkingAccountAddresses,
-
-    /// Requested [`PrivacyPolicy`] doesn’t include `AllowFullyTransparent`.
-    FullyTransparent,
-
-    /// Requested [`PrivacyPolicy`] doesn’t include `AllowRevealedSenders`.
-    TransparentSender,
-
-    /// Requested [`PrivacyPolicy`] doesn’t include `AllowRevealedRecipients`.
-    TransparentRecipient,
-
-    /// Requested [`PrivacyPolicy`] doesn’t include `AllowRevealedRecipients`.
-    TransparentChange,
-
-    /// Requested [`PrivacyPolicy`] doesn’t include `AllowRevealedRecipients`, but we are
-    /// trying to pay a UA where we can only select a transparent receiver.
-    TransparentReceiver,
-
-    /// Requested [`PrivacyPolicy`] doesn’t include `AllowRevealedAmounts`, but we don’t
-    /// have enough funds in the given shielded pool to avoid revealing amounts by
-    /// crossing into it from another pool.
-    RevealingShieldedAmount(ShieldedPool),
-
-    /// Requested [`PrivacyPolicy`] doesn’t include `AllowRevealedAmounts`, but we are
-    /// trying to pay a UA where we don’t have enough funds in any single pool that it has
-    /// a receiver for.
-    RevealingReceiverAmounts,
 }
 
 impl From<IncompatiblePrivacyPolicy> for ErrorObjectOwned {
@@ -2896,15 +2531,6 @@ mod build_request_tests {
     }
 
     #[test]
-    fn dust_threshold_matches_the_node_rule() {
-        // zcashd `CTxOut::GetDustThreshold` / zebra `transparent::Output::is_dust` at a
-        // rate of 100 zat/kB: 54 zatoshis for both standard output kinds.
-        assert_eq!(transparent_dust_threshold(P2PKH_OUTPUT_SIZE), 54);
-        assert_eq!(transparent_dust_threshold(P2SH_OUTPUT_SIZE), 54);
-        assert_eq!(u64::from(TRANSPARENT_DUST_THRESHOLD), 54);
-    }
-
-    #[test]
     fn rejects_dust_output_to_p2pkh_recipient() {
         for zat in [1u64, 53] {
             let msg = err_message(&[amount(T_ADDR_1, &zec_str(zat))]);
@@ -3252,7 +2878,7 @@ mod proposal_policy_tests {
             wallet::{ConfirmationsPolicy, TargetHeight},
         },
         fees::{ChangeError, ChangeStrategy, ChangeValue, TransactionBalance},
-        proposal::ShieldedInputs,
+        proposal::{ShieldedInputs, StepOutput, StepOutputIndex},
         wallet::{Note, ReceivedNote, WalletTransparentOutput},
     };
     use zcash_primitives::transaction::{
@@ -3263,7 +2889,7 @@ mod proposal_policy_tests {
         zip318::BlockSpacing,
     };
 
-    use super::*;
+    use super::{privacy::TransparentInputs, *};
     use crate::config::ZalletConfig;
 
     /// The value of every dummy input note.
@@ -3629,6 +3255,19 @@ mod proposal_policy_tests {
         payment_pools: BTreeMap<usize, PoolType>,
         change: Vec<ChangeValue>,
     ) -> Proposal<(), u32> {
+        let address = TransparentAddress::PublicKeyHash([0; 20]);
+        transparent_inputs_proposal(&[(address, input_value)], request, payment_pools, change)
+    }
+
+    /// The general form of [`transparent_funded_proposal`]: `inputs` has the address and the
+    /// value of each transparent input.
+    fn transparent_inputs_proposal(
+        inputs: &[(TransparentAddress, u64)],
+        request: TransactionRequest,
+        payment_pools: BTreeMap<usize, PoolType>,
+        change: Vec<ChangeValue>,
+    ) -> Proposal<(), u32> {
+        let input_value = inputs.iter().map(|(_, value)| value).sum::<u64>();
         let payments_total = u64::from(
             request
                 .total()
@@ -3640,14 +3279,10 @@ mod proposal_policy_tests {
             .checked_sub(payments_total + change_total)
             .expect("input covers outputs");
 
-        let utxo = {
-            let address = TransparentAddress::PublicKeyHash([0; 20]);
-            let txout = TxOut::new(
-                Zatoshis::const_from_u64(input_value),
-                address.script().into(),
-            );
+        let utxo = |(i, (address, value)): (usize, &(TransparentAddress, u64))| {
+            let txout = TxOut::new(Zatoshis::const_from_u64(*value), address.script().into());
             WalletTransparentOutput::<()>::from_parts(
-                OutPoint::new([0; 32], 0),
+                OutPoint::new([0; 32], i as u32),
                 txout,
                 Some(BlockHeight::from_u32(100)),
                 None,
@@ -3660,7 +3295,7 @@ mod proposal_policy_tests {
         Proposal::single_step(
             request,
             payment_pools,
-            vec![utxo],
+            inputs.iter().enumerate().map(utxo).collect(),
             None,
             BlockHeight::from_u32(100),
             TransactionBalance::new(change, Zatoshis::const_from_u64(fee)).expect("valid balance"),
@@ -3671,6 +3306,189 @@ mod proposal_policy_tests {
             false,
         )
         .expect("valid proposal")
+    }
+
+    /// [`step_flows`] reads each transparent fact of a step: how many addresses the step
+    /// spends from, whether it pays a transparent recipient, and whether it has transparent
+    /// change.
+    #[test]
+    fn step_flows_reads_the_transparent_facts() {
+        const OUTPUT_VALUE: u64 = 1_000;
+        let [first, second] = [[1; 20], [2; 20]].map(TransparentAddress::PublicKeyHash);
+
+        for (inputs, transparent_inputs) in [
+            (vec![], TransparentInputs::None),
+            (vec![first], TransparentInputs::OneAddress),
+            (vec![first, first], TransparentInputs::OneAddress),
+            (vec![first, second], TransparentInputs::SeveralAddresses),
+        ] {
+            for (transparent_recipient, transparent_change) in
+                [(false, false), (false, true), (true, false), (true, true)]
+            {
+                let (request, payment_pools) = if transparent_recipient {
+                    let recipient = Address::Transparent(first)
+                        .to_zcash_address(&Network::Consensus(consensus::Network::MainNetwork));
+                    let payment =
+                        Payment::without_memo(recipient, Zatoshis::const_from_u64(OUTPUT_VALUE));
+                    (
+                        TransactionRequest::new(vec![payment]).expect("one payment is valid"),
+                        BTreeMap::from([(0, PoolType::Transparent)]),
+                    )
+                } else {
+                    (TransactionRequest::empty(), BTreeMap::new())
+                };
+                let change = transparent_change
+                    .then(|| ChangeValue::transparent(Zatoshis::const_from_u64(OUTPUT_VALUE)))
+                    .into_iter()
+                    .collect();
+
+                let proposal = if inputs.is_empty() {
+                    build_proposal(&[ShieldedPool::Orchard], request, payment_pools, change)
+                } else {
+                    let inputs = inputs.iter().map(|addr| (*addr, NOTE_VALUE));
+                    let inputs = inputs.collect::<Vec<_>>();
+                    transparent_inputs_proposal(&inputs, request, payment_pools, change)
+                };
+
+                assert_eq!(
+                    step_flows(proposal.steps().first()),
+                    StepFlows {
+                        transparent_inputs,
+                        transparent_recipient,
+                        transparent_change,
+                        shielded_pool_crossed_into: None,
+                    },
+                    "inputs {inputs:?}",
+                );
+            }
+        }
+    }
+
+    /// [`step_pools`] reads each input and each output of a step, with none left out.
+    #[test]
+    fn step_pools_reads_each_input_and_output() {
+        let [first, second] = [[1; 20], [2; 20]].map(TransparentAddress::PublicKeyHash);
+        let (sapling, orchard) = (ShieldedPool::Sapling, ShieldedPool::Orchard);
+
+        let from_transparent = transparent_inputs_proposal(
+            &[(first, 10_000), (second, 10_000), (first, 10_000)],
+            sapling_payment(5_000),
+            sapling_payment_pools(),
+            vec![
+                change(orchard, 1_000),
+                ChangeValue::transparent(Zatoshis::const_from_u64(1_000)),
+            ],
+        );
+        assert_eq!(
+            step_pools(from_transparent.steps().first()),
+            StepPools {
+                transparent_inputs: [first, second, first]
+                    .map(TransparentReceiver::Legacy)
+                    .to_vec(),
+                spends_prior_step: false,
+                spent_notes: vec![],
+                payments: vec![PoolType::SAPLING],
+                change: vec![PoolType::ORCHARD, PoolType::Transparent],
+            },
+        );
+
+        let from_notes = change_only_proposal(
+            &[sapling, orchard, sapling],
+            vec![change(sapling, 1_000), change(orchard, 1_000)],
+        );
+        assert_eq!(
+            step_pools(from_notes.steps().first()),
+            StepPools {
+                transparent_inputs: vec![],
+                spends_prior_step: false,
+                spent_notes: vec![sapling, orchard, sapling],
+                payments: vec![],
+                change: vec![PoolType::SAPLING, PoolType::ORCHARD],
+            },
+        );
+    }
+
+    /// Each payment of a step is read, not only the first one: a transparent payment after a
+    /// Sapling payment still reveals its recipient.
+    #[test]
+    fn each_payment_of_a_step_is_read() {
+        let params = regtest_with_nu8(None);
+        let (_, sapling) = sapling::zip32::ExtendedSpendingKey::master(&[0x2a; 32])
+            .expect("the test seed derives a valid master key")
+            .default_address();
+        let recipients = [
+            Address::Sapling(Box::new(sapling)),
+            Address::Transparent(TransparentAddress::PublicKeyHash([1; 20])),
+        ];
+        let payments = recipients.map(|recipient| {
+            Payment::without_memo(
+                recipient.to_zcash_address(&params),
+                Zatoshis::const_from_u64(1_000),
+            )
+        });
+        let pools = [PoolType::SAPLING, PoolType::Transparent];
+
+        let proposal = build_proposal(
+            &[ShieldedPool::Sapling],
+            TransactionRequest::new(payments.to_vec()).expect("the request is valid"),
+            pools.into_iter().enumerate().collect(),
+            vec![],
+        );
+
+        assert_eq!(step_pools(proposal.steps().first()).payments, pools);
+        assert_eq!(
+            enforce_privacy_policy(&proposal, PrivacyPolicy::FullPrivacy),
+            Err(IncompatiblePrivacyPolicy::TransparentRecipient),
+        );
+    }
+
+    /// A step that spends the output of a prior step into Sapling is a deposit from NU8. A
+    /// payment to a TEX address (ZIP 320) also has two steps, and the second one spends the
+    /// output of the first.
+    #[test]
+    fn sapling_output_from_a_prior_step_is_a_deposit() {
+        let value = Zatoshis::const_from_u64;
+        let balance =
+            |change, fee| TransactionBalance::new(vec![change], value(fee)).expect("valid balance");
+        let anchor = Some(BlockHeight::from_u32(100));
+        let first = Step::from_parts(
+            &[],
+            TransactionRequest::empty(),
+            BTreeMap::new(),
+            vec![],
+            Some(shielded_inputs_spending(&[ShieldedPool::Sapling])),
+            anchor,
+            vec![],
+            balance(ChangeValue::transparent(value(15_000)), NOTE_VALUE - 15_000),
+            false,
+            false,
+        )
+        .expect("valid step");
+        let second = Step::from_parts(
+            std::slice::from_ref(&first),
+            TransactionRequest::empty(),
+            BTreeMap::new(),
+            vec![],
+            None,
+            anchor,
+            vec![StepOutput::new(0, StepOutputIndex::Change(0))],
+            balance(change(ShieldedPool::Sapling, 5_000), 10_000),
+            false,
+            false,
+        )
+        .expect("valid step");
+        let proposal = Proposal::multi_step(
+            (),
+            TargetHeight::from(BlockHeight::from_u32(TARGET_HEIGHT)),
+            ConfirmationsPolicy::default(),
+            NonEmpty::from((first, vec![second])),
+        )
+        .expect("valid proposal");
+
+        assert_eq!(
+            check_sapling_pool_deposit(&regtest_with_nu8(Some(TARGET_HEIGHT)), &proposal),
+            Err(SaplingPoolDeposit),
+        );
     }
 
     /// A step that keeps value within a single shielded pool reveals nothing, whichever

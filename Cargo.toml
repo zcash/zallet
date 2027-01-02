@@ -1,5 +1,5 @@
 [workspace]
-members = ["zallet-core", "zallet", "tools/gen-copyright"]
+members = ["zallet-core", "zallet", "tools/gen-copyright", "tools/proofs"]
 exclude = ["backends"]
 resolver = "2"
 
