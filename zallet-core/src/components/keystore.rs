@@ -1601,6 +1601,23 @@ pub(crate) mod testing {
         configure: impl FnOnce(&mut ZalletConfig),
         passphrase: Option<&str>,
     ) -> (KeyStore, Database) {
+        let (keystore, db, recipient) =
+            keystore_without_recipients(datadir, max_connections, configure, passphrase).await;
+        keystore
+            .initialize_recipients(vec![recipient])
+            .await
+            .unwrap();
+        (keystore, db)
+    }
+
+    /// Builds a keystore that has an age identity file and no recipients yet. Also returns
+    /// the database, and the recipient of the identity.
+    pub(super) async fn keystore_without_recipients(
+        datadir: &TempDir,
+        max_connections: Option<std::num::NonZeroUsize>,
+        configure: impl FnOnce(&mut ZalletConfig),
+        passphrase: Option<&str>,
+    ) -> (KeyStore, Database, String) {
         crate::i18n::load_languages(&[]);
 
         let identity = age::x25519::Identity::generate();
@@ -1657,12 +1674,8 @@ pub(crate) mod testing {
 
         let db = Database::open(&config).await.unwrap();
         let keystore = KeyStore::new(&config, db.clone()).unwrap();
-        keystore
-            .initialize_recipients(vec![identity.to_public().to_string()])
-            .await
-            .unwrap();
 
-        (keystore, db)
+        (keystore, db, identity.to_public().to_string())
     }
 
     /// Builds a keystore backed by a fresh wallet database and a fresh age identity.
@@ -1695,6 +1708,246 @@ pub(crate) mod testing {
             .build()
             .unwrap()
             .block_on(f())
+    }
+}
+
+#[cfg(test)]
+mod recipient_tests {
+    use std::{collections::BTreeMap, io::Read, sync::Arc};
+
+    use age::x25519::Identity;
+    use sapling::zip32::ExtendedSpendingKey;
+    use secrecy::ExposeSecret;
+    use tempfile::{TempDir, tempdir};
+    use tokio::sync::RwLock;
+
+    use super::{
+        BackupStatus, ErrorKind, KeyStore, KeystoreError,
+        testing::{keystore_without_recipients, phrase, run_async},
+    };
+
+    const ENTROPY: [u8; 32] = [7; 32];
+    #[cfg(feature = "zcashd-import")]
+    const LEGACY_SEED: [u8; 32] = [8; 32];
+    #[cfg(feature = "zcashd-import")]
+    const TRANSPARENT_KEY: [u8; 32] = [9; 32];
+
+    fn sapling_key() -> ExtendedSpendingKey {
+        ExtendedSpendingKey::master(&[6; 32]).expect("the seed gives a valid key")
+    }
+
+    #[cfg(feature = "zcashd-import")]
+    fn transparent_key() -> secp256k1::SecretKey {
+        secp256k1::SecretKey::from_secret_bytes(TRANSPARENT_KEY).expect("the key is valid")
+    }
+
+    /// A keystore with three recipients: the one of its own identity file, and two backups.
+    /// Also returns the identities of the backups.
+    async fn keystore_with_backups(datadir: &TempDir) -> (KeyStore, [Identity; 2]) {
+        let (keystore, _, own) = keystore_without_recipients(datadir, None, |_| {}, None).await;
+        let backups = [Identity::generate(), Identity::generate()];
+        let [first, last] = backups.each_ref().map(|i| i.to_public().to_string());
+        // The position of the own recipient differs from the order of the backups, so that no
+        // test depends on the first or the last recipient.
+        keystore
+            .initialize_recipients(vec![first, own, last])
+            .await
+            .expect("the recipients are valid");
+        (keystore, backups)
+    }
+
+    /// The same keystore, opened with only `identity`.
+    fn opened_with(keystore: &KeyStore, identity: &Identity) -> KeyStore {
+        KeyStore {
+            identities: Arc::new(RwLock::new(vec![Box::new(identity.clone())])),
+            ..keystore.clone()
+        }
+    }
+
+    /// Stores one secret of each kind that the keystore has a table for.
+    async fn store_each_secret(keystore: &KeyStore) {
+        keystore
+            .encrypt_and_store_mnemonic(phrase(ENTROPY), BackupStatus::Confirmed)
+            .await
+            .unwrap();
+        let sapling = keystore
+            .encrypt_standalone_sapling_key(&sapling_key())
+            .await
+            .unwrap();
+        keystore
+            .with_db_mut(|conn, _| {
+                sapling
+                    .store_with(|sql, params| conn.execute(sql, params))
+                    .map_err(|e| ErrorKind::Generic.context(e).into())
+            })
+            .await
+            .unwrap();
+
+        #[cfg(feature = "zcashd-import")]
+        {
+            keystore
+                .encrypt_and_store_legacy_seed(&secrecy::SecretVec::new(LEGACY_SEED.to_vec()))
+                .await
+                .unwrap();
+            let key = transparent_key();
+            let encrypted_key_bytes = keystore
+                .encryptor()
+                .await
+                .unwrap()
+                .encrypt_standalone_transparent_privkey(&key)
+                .unwrap();
+            keystore
+                .store_encrypted_standalone_transparent_keys(&[
+                    super::EncryptedStandaloneTransparentKey {
+                        pubkey: key.public_key(),
+                        encrypted_key_bytes,
+                    },
+                ])
+                .await
+                .unwrap();
+        }
+    }
+
+    /// The bytes of each secret that [`store_each_secret`] stores, by the way to read it.
+    fn expected() -> BTreeMap<&'static str, Vec<u8>> {
+        let mnemonic = phrase(ENTROPY);
+        BTreeMap::from([
+            ("mnemonic", mnemonic.phrase().as_bytes().to_vec()),
+            ("seed", mnemonic.to_seed("").to_vec()),
+            (
+                "Sapling key by viewing key",
+                sapling_key().to_bytes().to_vec(),
+            ),
+            ("Sapling key by address", sapling_key().to_bytes().to_vec()),
+            #[cfg(feature = "zcashd-import")]
+            ("legacy seed", LEGACY_SEED.to_vec()),
+            #[cfg(feature = "zcashd-import")]
+            ("transparent key", TRANSPARENT_KEY.to_vec()),
+        ])
+    }
+
+    /// Reads each secret, in each way that the keystore has. A secret that the keystore cannot
+    /// decrypt is not in the result.
+    async fn read_each_secret(keystore: &KeyStore) -> BTreeMap<&'static str, Vec<u8>> {
+        use zip32::fingerprint::SeedFingerprint;
+
+        let seed_fp = SeedFingerprint::from_seed(&phrase(ENTROPY).to_seed("")).unwrap();
+        let dfvk = sapling_key().to_diversifiable_full_viewing_key();
+        let (_, address) = sapling_key().default_address();
+
+        let mut secrets = BTreeMap::new();
+        if let Ok(mnemonic) = keystore.decrypt_mnemonic(&seed_fp).await {
+            secrets.insert("mnemonic", mnemonic.expose_secret().as_bytes().to_vec());
+        }
+        if let Ok(seed) = keystore.decrypt_seed(&seed_fp).await {
+            secrets.insert("seed", seed.expose_secret().clone());
+        }
+        if let Ok(key) = keystore
+            .decrypt_standalone_sapling_key_for_dfvk(&dfvk)
+            .await
+        {
+            let key = key.expect("the key is stored");
+            secrets.insert("Sapling key by viewing key", key.to_bytes().to_vec());
+        }
+        if let Ok(key) = keystore.decrypt_standalone_sapling_key(&address).await {
+            let key = key.expect("the key is stored");
+            secrets.insert("Sapling key by address", key.to_bytes().to_vec());
+        }
+        #[cfg(feature = "zcashd-import")]
+        {
+            let legacy_fp = SeedFingerprint::from_seed(&LEGACY_SEED).unwrap();
+            if let Ok(seed) = keystore.decrypt_legacy_seed(&legacy_fp).await {
+                secrets.insert("legacy seed", seed.expose_secret().clone());
+            }
+            let pubkey = transparent_key().public_key();
+            if let Ok(keys) = keystore
+                .decrypt_standalone_transparent_keys(&[pubkey])
+                .await
+            {
+                let [key] = keys.try_into().expect("the key is stored");
+                let key: secp256k1::SecretKey = key;
+                secrets.insert("transparent key", key.to_secret_bytes().to_vec());
+            }
+        }
+        secrets
+    }
+
+    /// Each recipient alone can decrypt each secret, so that a backup identity is sufficient
+    /// to recover the keystore. An identity that is not a recipient can decrypt none.
+    #[test]
+    fn each_recipient_alone_decrypts_each_secret() {
+        let datadir = tempdir().unwrap();
+        run_async(|| async {
+            let (keystore, backups) = keystore_with_backups(&datadir).await;
+            store_each_secret(&keystore).await;
+
+            assert_eq!(read_each_secret(&keystore).await, expected());
+            for backup in &backups {
+                let keystore = opened_with(&keystore, backup);
+                assert_eq!(read_each_secret(&keystore).await, expected());
+            }
+
+            let stranger = opened_with(&keystore, &Identity::generate());
+            assert_eq!(read_each_secret(&stranger).await, BTreeMap::new());
+        });
+    }
+
+    /// Each recipient alone can decrypt an exported mnemonic, in both formats.
+    #[test]
+    fn each_recipient_alone_decrypts_an_exported_mnemonic() {
+        let datadir = tempdir().unwrap();
+        run_async(|| async {
+            let (keystore, backups) = keystore_with_backups(&datadir).await;
+            let seed_fp = keystore
+                .encrypt_and_store_mnemonic(phrase(ENTROPY), BackupStatus::Confirmed)
+                .await
+                .unwrap();
+
+            for armor in [false, true] {
+                let exported = keystore.export_mnemonic(&seed_fp, armor).await.unwrap();
+                assert_eq!(
+                    exported.starts_with(b"-----BEGIN AGE ENCRYPTED FILE-----"),
+                    armor
+                );
+
+                let decrypt = |identity: &Identity| {
+                    let reader = age::armor::ArmoredReader::new(exported.as_slice());
+                    let decryptor = age::Decryptor::new_buffered(reader).expect("an age file");
+                    let identity: &dyn age::Identity = identity;
+                    let mut mnemonic = String::new();
+                    decryptor
+                        .decrypt(std::iter::once(identity))
+                        .ok()?
+                        .read_to_string(&mut mnemonic)
+                        .ok()?;
+                    Some(mnemonic)
+                };
+                for backup in &backups {
+                    assert_eq!(decrypt(backup).as_deref(), Some(phrase(ENTROPY).phrase()));
+                }
+                assert_eq!(decrypt(&Identity::generate()), None);
+            }
+        });
+    }
+
+    /// A keystore without recipients refuses to store a secret, because no identity could
+    /// decrypt it. The error names the cause.
+    #[test]
+    fn a_keystore_without_recipients_stores_nothing() {
+        let datadir = tempdir().unwrap();
+        run_async(|| async {
+            let (keystore, _, _) = keystore_without_recipients(&datadir, None, |_| {}, None).await;
+
+            let stored = keystore
+                .encrypt_and_store_mnemonic(phrase(ENTROPY), BackupStatus::Confirmed)
+                .await;
+            let error = stored.expect_err("no recipient can decrypt the mnemonic");
+            assert_eq!(
+                std::error::Error::source(&error).and_then(|e| e.downcast_ref()),
+                Some(&KeystoreError::MissingRecipients),
+            );
+            assert!(keystore.list_seed_fingerprints().await.unwrap().is_empty());
+        });
     }
 }
 
