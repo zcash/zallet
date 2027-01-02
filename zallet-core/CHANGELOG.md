@@ -21,6 +21,8 @@ should be considered breaking changes.
 
 ## [Unreleased]
 
+## [0.1.0-beta.7] - 2027-01-02
+
 
 ### Added
 
