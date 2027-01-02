@@ -4,8 +4,8 @@ This file connects each rule to its code and to its proof. `check.py` compares t
 the source in both directions:
 
 - **Spec to code:** each rule has a proof, and each proof passes.
-- **Code to spec:** each function in the files below has a rule. `mutants.py` then changes the
-  code, and each change must break a proof.
+- **Code to spec:** each function in the files below has a rule, and a proof of the rule uses
+  the function. `mutants.py` then changes the code, and each change must break a proof.
 
 Levels:
 

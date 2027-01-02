@@ -12,6 +12,10 @@ from mutants import PROOFS, ROOT, included_files
 
 FUNCTION = re.compile(r"^\s*(?:pub(?:\([^)]*\))? )?(?:const )?(?:unsafe )?fn (\w+)", re.M)
 RULE = re.compile(r"/// ([A-Z]{2}-\d+):")
+# A function, or a constant that can call one.
+ITEM = re.compile(r"^( *)(?:pub(?:\([^)]*\))? )?(?:const )?(?:fn (\w+)|const (\w+):)")
+# `to_string` calls `Display::fmt`.
+CALLED_AS = {"to_string": "fmt"}
 
 
 def annotated_proofs(text):
@@ -29,6 +33,36 @@ def annotated_proofs(text):
     return proofs
 
 
+def words_of_items(text):
+    """Map each function and each constant to the words in it, without the comments.
+
+    `cargo fmt` puts the end of an item at the indentation of its start.
+    """
+    items, open_items = {}, []
+    for line in text.splitlines():
+        line = line.split("//")[0].rstrip()
+        if item := ITEM.match(line):
+            end = ";" if item[3] else "}"
+            open_items.append((item[1] + end, end, items.setdefault(item[2] or item[3], set())))
+        for _, _, words in open_items:
+            words.update(CALLED_AS.get(word, word) for word in re.findall(r"\w+", line))
+        open_items = [
+            (last, end, words)
+            for last, end, words in open_items
+            if not (line.endswith(";") if end == ";" else line == last)
+        ]
+    return items
+
+
+def reached(names, items):
+    """Return the items that these items use, directly or through other items."""
+    found, new = set(), set(names)
+    while new:
+        found |= new
+        new = {word for name in new for word in items[name] if word in items} - found
+    return found
+
+
 def map_errors():
     """Return each difference between the map and the source."""
     rows = {}
@@ -39,14 +73,20 @@ def map_errors():
                 return [f"bad or repeated row: {line}"]
             rows[cells[0]] = [set(re.findall(r"`(\w+)`", cells[n])) for n in (3, 4)]
 
-    proofs = {}
+    files = included_files()
+    proofs, sources, uses = {}, [], {}
     for path in (PROOFS / "src").glob("*.rs"):
-        proofs |= annotated_proofs(path.read_text())
-    # The unit tests of a source file are at its end.
-    sources = [
-        (ROOT / path).read_text().split("#[cfg(test)]")[0]
-        for path in included_files().values()
-    ]
+        text = path.read_text()
+        found = annotated_proofs(text)
+        proofs |= found
+        items = words_of_items(text)
+        if path.stem in files:
+            # The unit tests of a source file are at its end.
+            source = (ROOT / files[path.stem]).read_text().split("#[cfg(test)]")[0]
+            sources.append(source)
+            for name, words in words_of_items(source).items():
+                items.setdefault(name, set()).update(words)
+        uses |= {name: reached([name], items) for name in found}
     pairs = {
         "proof": (
             {(rule, name) for rule, (_, names) in rows.items() for name in names},
@@ -59,6 +99,9 @@ def map_errors():
     }
     errors = [f"{rule}: no code or no proof" for rule, cells in rows.items() if not all(cells)]
     errors += [f"proof without a rule: {name}" for name, rules in proofs.items() if not rules]
+    for rule, (code, names) in rows.items():
+        used = set().union(*(uses.get(name, set()) for name in names))
+        errors += [f"{rule}: no proof of this rule uses {name}" for name in sorted(code - used)]
     for kind, (mapped, found) in pairs.items():
         errors += [f"{kind} not in SPEC-MAP.md: {name}" for name in sorted(found - mapped)]
         errors += [f"{kind} not in the source: {name}" for name in sorted(mapped - found)]
