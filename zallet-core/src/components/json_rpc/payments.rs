@@ -62,10 +62,12 @@ use super::{
 mod action_limit;
 mod dust;
 mod privacy;
+mod step_pools;
 
 use dust::TRANSPARENT_DUST_THRESHOLD;
+use privacy::StepFlows;
 pub(super) use privacy::{IncompatiblePrivacyPolicy, PrivacyPolicy, all_shielded_pools};
-use privacy::{StepFlows, TransparentInputs};
+use step_pools::{StepPools, breaks_sapling_deposit_rule};
 
 // `deny_unknown_fields` matches `zcashd`, which rejects unknown keys in the
 // amounts objects. Silently ignoring them is dangerous for a payment API: a
@@ -437,36 +439,34 @@ pub(super) fn propose_and_check(
     Ok(proposal)
 }
 
-/// Reads from a proposal step the facts that decide what the step reveals.
-fn step_flows<NoteRef>(step: &Step<NoteRef>) -> StepFlows {
-    let transparent_inputs = if step.input_in_pool(PoolType::Transparent) {
-        let received_addrs = step
+/// Reads the pools that a proposal step spends from and pays into.
+fn step_pools<NoteRef>(step: &Step<NoteRef>) -> StepPools<TransparentReceiver> {
+    StepPools {
+        transparent_inputs: step
             .transparent_inputs()
             .iter()
             .map(|input| input.recipient())
-            .collect::<HashSet<_>>();
-
-        if received_addrs.len() > 1 {
-            TransparentInputs::SeveralAddresses
-        } else {
-            TransparentInputs::OneAddress
-        }
-    } else {
-        TransparentInputs::None
-    };
-
-    StepFlows {
-        transparent_inputs,
-        transparent_recipient: step.output_in_pool(PoolType::Transparent),
-        transparent_change: step.change_in_pool(PoolType::Transparent),
-        shielded_pool_crossed_into: privacy::shielded_pool_crossed_into(
-            |pool| step.input_in_pool(PoolType::Shielded(pool)),
-            |pool| {
-                step.output_in_pool(PoolType::Shielded(pool))
-                    || step.change_in_pool(PoolType::Shielded(pool))
-            },
-        ),
+            .collect(),
+        spends_prior_step: !step.prior_step_inputs().is_empty(),
+        spent_notes: step
+            .shielded_inputs()
+            .iter()
+            .flat_map(|inputs| inputs.notes())
+            .map(|note| note.note().pool())
+            .collect(),
+        payments: step.payment_pools().values().copied().collect(),
+        change: step
+            .balance()
+            .proposed_change()
+            .iter()
+            .map(|change| change.output_pool())
+            .collect(),
     }
+}
+
+/// Reads from a proposal step the facts that decide what the step reveals.
+fn step_flows<NoteRef>(step: &Step<NoteRef>) -> StepFlows {
+    step_pools(step).flows()
 }
 
 /// Returns whether the only receiver of `ua` that a payment could use is a post-quantum
@@ -574,46 +574,13 @@ pub(super) fn check_sapling_pool_deposit<P, FeeRuleT, NoteRef>(
 where
     P: consensus::Parameters,
 {
-    if !params.is_nu_active(NetworkUpgrade::Nu8, proposal.min_target_height().into()) {
-        return Ok(());
+    let nu8_active = params.is_nu_active(NetworkUpgrade::Nu8, proposal.min_target_height().into());
+
+    if breaks_sapling_deposit_rule(nu8_active, proposal.steps().iter().map(step_pools)) {
+        Err(SaplingPoolDeposit)
+    } else {
+        Ok(())
     }
-
-    let sapling = PoolType::Shielded(ShieldedPool::Sapling);
-
-    for step in proposal.steps() {
-        // A Sapling output: any payment routed to the Sapling pool, or any change returned
-        // to it. Value is deliberately not consulted, so a zero-value memo-only payment to a
-        // Sapling receiver counts.
-        let creates_sapling_output = step.payment_pools().values().any(|pool| *pool == sapling)
-            || step
-                .balance()
-                .proposed_change()
-                .iter()
-                .any(|change| change.output_pool() == sapling);
-
-        if !creates_sapling_output {
-            continue;
-        }
-
-        // An input from outside the Sapling pool: a transparent input, a shielded input note
-        // in another pool, or an output carried over from a prior step. A prior step's output
-        // is treated as outside-Sapling unconditionally: Zallet's send path rejects
-        // multi-step proposals before this check, so the case does not arise in practice, and
-        // this stays correct without relying on that.
-        let spends_outside_sapling = !step.transparent_inputs().is_empty()
-            || !step.prior_step_inputs().is_empty()
-            || step
-                .shielded_inputs()
-                .iter()
-                .flat_map(|inputs| inputs.notes())
-                .any(|note| note.note().pool() != ShieldedPool::Sapling);
-
-        if spends_outside_sapling {
-            return Err(SaplingPoolDeposit);
-        }
-    }
-
-    Ok(())
 }
 
 /// A shielded pool in which a proposal step exceeds the per-pool action limit.
@@ -2911,7 +2878,7 @@ mod proposal_policy_tests {
             wallet::{ConfirmationsPolicy, TargetHeight},
         },
         fees::{ChangeError, ChangeStrategy, ChangeValue, TransactionBalance},
-        proposal::ShieldedInputs,
+        proposal::{ShieldedInputs, StepOutput, StepOutputIndex},
         wallet::{Note, ReceivedNote, WalletTransparentOutput},
     };
     use zcash_primitives::transaction::{
@@ -2922,7 +2889,7 @@ mod proposal_policy_tests {
         zip318::BlockSpacing,
     };
 
-    use super::*;
+    use super::{privacy::TransparentInputs, *};
     use crate::config::ZalletConfig;
 
     /// The value of every dummy input note.
@@ -3395,6 +3362,133 @@ mod proposal_policy_tests {
                 );
             }
         }
+    }
+
+    /// [`step_pools`] reads each input and each output of a step, with none left out.
+    #[test]
+    fn step_pools_reads_each_input_and_output() {
+        let [first, second] = [[1; 20], [2; 20]].map(TransparentAddress::PublicKeyHash);
+        let (sapling, orchard) = (ShieldedPool::Sapling, ShieldedPool::Orchard);
+
+        let from_transparent = transparent_inputs_proposal(
+            &[(first, 10_000), (second, 10_000), (first, 10_000)],
+            sapling_payment(5_000),
+            sapling_payment_pools(),
+            vec![
+                change(orchard, 1_000),
+                ChangeValue::transparent(Zatoshis::const_from_u64(1_000)),
+            ],
+        );
+        assert_eq!(
+            step_pools(from_transparent.steps().first()),
+            StepPools {
+                transparent_inputs: [first, second, first]
+                    .map(TransparentReceiver::Legacy)
+                    .to_vec(),
+                spends_prior_step: false,
+                spent_notes: vec![],
+                payments: vec![PoolType::SAPLING],
+                change: vec![PoolType::ORCHARD, PoolType::Transparent],
+            },
+        );
+
+        let from_notes = change_only_proposal(
+            &[sapling, orchard, sapling],
+            vec![change(sapling, 1_000), change(orchard, 1_000)],
+        );
+        assert_eq!(
+            step_pools(from_notes.steps().first()),
+            StepPools {
+                transparent_inputs: vec![],
+                spends_prior_step: false,
+                spent_notes: vec![sapling, orchard, sapling],
+                payments: vec![],
+                change: vec![PoolType::SAPLING, PoolType::ORCHARD],
+            },
+        );
+    }
+
+    /// Each payment of a step is read, not only the first one: a transparent payment after a
+    /// Sapling payment still reveals its recipient.
+    #[test]
+    fn each_payment_of_a_step_is_read() {
+        let params = regtest_with_nu8(None);
+        let (_, sapling) = sapling::zip32::ExtendedSpendingKey::master(&[0x2a; 32])
+            .expect("the test seed derives a valid master key")
+            .default_address();
+        let recipients = [
+            Address::Sapling(Box::new(sapling)),
+            Address::Transparent(TransparentAddress::PublicKeyHash([1; 20])),
+        ];
+        let payments = recipients.map(|recipient| {
+            Payment::without_memo(
+                recipient.to_zcash_address(&params),
+                Zatoshis::const_from_u64(1_000),
+            )
+        });
+        let pools = [PoolType::SAPLING, PoolType::Transparent];
+
+        let proposal = build_proposal(
+            &[ShieldedPool::Sapling],
+            TransactionRequest::new(payments.to_vec()).expect("the request is valid"),
+            pools.into_iter().enumerate().collect(),
+            vec![],
+        );
+
+        assert_eq!(step_pools(proposal.steps().first()).payments, pools);
+        assert_eq!(
+            enforce_privacy_policy(&proposal, PrivacyPolicy::FullPrivacy),
+            Err(IncompatiblePrivacyPolicy::TransparentRecipient),
+        );
+    }
+
+    /// A step that spends the output of a prior step into Sapling is a deposit from NU8. A
+    /// payment to a TEX address (ZIP 320) also has two steps, and the second one spends the
+    /// output of the first.
+    #[test]
+    fn sapling_output_from_a_prior_step_is_a_deposit() {
+        let value = Zatoshis::const_from_u64;
+        let balance =
+            |change, fee| TransactionBalance::new(vec![change], value(fee)).expect("valid balance");
+        let anchor = Some(BlockHeight::from_u32(100));
+        let first = Step::from_parts(
+            &[],
+            TransactionRequest::empty(),
+            BTreeMap::new(),
+            vec![],
+            Some(shielded_inputs_spending(&[ShieldedPool::Sapling])),
+            anchor,
+            vec![],
+            balance(ChangeValue::transparent(value(15_000)), NOTE_VALUE - 15_000),
+            false,
+            false,
+        )
+        .expect("valid step");
+        let second = Step::from_parts(
+            std::slice::from_ref(&first),
+            TransactionRequest::empty(),
+            BTreeMap::new(),
+            vec![],
+            None,
+            anchor,
+            vec![StepOutput::new(0, StepOutputIndex::Change(0))],
+            balance(change(ShieldedPool::Sapling, 5_000), 10_000),
+            false,
+            false,
+        )
+        .expect("valid step");
+        let proposal = Proposal::multi_step(
+            (),
+            TargetHeight::from(BlockHeight::from_u32(TARGET_HEIGHT)),
+            ConfirmationsPolicy::default(),
+            NonEmpty::from((first, vec![second])),
+        )
+        .expect("valid proposal");
+
+        assert_eq!(
+            check_sapling_pool_deposit(&regtest_with_nu8(Some(TARGET_HEIGHT)), &proposal),
+            Err(SaplingPoolDeposit),
+        );
     }
 
     /// A step that keeps value within a single shielded pool reveals nothing, whichever

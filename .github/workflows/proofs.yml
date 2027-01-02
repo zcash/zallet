@@ -39,7 +39,7 @@ jobs:
           - name: Proofs (code to spec, amounts)
             run: tools/proofs/mutants.py fixed_point.rs
           - name: Proofs (code to spec, policies)
-            run: tools/proofs/mutants.py privacy.rs dust.rs action_limit.rs boundary.rs
+            run: tools/proofs/mutants.py privacy.rs step_pools.rs dust.rs action_limit.rs boundary.rs
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
