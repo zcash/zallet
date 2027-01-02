@@ -40,6 +40,44 @@ fn names_round_trip() {
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use proptest::{prelude::*, sample::select};
+
+    use super::{NAMED, PrivacyPolicy};
+
+    /// Returns a name with one more character, with one character less, or in lower case.
+    fn almost_a_name() -> impl Strategy<Value = String> {
+        let character = prop_oneof![Just(' '), any::<char>()];
+        (
+            select(&NAMED[..]),
+            0..3,
+            any::<prop::sample::Index>(),
+            character,
+        )
+            .prop_map(|((name, _), change, index, character)| {
+                let mut text = name.to_owned();
+                match change {
+                    0 => text.insert(index.index(name.len() + 1), character),
+                    1 => drop(text.remove(index.index(name.len()))),
+                    _ => text.make_ascii_lowercase(),
+                }
+                text
+            })
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(20_000))]
+
+        /// PP-8: a text that is not the name of a policy is refused.
+        #[test]
+        fn other_names_are_refused(text in prop_oneof![any::<String>(), almost_a_name()]) {
+            let named = NAMED.iter().find(|(name, _)| *name == text);
+            prop_assert_eq!(PrivacyPolicy::from_str(&text), named.map(|(_, policy)| *policy));
+        }
+    }
+}
+
 #[cfg(kani)]
 mod proofs {
     use zcash_protocol::ShieldedPool;

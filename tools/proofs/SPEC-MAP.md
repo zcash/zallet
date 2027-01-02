@@ -24,6 +24,7 @@ Levels:
 | PP-5 | The reported policy is the strictest one that is accepted | `required_privacy_policy` | `required_policy` | `the_reported_policy_is_the_strictest_sufficient_one` | Proved |
 | PP-6 | A crossing is reported exactly when value can enter a pool from a different pool | `shielded_pool_crossed_into` | `shielded_pool_crossed_into`, `all_shielded_pools` | `a_crossing_is_reported_exactly_when_two_pools_differ` | Proved |
 | PP-7 | Each policy has one name, and the name parses to the same policy | `z_sendmany` parameter `privacyPolicy` | `from`, `fmt`, `from_str` | `names_round_trip` | Exhaustive |
+| PP-8 | A text that is not the name of a policy is refused | `z_sendmany` parameter `privacyPolicy` | `from_str` | `other_names_are_refused` | Property |
 | PF-1 | Each fact about a step is true exactly when the inputs and the outputs of the step make it true | `StepFlows` fields | `flows` | `the_facts_are_those_of_the_step` | Exhaustive |
 | SD-1 | A proposal is refused exactly when NU8 is active and one of its steps has a Sapling output and an input from outside the Sapling pool | `check_sapling_pool_deposit` | `breaks_sapling_deposit_rule`, `deposits_into_sapling` | `a_deposit_into_sapling_is_refused_exactly_from_nu8` | Exhaustive |
 | SD-2 | From NU8, an accepted step adds no value to the Sapling pool | ZIP 219 | `breaks_sapling_deposit_rule`, `deposits_into_sapling` | `an_accepted_step_adds_no_value_to_sapling` | Proved |
