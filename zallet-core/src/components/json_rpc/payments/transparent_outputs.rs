@@ -86,3 +86,87 @@ pub(crate) fn account_for_outputs<A: Copy + PartialEq, P, E>(
 
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use std::convert::Infallible;
+
+    use proptest::prelude::*;
+
+    use super::*;
+
+    /// The proofs examine at most three outputs. These tests examine longer transactions.
+    const MAX_OUTPUTS: usize = 40;
+    /// The addresses from here are derived from the account key. The others are not.
+    const FIRST_OWN: u8 = 100;
+    /// An address that the wallet does not know and that no payment names.
+    const STRANGER: u8 = 50;
+
+    /// Checks `outputs` in a wallet that records the correct path for each of its addresses.
+    fn check(
+        outputs: &[(u8, u64)],
+        payments: &[(u8, u64)],
+    ) -> Result<(), TransparentOutputError<u8, Infallible>> {
+        let value = |v| Zatoshis::const_from_u64(v);
+        account_for_outputs(
+            outputs.iter().map(|(addr, v)| (Some(*addr), value(*v))),
+            payments
+                .iter()
+                .map(|(addr, v)| (*addr, value(*v)))
+                .collect(),
+            Some(|path: u8| Some(path)),
+            |addr| Ok((*addr >= FIRST_OWN).then_some(RecordedSource::Derived(*addr))),
+        )
+    }
+
+    /// The outputs of a correct transaction. Equal outputs are frequent, because there are few
+    /// addresses and values.
+    fn arb_outputs() -> impl Strategy<Value = Vec<(u8, u64)>> {
+        let addr = prop_oneof![0u8..4, FIRST_OWN..FIRST_OWN + 4];
+        prop::collection::vec((addr, 0u64..3), 0..=MAX_OUTPUTS)
+    }
+
+    /// The payments that a transaction with `outputs` makes, in the opposite order.
+    fn payments_of(outputs: &[(u8, u64)]) -> Vec<(u8, u64)> {
+        outputs
+            .iter()
+            .rev()
+            .filter(|(addr, _)| *addr < FIRST_OWN)
+            .copied()
+            .collect()
+    }
+
+    proptest! {
+        /// A correct transaction of each length is accepted. One more output to a stranger is
+        /// refused at each position.
+        #[test]
+        fn each_output_of_a_long_transaction_is_checked(
+            outputs in arb_outputs(),
+            position in any::<prop::sample::Index>(),
+        ) {
+            let payments = payments_of(&outputs);
+            prop_assert_eq!(check(&outputs, &payments), Ok(()));
+
+            let mut changed = outputs;
+            changed.insert(position.index(changed.len() + 1), (STRANGER, 1));
+            prop_assert_eq!(
+                check(&changed, &payments),
+                Err(TransparentOutputError::UnknownAddress(STRANGER)),
+            );
+        }
+
+        /// A payment that a long transaction does not make is refused.
+        #[test]
+        fn each_payment_of_a_long_request_is_checked(
+            outputs in arb_outputs(),
+            position in any::<prop::sample::Index>(),
+        ) {
+            let mut payments = payments_of(&outputs);
+            payments.insert(position.index(payments.len() + 1), (STRANGER, 1));
+            prop_assert_eq!(
+                check(&outputs, &payments),
+                Err(TransparentOutputError::MissingPayment(STRANGER)),
+            );
+        }
+    }
+}

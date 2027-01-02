@@ -74,3 +74,61 @@ pub(crate) fn verify_each_step<Id, Tx, Outputs, Payments, E>(
     }
     Ok(transactions)
 }
+
+#[cfg(test)]
+mod tests {
+    use proptest::prelude::*;
+
+    use super::*;
+
+    /// The proofs examine at most three steps and three payments. These tests examine longer
+    /// proposals.
+    const MAX_LEN: usize = 40;
+
+    proptest! {
+        /// Each step of a long proposal has a list with all of its payments.
+        #[test]
+        fn each_payment_of_a_long_proposal_is_listed(
+            lengths in prop::collection::vec(0..=MAX_LEN, 0..=MAX_LEN),
+        ) {
+            let listed = transparent_payments(lengths.iter().enumerate().map(|(step, length)| {
+                let pools = (0..*length).map(|index| (index, PoolType::Transparent));
+                (pools, move |index| Some((Some(index), Ok(step))))
+            }));
+            let expected = lengths
+                .iter()
+                .enumerate()
+                .map(|(step, length)| (0..*length).map(|index| (step, index)).collect())
+                .collect();
+            prop_assert_eq!(listed, Ok(expected));
+        }
+
+        /// Each transaction of a long proposal is checked and returned. A refusal at each
+        /// position is reported.
+        #[test]
+        fn each_step_of_a_long_proposal_is_verified(
+            length in 1..=MAX_LEN,
+            position in any::<prop::sample::Index>(),
+        ) {
+            let txids = (0..length).collect::<Vec<_>>();
+            let refused = position.index(length);
+            let verify = |refused: Option<usize>| {
+                verify_each_step(
+                    &txids,
+                    txids.clone(),
+                    |txid| Ok(*txid),
+                    |tx| *tx,
+                    |outputs, payments| {
+                        if outputs == payments && Some(outputs) != refused {
+                            Ok(())
+                        } else {
+                            Err(outputs)
+                        }
+                    },
+                )
+            };
+            prop_assert_eq!(verify(None), Ok(txids.clone()));
+            prop_assert_eq!(verify(Some(refused)), Err(StepError::Refused(refused)));
+        }
+    }
+}

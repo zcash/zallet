@@ -59,6 +59,9 @@ Levels:
   active at the target height. Both have unit tests and no proof.
 - SB-1 examines ranges that have a block. For an empty range, `clamp_to_boundary` returns
   `Break` also when no boundary is set.
+- A bounded proof cannot find a loop that stops after the bound. Property tests in
+  `transparent_outputs.rs` and `steps.rs` thus examine lists of up to 40 outputs, payments and
+  steps.
 - TO-1 and TO-2 examine at most three outputs, three payments and two derivation paths. They
   apply to P2PKH and P2SH outputs. `check_pq_outputs` in `payments.rs` checks the post-quantum
   outputs. It has property tests and no proof.
