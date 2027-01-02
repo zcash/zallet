@@ -103,6 +103,13 @@ be considered breaking changes.
 
 ### Fixed
 
+- `z_importkey` with `rescan="yes"` now re-scans when the key is already known to
+  the wallet; previously it scanned nothing. The account's birthday is lowered to
+  `startHeight`, so the rescan reaches blocks below the wallet's previous earliest
+  birthday. This rewinds the **entire wallet** to `startHeight`: the note commitment
+  trees are shared, so every account re-scans from there. The key is stored only
+  together with the rescan: if the chain state at `startHeight` is unavailable or
+  the rewind fails, the call fails and leaves the wallet unchanged.
 - `z_sendmany` can now send from the address of a key imported with
   `z_importkey` (#582). Previously it refused with "Invalid from address, no
   payment source found for address." (-5). It needs no mnemonic in the wallet,
