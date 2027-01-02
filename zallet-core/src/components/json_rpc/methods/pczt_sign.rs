@@ -28,7 +28,7 @@ use crate::{
         json_rpc::{
             payments::{PrivacyPolicy, parse_privacy_policy},
             server::LegacyCode,
-            utils::{ensure_account_level_derivation, wallet_handle},
+            utils::{ensure_account_level_derivation, ensure_wallet_is_unlocked, wallet_handle},
         },
         keystore::KeyStore,
     },
@@ -345,6 +345,9 @@ pub(crate) async fn call(
                 return Err(LegacyCode::WalletUnlockNeeded.with_message(e.to_string()));
             }
             Err(e) if account.is_some() => {
+                // A locked wallet gets here too, because the display text of its error is
+                // longer than the text above. The caller can unlock it, so say that.
+                ensure_wallet_is_unlocked(&keystore).await?;
                 return Err(LegacyCode::Database
                     .with_message(fl!("err-pczt-account-seed", error = e.to_string())));
             }
@@ -497,12 +500,20 @@ mod tests {
         },
         keystore::{
             BackupStatus,
-            testing::{keystore_and_database_with_config, phrase, run_async},
+            testing::{
+                keystore_and_database_with_config, locked_keystore_and_database, phrase, run_async,
+            },
         },
     };
 
     /// The entropy of the mnemonic that the keystore holds.
     const STORED_ENTROPY: [u8; 32] = [7; 32];
+
+    /// The passphrase of a locked test wallet.
+    const PASSPHRASE: &str = "correct horse battery staple";
+
+    /// The time for which a test unlocks the wallet: more than the time of a test.
+    const UNLOCK_SECONDS: u64 = 600;
 
     /// A seed that the keystore does not hold.
     const FOREIGN_SEED: [u8; 32] = [8; 32];
@@ -705,11 +716,23 @@ mod tests {
             let datadir = tempfile::tempdir().unwrap();
             let (keystore, database) =
                 keystore_and_database_with_config(&datadir, None, |_| {}).await;
+            Self::from_parts(datadir, keystore, database).await
+        }
+
+        /// A wallet that needs [`PASSPHRASE`] before it can decrypt its seed.
+        async fn locked() -> Self {
+            let datadir = tempfile::tempdir().unwrap();
+            let (keystore, database) = locked_keystore_and_database(&datadir, PASSPHRASE).await;
+            Self::from_parts(datadir, keystore, database).await
+        }
+
+        async fn from_parts(datadir: TempDir, keystore: KeyStore, database: Database) -> Self {
             let seed_fp = keystore
                 .encrypt_and_store_mnemonic(phrase(STORED_ENTROPY), BackupStatus::Confirmed)
                 .await
                 .unwrap();
-            let seed = keystore.decrypt_seed(&seed_fp).await.unwrap();
+            // A locked keystore cannot decrypt the seed, so it comes from the phrase.
+            let seed = SecretVec::new(phrase(STORED_ENTROPY).to_seed("").to_vec());
             let (account, usk) = create_account(&database, &seed).await;
 
             TestWallet {
@@ -1122,6 +1145,35 @@ mod tests {
                     fl!("err-pczt-account-seed", error = missing.to_string()),
                 )),
             );
+        });
+    }
+
+    /// A locked wallet holds the seed but cannot decrypt it. The caller can repair that, so
+    /// the error is the one that asks for the passphrase.
+    #[test]
+    fn named_account_of_a_locked_wallet_needs_the_passphrase() {
+        run_async(|| async {
+            let wallet = TestWallet::locked().await;
+            let pczt = wallet.pczt(None);
+            let account = uuid_of(wallet.account);
+            let wallet_is_locked = outcome(ensure_wallet_is_unlocked(&wallet.keystore).await)
+                .expect_err("the wallet is locked");
+            assert_eq!(wallet_is_locked.0, LegacyCode::WalletUnlockNeeded as i32);
+
+            let locked = wallet
+                .sign(&pczt, TRANSPARENT_POLICY, account.clone())
+                .await;
+            wallet
+                .keystore
+                .unlock(
+                    age::secrecy::SecretString::from(PASSPHRASE.to_owned()),
+                    UNLOCK_SECONDS,
+                )
+                .await
+                .unwrap();
+            let unlocked = wallet.sign(&pczt, TRANSPARENT_POLICY, account).await;
+
+            assert_eq!((locked, unlocked), (Err(wallet_is_locked), Ok((1, vec![]))),);
         });
     }
 
