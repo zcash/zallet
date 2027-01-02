@@ -1406,8 +1406,8 @@ async fn service_address_request<V: ChainView>(
     request: TransactionsInvolvingAddress,
     view_tip: BlockHeight,
 ) -> Result<(), SyncError> {
-    // The chain view indexes P2PKH and P2SH addresses only. Zallet stores no
-    // post-quantum receivers, so the wallet issues no request for one.
+    // The chain view indexes P2PKH and P2SH addresses only. The wallet also requests the
+    // history of each post-quantum receiver. That request stays queued.
     let receiver = request.address();
     let Some(&address) = receiver.legacy() else {
         return Ok(());

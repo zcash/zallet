@@ -56,6 +56,17 @@ be considered breaking changes.
   rejected by the node" instead of "chain backend error". The inputs of the
   transaction still stay locked until it expires (#942).
 
+- Each account that the wallet derives from a mnemonic phrase now has a
+  post-quantum transparent key (ZIP 333), at key index 0 and in the regular key
+  mode. Zallet makes the key when it creates or recovers the account. An account
+  from an earlier release gets its key at the first `walletpassphrase` call, or
+  after the first start if the wallet has no passphrase. That call takes longer
+  for a wallet with many accounts. If the encryption identity uses an age
+  plugin, the plugin can ask for a PIN or a touch at that time. If Zallet cannot
+  make a key, it logs an error and tries again at the next unlock or start.
+  Zallet does not issue the address of this key yet, and it does not support
+  funds at that address (#1040).
+
 ### Fixed
 
 - The wallet now gets the details of each send that it finds during the recovery

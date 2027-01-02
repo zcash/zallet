@@ -144,6 +144,8 @@ pub(super) mod db;
 mod error;
 pub(crate) use error::KeystoreError;
 
+pub(crate) mod pq;
+
 #[cfg(feature = "zcashd-import")]
 pub(crate) mod zewif;
 
@@ -942,8 +944,10 @@ impl KeyStore {
             })
             .await?;
 
-        let mnemonic = decrypt_string(&identities, &encrypted_mnemonic)
-            .map_err(|e| ErrorKind::Generic.context(e))?;
+        // An age plugin can wait for a PIN or a touch. Other tasks must run in that time.
+        let mnemonic =
+            tokio::task::block_in_place(|| decrypt_string(&identities, &encrypted_mnemonic))
+                .map_err(|e| ErrorKind::Generic.context(e))?;
 
         // The ciphertext is not bound to the fingerprint the row is keyed by, so verify
         // that the decrypted mnemonic reproduces the fingerprint used for the lookup.
@@ -1595,7 +1599,9 @@ pub(crate) mod testing {
     /// age allows, because these tests exercise the lock, not the key stretching.
     const TEST_IDENTITY_SCRYPT_LOG_N: u8 = 1;
 
-    async fn keystore_and_database_with_identity_file(
+    /// Builds a keystore as [`keystore_and_database_with_config`] does. With a `passphrase`,
+    /// it starts locked, as [`locked_keystore_and_database`] describes.
+    pub(crate) async fn keystore_and_database_with_identity_file(
         datadir: &TempDir,
         max_connections: Option<std::num::NonZeroUsize>,
         configure: impl FnOnce(&mut ZalletConfig),

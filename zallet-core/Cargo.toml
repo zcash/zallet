@@ -99,7 +99,7 @@ sapling.workspace = true
 secp256k1.workspace = true
 transparent.workspace = true
 zcash_encoding.workspace = true
-zcash_keys = { workspace = true, features = ["zcashd-compat", "unstable"] }
+zcash_keys = { workspace = true, features = ["pq-transparent", "zcashd-compat", "unstable"] }
 zcash_primitives.workspace = true
 zcash_proofs = { workspace = true, features = ["bundled-prover"] }
 zcash_script.workspace = true
@@ -125,6 +125,8 @@ zcash_client_backend = { workspace = true, features = [
 ] }
 zcash_client_sqlite = { workspace = true, features = [
     "orchard",
+    # Makes the ZIP 333 key at key index 0 of each account that it derives from a seed.
+    "pq-transparent",
     "serde",
     "transparent-inputs",
     # Read legacy account derivation metadata even without wallet import.
