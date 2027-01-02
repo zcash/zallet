@@ -28,6 +28,9 @@ Changes to response:
   number.
 - `z_getaccount` likewise reports `legacy_address_index` instead of
   `zip32_account_index` for these accounts.
+- New `pq_key_mode` field, if the account has a post-quantum transparent key.
+  Its value is `regular` or `high_volume`. `z_getaccount` reports the same
+  field.
 - Changes to the struct within the `addresses` field:
   - All addresses known to the wallet within the account are now included.
   - The `diversifier_index` field is now only present if the address has known

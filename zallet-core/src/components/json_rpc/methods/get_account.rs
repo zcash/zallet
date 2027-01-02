@@ -7,7 +7,7 @@ use zcash_client_sqlite::AccountUuid;
 use crate::components::{
     database::DbConnection,
     json_rpc::{
-        methods::list_accounts::{Address, account_details},
+        methods::list_accounts::{Address, PqKeyMode, account_details},
         server::LegacyCode,
     },
 };
@@ -46,6 +46,15 @@ pub(crate) struct Account {
     #[serde(skip_serializing_if = "Option::is_none")]
     legacy_address_index: Option<u32>,
 
+    /// The key mode of the account's post-quantum transparent keys: `regular` or
+    /// `high_volume`.
+    ///
+    /// A restore of these keys needs the seed, the ZIP 32 account index and this mode.
+    ///
+    /// Omitted if the account has no post-quantum transparent key.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pq_key_mode: Option<PqKeyMode>,
+
     /// The addresses known to the wallet for this account.
     addresses: Vec<Address>,
 }
@@ -64,12 +73,13 @@ pub(crate) fn call(wallet: &DbConnection, account_uuid: String) -> Response {
         wallet,
         account_id,
         true,
-        |name, seedfp, zip32_account_index, legacy_address_index, addresses| Account {
+        |name, seedfp, zip32_account_index, legacy_address_index, pq_key_mode, addresses| Account {
             account_uuid: account_id.expose_uuid().to_string(),
             name,
             seedfp,
             zip32_account_index,
             legacy_address_index,
+            pq_key_mode,
             addresses: addresses.expect("include_addresses is true"),
         },
     )
