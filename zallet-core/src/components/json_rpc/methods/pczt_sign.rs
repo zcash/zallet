@@ -987,12 +987,15 @@ mod tests {
                 .next()
                 .expect("the index is in range");
 
-            for (seed_fp, account_idx) in [
+            for (case, (seed_fp, account_idx)) in [
                 (Some(foreign_seed_fp), None),
                 (None, Some(other_index)),
                 (Some(wallet.hints.seed_fp), None),
                 (None, Some(wallet.hints.account_idx)),
-            ] {
+            ]
+            .into_iter()
+            .enumerate()
+            {
                 let pczt = wallet.pczt_spending(&wallet.usk, seed_fp, account_idx);
                 assert_eq!(
                     (
@@ -1002,7 +1005,7 @@ mod tests {
                             .await,
                     ),
                     (Ok((0, vec![0])), Err(incomplete())),
-                    "seed fingerprint: {seed_fp:?}, account index: {account_idx:?}",
+                    "case {case}",
                 );
             }
         });
