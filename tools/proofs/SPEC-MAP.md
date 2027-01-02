@@ -43,6 +43,10 @@ Levels:
 
 ## Limits
 
+- A bounded proof cannot find a loop that stops after the bound. Property tests in the source
+  files thus examine longer lists, of up to 40 items: the steps in `privacy.rs`, the inputs, the
+  outputs and the steps in `step_pools.rs`, the outputs and the payments in
+  `transparent_outputs.rs`, and the payments and the steps in `steps.rs`.
 - PP-4 and PP-5 examine proposals of at most three steps.
 - PF-1 and SD-1 examine each step with at most three transparent inputs, three notes, two
   payments and two change outputs. The code is generic over the receivers, thus it can only
@@ -59,9 +63,6 @@ Levels:
   active at the target height. Both have unit tests and no proof.
 - SB-1 examines ranges that have a block. For an empty range, `clamp_to_boundary` returns
   `Break` also when no boundary is set.
-- A bounded proof cannot find a loop that stops after the bound. Property tests in
-  `transparent_outputs.rs` and `steps.rs` thus examine lists of up to 40 outputs, payments and
-  steps.
 - TO-1 and TO-2 examine at most three outputs, three payments and two derivation paths. They
   apply to P2PKH and P2SH outputs. `check_pq_outputs` in `payments.rs` checks the post-quantum
   outputs. It has property tests and no proof.
