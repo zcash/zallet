@@ -7,12 +7,13 @@ use schemars::JsonSchema;
 use serde::Serialize;
 use zcash_address::unified;
 #[cfg(zallet_build = "wallet")]
-use zcash_client_backend::data_api::{Account as _, WalletRead};
+use zcash_client_backend::data_api::Account as _;
 use zcash_client_backend::{
-    data_api::WalletWrite,
+    data_api::{WalletRead, WalletWrite},
     keys::{AddressGenerationError, ReceiverRequirement, UnifiedAddressRequest},
 };
 use zcash_client_sqlite::error::SqliteClientError;
+use zcash_protocol::consensus::{BlockHeight, NetworkUpgrade, Parameters};
 
 use crate::components::{
     database::Database,
@@ -53,7 +54,7 @@ pub(crate) struct Address {
 pub(super) const PARAM_ACCOUNT_DESC: &str =
     "Either the UUID or ZIP 32 account index of the account to derive from.";
 pub(super) const PARAM_RECEIVER_TYPES_DESC: &str =
-    "Receiver types to include in the derived address.";
+    "Receiver types to include in the derived address. \"sapling\" is rejected from NU8 (ZIP 219).";
 pub(super) const PARAM_DIVERSIFIER_INDEX_DESC: &str = "A specific diversifier index to derive at.";
 
 pub(crate) async fn call(
@@ -101,67 +102,18 @@ pub(crate) async fn call(
         }
     }
 
-    let (receiver_types, request) = match receiver_types {
-        Some(receiver_types) if !receiver_types.is_empty() => {
-            let mut orchard = ReceiverRequirement::Omit;
-            let mut sapling = ReceiverRequirement::Omit;
-            let mut p2pkh = ReceiverRequirement::Omit;
-            let mut invalid_receivers = vec![];
-            for receiver_type in &receiver_types {
-                match receiver_type.as_str() {
-                    "orchard" => orchard = ReceiverRequirement::Require,
-                    "sapling" => sapling = ReceiverRequirement::Require,
-                    "p2sh" => {
-                        return Err(LegacyCode::Wallet.with_static(
-                            "Error: P2SH addresses can not be created using this RPC method.",
-                        ));
-                    }
-                    "p2pkh" => p2pkh = ReceiverRequirement::Require,
-                    _ => invalid_receivers.push(receiver_type),
-                }
-            }
-
-            if invalid_receivers.is_empty() {
-                UnifiedAddressRequest::custom(orchard, sapling, p2pkh)
-                    .map(|request| (receiver_types, request))
-                    .map_err(|_| {
-                        LegacyCode::InvalidParameter.with_static(
-                            "Error: cannot generate an address containing no shielded receivers.",
-                        )
-                    })
-            } else {
-                Err(LegacyCode::InvalidParameter.with_message(format!(
-                    "{:?} {}. Arguments must be “p2pkh”, “sapling”, or “orchard”",
-                    // TODO: Format nicely (matching zcashd).
-                    invalid_receivers,
-                    if invalid_receivers.len() == 1 {
-                        "is an invalid receiver type"
-                    } else {
-                        "are invalid receiver types"
-                    }
-                )))
-            }
-        }
-        _ => {
-            // zcashd default is the best and second-best shielded receiver types, and the
-            // transparent (P2PKH) receiver type. That currently corresponds to all possible
-            // receiver types.
-            let request = UnifiedAddressRequest::unsafe_custom(
-                ReceiverRequirement::Require,
-                ReceiverRequirement::Require,
-                ReceiverRequirement::Require,
-            );
-            Ok((
-                vec!["orchard".into(), "sapling".into(), "p2pkh".into()],
-                request,
-            ))
-        }
-    }?;
-
     let diversifier_index = diversifier_index.map(parse_diversifier_index).transpose()?;
 
     // The checks above are complete; reacquire a connection to derive the address.
     let mut wallet = wallet_handle(wallet).await?;
+
+    // An unknown chain tip is treated as before NU8.
+    let next_height = wallet
+        .as_ref()
+        .chain_height()
+        .map_err(|e| LegacyCode::Database.with_message(e.to_string()))?
+        .map(|tip| tip + 1);
+    let (receiver_types, request) = receiver_set(wallet.params(), next_height, receiver_types)?;
 
     let (address, diversifier_index) = if let Some(diversifier_index) = diversifier_index {
         match wallet
@@ -200,6 +152,85 @@ pub(crate) async fn call(
         receiver_types,
         address: encode_unified_address(&address, wallet.params()),
     })
+}
+
+/// Chooses the receivers of the address to derive, as their names and the matching request.
+///
+/// From NU8 activation, ZIP 219 says wallets should not create Unified Addresses with a
+/// Sapling receiver.
+fn receiver_set(
+    params: &impl Parameters,
+    next_height: Option<BlockHeight>,
+    receiver_types: Option<Vec<String>>,
+) -> RpcResult<(Vec<String>, UnifiedAddressRequest)> {
+    let nu8_active =
+        next_height.is_some_and(|height| params.is_nu_active(NetworkUpgrade::Nu8, height));
+
+    match receiver_types {
+        Some(receiver_types) if !receiver_types.is_empty() => {
+            let mut orchard = ReceiverRequirement::Omit;
+            let mut sapling = ReceiverRequirement::Omit;
+            let mut p2pkh = ReceiverRequirement::Omit;
+            let mut invalid_receivers = vec![];
+            for receiver_type in &receiver_types {
+                match receiver_type.as_str() {
+                    "orchard" => orchard = ReceiverRequirement::Require,
+                    "sapling" if nu8_active => {
+                        return Err(LegacyCode::InvalidParameter.with_static(
+                            "Error: ZIP 219 does not allow new addresses with a Sapling receiver from NU8.",
+                        ));
+                    }
+                    "sapling" => sapling = ReceiverRequirement::Require,
+                    "p2sh" => {
+                        return Err(LegacyCode::Wallet.with_static(
+                            "Error: P2SH addresses can not be created using this RPC method.",
+                        ));
+                    }
+                    "p2pkh" => p2pkh = ReceiverRequirement::Require,
+                    _ => invalid_receivers.push(receiver_type),
+                }
+            }
+
+            if invalid_receivers.is_empty() {
+                UnifiedAddressRequest::custom(orchard, sapling, p2pkh)
+                    .map(|request| (receiver_types, request))
+                    .map_err(|_| {
+                        LegacyCode::InvalidParameter.with_static(
+                            "Error: cannot generate an address containing no shielded receivers.",
+                        )
+                    })
+            } else {
+                Err(LegacyCode::InvalidParameter.with_message(format!(
+                    "{:?} {}. Arguments must be “p2pkh”, “sapling”, or “orchard”",
+                    // TODO: Format nicely (matching zcashd).
+                    invalid_receivers,
+                    if invalid_receivers.len() == 1 {
+                        "is an invalid receiver type"
+                    } else {
+                        "are invalid receiver types"
+                    }
+                )))
+            }
+        }
+        _ => {
+            // zcashd default is the best and second-best shielded receiver types, and the
+            // transparent (P2PKH) receiver type. From NU8, Sapling is left out.
+            let (sapling, names): (_, &[&str]) = if nu8_active {
+                (ReceiverRequirement::Omit, &["orchard", "p2pkh"])
+            } else {
+                (
+                    ReceiverRequirement::Require,
+                    &["orchard", "sapling", "p2pkh"],
+                )
+            };
+            let request = UnifiedAddressRequest::unsafe_custom(
+                ReceiverRequirement::Require,
+                sapling,
+                ReceiverRequirement::Require,
+            );
+            Ok((names.iter().map(|name| name.to_string()).collect(), request))
+        }
+    }
 }
 
 fn map_address_generation_error(
@@ -281,5 +312,123 @@ fn map_sqlite_error(e: SqliteClientError, account: &JsonValue) -> ErrorObjectOwn
             ))
         }
         _ => LegacyCode::Database.with_message(e.to_string()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use zcash_protocol::{
+        consensus::{BlockHeight, NetworkUpgrade},
+        local_consensus::LocalNetwork,
+    };
+
+    use super::receiver_set;
+
+    const NU8: u32 = 100;
+
+    fn network() -> LocalNetwork {
+        LocalNetwork::new(&[
+            (NetworkUpgrade::Nu7, BlockHeight::from_u32(1)),
+            (NetworkUpgrade::Nu8, BlockHeight::from_u32(NU8)),
+        ])
+        .unwrap()
+    }
+
+    fn names(height: u32, requested: Option<&[&str]>) -> Option<Vec<String>> {
+        let requested = requested.map(|r| r.iter().map(|s| s.to_string()).collect());
+        receiver_set(&network(), Some(BlockHeight::from_u32(height)), requested)
+            .ok()
+            .map(|(names, _)| names)
+    }
+
+    #[test]
+    fn default_receivers_drop_sapling_at_nu8() {
+        assert_eq!(
+            names(NU8 - 1, None).unwrap(),
+            ["orchard", "sapling", "p2pkh"]
+        );
+        assert_eq!(names(NU8, None).unwrap(), ["orchard", "p2pkh"]);
+        assert_eq!(names(NU8, Some(&[])).unwrap(), ["orchard", "p2pkh"]);
+    }
+
+    #[test]
+    fn explicit_sapling_is_rejected_from_nu8() {
+        assert!(names(NU8 - 1, Some(&["sapling"])).is_some());
+        assert!(names(NU8, Some(&["sapling"])).is_none());
+        assert!(names(NU8, Some(&["orchard", "sapling"])).is_none());
+        assert!(names(NU8, Some(&["orchard"])).is_some());
+    }
+
+    #[test]
+    fn unknown_chain_tip_is_treated_as_before_nu8() {
+        let (names, _) = receiver_set(&network(), None, None).unwrap();
+        assert_eq!(names, ["orchard", "sapling", "p2pkh"]);
+    }
+
+    #[cfg(zallet_build = "wallet")]
+    #[test]
+    fn call_applies_the_rules_of_the_next_block() {
+        use secrecy::SecretVec;
+        use zcash_client_backend::data_api::{AccountBirthday, WalletWrite, chain::ChainState};
+        use zcash_primitives::block::BlockHash;
+        use zcash_protocol::consensus::{BranchId, H0, NetworkType};
+
+        use crate::components::keystore::testing::{keystore_and_database_with_config, run_async};
+
+        let datadir = tempfile::tempdir().unwrap();
+
+        run_async(|| async {
+            let (keystore, database) =
+                keystore_and_database_with_config(&datadir, None, |config| {
+                    config.consensus.network = NetworkType::Regtest;
+                    config.consensus.regtest_nuparams = [(BranchId::Nu7, 1), (BranchId::Nu8, NU8)]
+                        .map(|(branch, height)| {
+                            format!("{:08x}:{height}", u32::from(branch))
+                                .try_into()
+                                .unwrap()
+                        })
+                        .to_vec();
+                    config.keystore.require_backup = Some(false);
+                })
+                .await;
+
+            let account = database
+                .handle()
+                .await
+                .unwrap()
+                .create_account(
+                    "test",
+                    &SecretVec::new(vec![0; 32]),
+                    &AccountBirthday::from_parts(ChainState::empty(H0, BlockHash([0; 32])), None),
+                    None,
+                )
+                .unwrap()
+                .0
+                .expose_uuid()
+                .to_string();
+
+            for (tip, expected) in [
+                (NU8 - 2, &["orchard", "sapling", "p2pkh"][..]),
+                (NU8 - 1, &["orchard", "p2pkh"][..]),
+            ] {
+                database
+                    .handle()
+                    .await
+                    .unwrap()
+                    .update_chain_tip(BlockHeight::from_u32(tip))
+                    .unwrap();
+
+                let address = super::call(
+                    &database,
+                    keystore.clone(),
+                    account.clone().into(),
+                    None,
+                    None,
+                )
+                .await
+                .unwrap();
+                assert_eq!(address.receiver_types, expected, "tip {tip}");
+            }
+        });
     }
 }
