@@ -909,6 +909,16 @@ pub(super) fn get_account_for_address(
     wallet: &DbConnection,
     address: &Address,
 ) -> RpcResult<Account> {
+    // The wallet stores a post-quantum receiver for each account, but Zallet does not issue
+    // its address or spend from it. Such an address is not a payment source.
+    if let Address::Unified(ua) = address
+        && only_pq_receiver_payable(ua)
+    {
+        return Err(
+            LegacyCode::InvalidAddressOrKey.with_message(fl!("err-from-address-no-payment-source"))
+        );
+    }
+
     // A bare transparent address is generally not a wallet address in its own right: it is
     // a *receiver* of one of the account's unified addresses, so it never compares equal to
     // any `AddressInfo` in the scan below (those hold the whole UA). `find_account_for_address`

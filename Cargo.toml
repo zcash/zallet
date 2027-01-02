@@ -177,3 +177,9 @@ tonic = "0.14"
 
 [profile.release]
 debug = "line-tables-only"
+
+# The hashes of one post-quantum key take more than a second without optimization. Most wallet
+# tests create an account, and each new account has such a key.
+[profile.dev.package]
+blake2.opt-level = 3
+zpq-blake2-160.opt-level = 3

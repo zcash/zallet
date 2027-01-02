@@ -26,28 +26,38 @@ use std::sync::{
 };
 use std::time::Duration;
 
-use jsonrpsee::core::JsonValue;
+use jsonrpsee::core::{JsonValue, RpcResult};
 use tempfile::TempDir;
+use transparent::bundle::pq::PqKeyIndex;
 use zcash_client_backend::{
-    data_api::{AccountBirthday, BlockMetadata, WalletRead, WalletWrite, chain::ChainState},
+    data_api::{
+        Account as _, AccountBirthday, BlockMetadata, WalletRead, WalletWrite, chain::ChainState,
+    },
     proto::compact_formats::CompactBlock,
     scanning::{ScanningKeys, SpendIdentifiers, scan_block},
 };
 use zcash_client_sqlite::AccountUuid;
-use zcash_keys::encoding::{AddressCodec, encode_extended_spending_key, encode_payment_address};
+use zcash_keys::{
+    address::{Address, UnifiedAddress},
+    encoding::{AddressCodec, encode_extended_spending_key, encode_payment_address},
+    keys::{ReceiverRequirement::Require, UnifiedAddressRequest},
+};
 use zcash_primitives::block::BlockHash;
 use zcash_protocol::consensus::{BlockHeight, NetworkUpgrade, Parameters};
+use zip32::AccountId;
 
 use super::{
-    get_address_for_account, get_new_account, import_key, recover_accounts, sign_message,
-    z_export_viewing_key, z_get_balance_for_account,
+    get_account, get_address_for_account, get_balances, get_new_account, import_key, list_accounts,
+    list_addresses, list_transactions, list_unspent, recover_accounts, sign_message,
+    z_export_viewing_key, z_get_balance_for_account, z_get_total_balance,
 };
 use crate::components::{
     chain::{MockChain, TreeStateHook},
     database::Database,
-    json_rpc::server::LegacyCode,
+    json_rpc::{payments::get_account_for_address, server::LegacyCode},
     keystore::{
         BackupStatus, KeyStore,
+        pq::testing::{assert_has_first_pq_key, remove_pq_keys, stored_pq_receivers},
         testing::{keystore_and_database_with_config, phrase, run_async},
     },
     sync::WalletSync,
@@ -659,5 +669,179 @@ fn z_importkey_completes_on_a_saturated_pool() {
             .get_account_ids()
             .expect("lists accounts");
         assert_eq!(account_ids.len(), 1);
+    });
+}
+
+/// An account from `z_getnewaccount` and an account from `z_recoveraccounts` have the ZIP 333
+/// key at key index 0. An account from before these keys gets it from the keystore.
+#[test]
+fn new_recovered_and_old_accounts_have_a_post_quantum_key() {
+    /// The ZIP 32 account index of the recovered account.
+    const RECOVERED_INDEX: u32 = 5;
+
+    let datadir = tempfile::tempdir().unwrap();
+
+    run_async(|| async {
+        let (keystore, db, old) = wallet_with_account(&datadir).await;
+        remove_pq_keys(&db).await;
+        let seed_fp = *keystore
+            .list_seed_fingerprints()
+            .await
+            .unwrap()
+            .iter()
+            .next()
+            .expect("the wallet has one seed");
+        let seed = keystore.decrypt_seed(&seed_fp).await.unwrap();
+
+        completes(keystore.make_missing_pq_keys()).await;
+        assert_eq!(stored_pq_receivers(&db).await, 1);
+        assert_has_first_pq_key(&db, old, &seed, AccountId::ZERO).await;
+
+        let chain = MockChain::reporting(Vec::new(), 0);
+        let (decryptor, _engine) = WalletSync::build_decryptor();
+        completes(get_new_account::call(
+            &db,
+            &keystore,
+            chain.clone(),
+            &decryptor,
+            "new",
+            None,
+        ))
+        .await
+        .expect("creates the account");
+        let recovered = format!(
+            r#"[{{"name": "recovered", "seedfp": "{seed_fp}", "zip32_account_index": {RECOVERED_INDEX}, "birthday_height": 0}}]"#,
+        );
+        completes(recover_accounts::call(
+            &db,
+            &keystore,
+            chain,
+            &decryptor,
+            serde_json::from_str(&recovered).unwrap(),
+        ))
+        .await
+        .expect("recovers the account");
+
+        let accounts = {
+            let wallet = db.handle().await.unwrap();
+            let ids = wallet.get_account_ids().unwrap();
+            ids.into_iter()
+                .map(|id| {
+                    let account = wallet.get_account(id).unwrap().unwrap();
+                    let derivation = account.source().key_derivation().unwrap();
+                    (id, derivation.account_index())
+                })
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(accounts.len(), 3);
+        assert_eq!(stored_pq_receivers(&db).await, accounts.len());
+        for (account, zip32_index) in accounts {
+            assert_has_first_pq_key(&db, account, &seed, zip32_index).await;
+        }
+    });
+}
+
+/// Zallet stores the post-quantum receiver of an account, but does not issue its address.
+/// Each RPC that reads the receivers, addresses or funds of an account must give the same
+/// response with the receiver as without it. None may accept the address as the wallet's own.
+#[test]
+fn a_stored_post_quantum_receiver_changes_no_rpc() {
+    fn response<T: serde::Serialize>(result: RpcResult<T>) -> Result<JsonValue, (i32, String)> {
+        result
+            .map(|response| serde_json::to_value(response).unwrap())
+            .map_err(|e| (e.code(), e.message().to_owned()))
+    }
+
+    let datadir = tempfile::tempdir().unwrap();
+
+    run_async(|| async {
+        let (keystore, db, account) = wallet_with_account(&datadir).await;
+        // The balance methods need a scanned block.
+        scan_empty_block(&db, recorded_tip(db.params())).await;
+        let pq_address = {
+            let receiver = db
+                .handle()
+                .await
+                .unwrap()
+                .get_pq_receiver_for_index(account, PqKeyIndex::ZERO)
+                .unwrap()
+                .expect("a new account has the receiver");
+            UnifiedAddress::from_pq_p2sh_receiver(None, receiver, None, None).encode(db.params())
+        };
+        let uuid = account.expose_uuid().to_string();
+        // The RPC requires each receiver, and a Sapling key has no receiver at some indices.
+        let (_, diversifier_index) = {
+            let wallet = db.handle().await.unwrap();
+            let account = wallet.get_account(account).unwrap().unwrap();
+            let ufvk = account.ufvk().expect("a derived account has a viewing key");
+            ufvk.default_address(UnifiedAddressRequest::unsafe_custom(
+                Require, Require, Require,
+            ))
+            .unwrap()
+        };
+
+        #[expect(
+            clippy::await_holding_invalid_type,
+            reason = "`list_transactions` takes a connection and acquires no other one"
+        )]
+        let responses = async || {
+            let mut responses = vec![];
+            // This exposes the address at the index, so it is first.
+            responses.push(response(
+                get_address_for_account::call(
+                    &db,
+                    keystore.clone(),
+                    JsonValue::String(uuid.clone()),
+                    None,
+                    Some(diversifier_index.into()),
+                )
+                .await,
+            ));
+            {
+                let handle = db.handle().await.unwrap();
+                let wallet = handle.as_ref();
+                responses.extend([
+                    response(list_addresses::call(wallet)),
+                    response(list_accounts::call(wallet, Some(true))),
+                    response(get_account::call(wallet, uuid.clone())),
+                    response(list_unspent::call(wallet, Some(0), None, None, None, None)),
+                    response(get_balances::call(wallet, None)),
+                    response(z_get_total_balance::call(wallet, None, Some(true))),
+                ]);
+            }
+            responses.push(response(
+                z_get_balance_for_account::call(
+                    &db,
+                    &keystore,
+                    JsonValue::String(uuid.clone()),
+                    None,
+                )
+                .await,
+            ));
+            responses.push({
+                let handle = db.handle().await.unwrap();
+                let wallet = handle.as_ref();
+                response(list_transactions::call(wallet, None, None, None, None, None).await)
+            });
+            for response in &responses {
+                assert!(response.is_ok(), "{response:?}");
+            }
+            responses.push(response(
+                z_export_viewing_key::call(&db, &keystore, &pq_address, None).await,
+            ));
+            responses.push(response({
+                let address = Address::decode(db.params(), &pq_address).unwrap();
+                get_account_for_address(db.handle().await.unwrap().as_ref(), &address)
+                    .map(|account| account.id().expose_uuid().to_string())
+            }));
+            responses
+        };
+
+        assert_eq!(stored_pq_receivers(&db).await, 1);
+        let with_receiver = responses().await;
+        remove_pq_keys(&db).await;
+        let without_receiver = responses().await;
+
+        assert_eq!(with_receiver, without_receiver);
     });
 }

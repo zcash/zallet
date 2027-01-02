@@ -20,7 +20,7 @@ use crate::{
 };
 
 #[cfg(zallet_build = "wallet")]
-use crate::components::keystore::KeyStore;
+use crate::{components::keystore::KeyStore, task::AbortOnDrop};
 
 /// Owns cancellation for every task spawned by `zallet start`.
 struct StartupTaskOwner {
@@ -190,7 +190,7 @@ impl StartCmd {
             config,
             db.clone(),
             #[cfg(zallet_build = "wallet")]
-            keystore,
+            keystore.clone(),
             chain.clone(),
             #[cfg(zallet_build = "wallet")]
             decryptor_handle.clone(),
@@ -198,6 +198,10 @@ impl StartCmd {
         )
         .await?;
         task_owner.include(&rpc_task_handle);
+
+        // An age plugin can wait for a PIN or a touch, so the start must not wait for this.
+        #[cfg(zallet_build = "wallet")]
+        let _pq_key_task = AbortOnDrop::spawn(async move { keystore.make_missing_pq_keys().await });
 
         // Start the wallet sync process.
         let (
@@ -332,6 +336,24 @@ mod tests {
         }
     }
 
+    /// A factory whose backend is compatible and holds the wallet sync at its first request.
+    #[cfg(zallet_build = "wallet")]
+    struct HeldSyncFactory;
+
+    #[cfg(zallet_build = "wallet")]
+    impl ChainFactory for HeldSyncFactory {
+        type Chain = MockChain;
+
+        const NAME: &'static str = "held-sync";
+
+        async fn build(&self, _config: &ZalletConfig) -> Result<(Self::Chain, TaskHandle), Error> {
+            Ok((
+                MockChain::reporting(Vec::new(), 0).hold_sync(),
+                tokio::spawn(std::future::pending()),
+            ))
+        }
+    }
+
     impl ChainFactory for AdmissionRejectingFactory {
         type Chain = MockChain;
 
@@ -459,6 +481,61 @@ mod tests {
             !config.wallet_db_path().exists(),
             "consensus rejection must happen before wallet initialization",
         );
+    }
+
+    /// A start makes the post-quantum key of an account that has none.
+    #[cfg(zallet_build = "wallet")]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_start_makes_the_missing_post_quantum_keys() {
+        use secrecy::SecretVec;
+        use zcash_client_backend::data_api::{AccountBirthday, WalletWrite, chain::ChainState};
+        use zcash_primitives::block::BlockHash;
+        use zcash_protocol::consensus::H0;
+
+        use crate::components::keystore::{
+            BackupStatus,
+            pq::testing::{remove_pq_keys, stored_pq_receivers},
+            testing::{keystore_and_database_with_config, phrase},
+        };
+
+        /// The time between two reads of the wallet.
+        const POLL_INTERVAL: Duration = Duration::from_millis(20);
+        /// The time after which the test fails. One key takes much less time.
+        const KEY_DEADLINE: Duration = Duration::from_secs(60);
+
+        let datadir = tempfile::tempdir().expect("creates temporary data directory");
+        let mut config = ZalletConfig::default();
+        let (keystore, db) = keystore_and_database_with_config(&datadir, None, |wallet_config| {
+            config = wallet_config.clone();
+        })
+        .await;
+        let mnemonic = phrase([1; 32]);
+        let seed = SecretVec::new(mnemonic.to_seed("").to_vec());
+        keystore
+            .encrypt_and_store_mnemonic(mnemonic, BackupStatus::Confirmed)
+            .await
+            .expect("stores the mnemonic");
+        let birthday = AccountBirthday::from_parts(ChainState::empty(H0, BlockHash([0; 32])), None);
+        db.handle()
+            .await
+            .expect("opens the wallet")
+            .create_account("", &seed, &birthday, None)
+            .expect("creates an account");
+        remove_pq_keys(&db).await;
+
+        let key_is_stored = async {
+            while stored_pq_receivers(&db).await == 0 {
+                tokio::time::sleep(POLL_INTERVAL).await;
+            }
+        };
+        tokio::select! {
+            result = StartCmd::run_with_config(&config, &HeldSyncFactory) => {
+                panic!("the start ended: {result:?}");
+            }
+            result = tokio::time::timeout(KEY_DEADLINE, key_is_stored) => {
+                result.expect("the start makes the key");
+            }
+        }
     }
 
     #[tokio::test(flavor = "multi_thread")]

@@ -144,6 +144,8 @@ pub(super) mod db;
 mod error;
 pub(crate) use error::KeystoreError;
 
+pub(crate) mod pq;
+
 #[cfg(feature = "zcashd-import")]
 pub(crate) mod zewif;
 
@@ -1595,7 +1597,9 @@ pub(crate) mod testing {
     /// age allows, because these tests exercise the lock, not the key stretching.
     const TEST_IDENTITY_SCRYPT_LOG_N: u8 = 1;
 
-    async fn keystore_and_database_with_identity_file(
+    /// Builds a keystore as [`keystore_and_database_with_config`] does. With a `passphrase`,
+    /// it starts locked, as [`locked_keystore_and_database`] describes.
+    pub(crate) async fn keystore_and_database_with_identity_file(
         datadir: &TempDir,
         max_connections: Option<std::num::NonZeroUsize>,
         configure: impl FnOnce(&mut ZalletConfig),

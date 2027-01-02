@@ -1715,6 +1715,7 @@ mod tests {
         tip: Arc<AtomicU32>,
         before_tree_state: Option<TreeStateHook>,
         transaction: Option<Vec<u8>>,
+        holds_sync: bool,
         #[cfg(not(feature = "spend-index"))]
         missing_address_history_transaction: Option<TxId>,
     }
@@ -1727,9 +1728,16 @@ mod tests {
                 tip: Arc::new(AtomicU32::new(tip)),
                 before_tree_state: None,
                 transaction: None,
+                holds_sync: false,
                 #[cfg(not(feature = "spend-index"))]
                 missing_address_history_transaction: None,
             }
+        }
+
+        /// Never answers the first request of the wallet sync, so that a start does not end.
+        pub(crate) fn hold_sync(mut self) -> Self {
+            self.holds_sync = true;
+            self
         }
 
         /// Serves the transaction with these raw bytes, which must be of a version before
@@ -1780,6 +1788,9 @@ mod tests {
         async fn get_sapling_subtree_roots(
             &self,
         ) -> Result<Vec<CommitmentTreeRoot<sapling::Node>>, ChainError> {
+            if self.holds_sync {
+                std::future::pending::<()>().await;
+            }
             Err(ChainError::backend(
                 "mock chain does not serve wallet subtree roots",
             ))
