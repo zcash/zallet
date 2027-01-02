@@ -39,7 +39,7 @@ jobs:
           - name: Proofs (code to spec, amounts)
             run: tools/proofs/mutants.py fixed_point.rs
           - name: Proofs (code to spec, transparent outputs)
-            run: tools/proofs/mutants.py transparent_outputs.rs
+            run: tools/proofs/mutants.py transparent_outputs.rs steps.rs
           - name: Proofs (code to spec, policies)
             run: tools/proofs/mutants.py privacy.rs step_pools.rs dust.rs action_limit.rs boundary.rs
     steps:
