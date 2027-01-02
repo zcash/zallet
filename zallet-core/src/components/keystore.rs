@@ -944,8 +944,10 @@ impl KeyStore {
             })
             .await?;
 
-        let mnemonic = decrypt_string(&identities, &encrypted_mnemonic)
-            .map_err(|e| ErrorKind::Generic.context(e))?;
+        // An age plugin can wait for a PIN or a touch. Other tasks must run in that time.
+        let mnemonic =
+            tokio::task::block_in_place(|| decrypt_string(&identities, &encrypted_mnemonic))
+                .map_err(|e| ErrorKind::Generic.context(e))?;
 
         // The ciphertext is not bound to the fingerprint the row is keyed by, so verify
         // that the decrypted mnemonic reproduces the fingerprint used for the lookup.

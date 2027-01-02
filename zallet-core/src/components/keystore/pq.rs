@@ -27,12 +27,6 @@ use crate::error::{Error, ErrorKind};
 /// The key mode of each key that Zallet makes. Zallet supports the regular mode only.
 const KEY_MODE: KeyMode = KeyMode::Regular;
 
-/// The number of accounts whose keys are stored in one database transaction.
-///
-/// A relock, an RPC timeout or a shutdown can stop [`KeyStore::make_missing_pq_keys`] early.
-/// The next call then continues after the last stored batch.
-const KEY_BATCH_SIZE: usize = 100;
-
 impl KeyStore {
     /// Makes the key at key index 0 of each account that has none.
     ///
@@ -115,7 +109,9 @@ impl KeyStore {
     /// Makes the keys of `accounts`, which `seed` derives. Returns the number of keys that
     /// this call stored.
     ///
-    /// This starts no batch after the keystore is locked. The next unlock continues.
+    /// Each key is stored soon after its derivation. A relock, an RPC timeout or a shutdown can
+    /// thus stop the work at any time, and the next call continues. After a relock, this starts
+    /// at most one more derivation for each CPU core.
     async fn make_pq_keys(
         &self,
         seed: SecretVec<u8>,
@@ -124,9 +120,9 @@ impl KeyStore {
         let signer = SeedPqSigner::new(seed).map_err(|e| ErrorKind::Generic.context(e))?;
         let signer = Arc::new(signer);
         let network = self.db.params().network_type();
-        let parallelism = thread::available_parallelism().map_or(1, NonZeroUsize::get);
+        let parallelism = max_parallel_derivations();
 
-        let mut batches = stream::iter(accounts)
+        let mut derived_keys = stream::iter(accounts)
             .map(|(account, zip32_index)| {
                 let signer = signer.clone();
                 let origin = PqKeyOrigin::zip333(
@@ -141,18 +137,17 @@ impl KeyStore {
                     signer.public_key(&origin).map(|key| (account, key))
                 })
             })
-            .buffered(parallelism)
-            .chunks(KEY_BATCH_SIZE);
+            .buffer_unordered(parallelism)
+            .ready_chunks(parallelism);
 
         let mut made = 0;
         while !self.is_locked().await
-            && let Some(batch) = batches.next().await
+            && let Some(derived) = derived_keys.next().await
         {
-            let keys = batch
+            let keys = derived
                 .into_iter()
-                .map(|derived| {
-                    derived
-                        .map_err(|e| ErrorKind::Generic.context(e))?
+                .map(|key| {
+                    key.map_err(|e| ErrorKind::Generic.context(e))?
                         .map_err(|e| ErrorKind::Generic.context(e))
                 })
                 .collect::<Result<Vec<_>, _>>()?;
@@ -190,6 +185,11 @@ impl KeyStore {
         }
         Ok(made)
     }
+}
+
+/// Returns the largest number of keys that are derived at the same time: one for each CPU core.
+fn max_parallel_derivations() -> usize {
+    thread::available_parallelism().map_or(1, NonZeroUsize::get)
 }
 
 /// Returns whether the wallet requests the receiver at key index 0 of `account`.
@@ -293,6 +293,7 @@ pub(crate) mod testing {
 mod tests {
     use std::collections::{BTreeMap, BTreeSet};
     use std::num::NonZeroUsize;
+    use std::pin::pin;
 
     use age::secrecy::SecretString;
     use proptest::prelude::*;
@@ -318,15 +319,17 @@ mod tests {
     };
     use zip32::{AccountId, fingerprint::SeedFingerprint};
 
-    use super::testing::{
-        address_rows, assert_has_first_pq_key, remove_pq_keys, stored_pq_receivers,
+    use super::{
+        max_parallel_derivations,
+        testing::{address_rows, assert_has_first_pq_key, remove_pq_keys, stored_pq_receivers},
     };
     use crate::components::{
         database::Database,
         keystore::{
             BackupStatus, KeyStore,
             testing::{
-                keystore_and_database_with_config, locked_keystore_and_database, phrase, run_async,
+                keystore_and_database_with_config, keystore_and_database_with_identity_file,
+                locked_keystore_and_database, phrase, run_async,
             },
         },
     };
@@ -337,6 +340,12 @@ mod tests {
 
     /// The largest number of accounts in a case of the property.
     const MAX_ACCOUNTS: usize = 3;
+
+    /// The passphrase of a keystore that starts locked.
+    const PASSPHRASE: &str = "passphrase";
+
+    /// The time in seconds until the relock. It is longer than a test.
+    const UNLOCK_SECONDS: u64 = 3600;
 
     /// Each ZIP 32 account index is less than this value.
     const ZIP32_ACCOUNT_END: u32 = 1 << 31;
@@ -461,10 +470,6 @@ mod tests {
     /// A locked keystore must not try to make a key. After an unlock, the account is pending.
     #[test]
     fn a_locked_keystore_has_no_pending_account() {
-        const PASSPHRASE: &str = "passphrase";
-        /// The time in seconds until the relock. It is longer than the test.
-        const UNLOCK_SECONDS: u64 = 3600;
-
         let datadir = tempdir().unwrap();
         run_async(|| async {
             let (keystore, db) = locked_keystore_and_database(&datadir, PASSPHRASE).await;
@@ -488,19 +493,46 @@ mod tests {
         });
     }
 
-    /// A relock can occur while a call makes keys. The call must then stop.
+    /// A relock can occur while a call makes keys. The call must then start no more work.
     #[test]
-    fn a_lock_stops_the_derivation() {
+    #[expect(
+        clippy::await_holding_invalid_type,
+        reason = "the test holds the only connection on purpose, and drops it before it awaits \
+                  the call"
+    )]
+    fn a_relock_stops_the_work() {
         let datadir = tempdir().unwrap();
         run_async(|| async {
-            let (keystore, db) = locked_keystore_and_database(&datadir, "passphrase").await;
-            let seed = SecretVec::new(vec![1; 32]);
-            let account = create_account(&db, &seed).await;
+            let (keystore, db) = keystore_and_database_with_identity_file(
+                &datadir,
+                Some(NonZeroUsize::MIN),
+                |_| {},
+                Some(PASSPHRASE),
+            )
+            .await;
+            keystore
+                .unlock(SecretString::from(PASSPHRASE.to_owned()), UNLOCK_SECONDS)
+                .await
+                .unwrap();
+            let in_flight = max_parallel_derivations();
+            let mut accounts = vec![];
+            for index in 0..=u32::try_from(in_flight).unwrap() {
+                let seed = SecretVec::new(vec![1; 32]);
+                accounts.push((create_account(&db, &seed).await, zip32(index)));
+            }
             remove_pq_keys(&db).await;
 
-            let made = keystore.make_pq_keys(seed, vec![(account, zip32(0))]).await;
-            assert_eq!(made.unwrap(), 0);
-            assert_eq!(stored_pq_receivers(&db).await, 0);
+            // The first poll passes the lock check and starts the first derivations. The call
+            // stores no key yet, because the test holds the one connection of the pool.
+            let connection = db.handle().await.unwrap();
+            let mut call = pin!(keystore.make_pq_keys(SecretVec::new(vec![1; 32]), accounts));
+            assert!(futures::poll!(&mut call).is_pending());
+            keystore.lock().await;
+            drop(connection);
+
+            let made = call.await.unwrap();
+            assert!((1..=in_flight).contains(&made), "{made} keys were made");
+            assert_eq!(stored_pq_receivers(&db).await, made);
         });
     }
 
@@ -524,7 +556,12 @@ mod tests {
             .await;
 
             keystore.make_missing_pq_keys().await;
-            assert_eq!(stored_pq_receivers(&db).await, 0);
+            let receiver = db
+                .handle()
+                .await
+                .unwrap()
+                .get_pq_receiver_for_index(second, PqKeyIndex::ZERO);
+            assert_eq!(receiver.unwrap(), None);
 
             execute(&db, "DROP TRIGGER fault").await;
             keystore.make_missing_pq_keys().await;
