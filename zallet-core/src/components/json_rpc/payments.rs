@@ -3245,6 +3245,40 @@ mod proposal_policy_tests {
         );
     }
 
+    /// Each payment of a step is read, not only the first one: a transparent payment after a
+    /// Sapling payment still reveals its recipient.
+    #[test]
+    fn each_payment_of_a_step_is_read() {
+        let params = regtest_with_nu8(None);
+        let (_, sapling) = sapling::zip32::ExtendedSpendingKey::master(&[0x2a; 32])
+            .expect("the test seed derives a valid master key")
+            .default_address();
+        let recipients = [
+            Address::Sapling(Box::new(sapling)),
+            Address::Transparent(TransparentAddress::PublicKeyHash([1; 20])),
+        ];
+        let payments = recipients.map(|recipient| {
+            Payment::without_memo(
+                recipient.to_zcash_address(&params),
+                Zatoshis::const_from_u64(1_000),
+            )
+        });
+        let pools = [PoolType::SAPLING, PoolType::Transparent];
+
+        let proposal = build_proposal(
+            &[ShieldedPool::Sapling],
+            TransactionRequest::new(payments.to_vec()).expect("the request is valid"),
+            pools.into_iter().enumerate().collect(),
+            vec![],
+        );
+
+        assert_eq!(step_pools(proposal.steps().first()).payments, pools);
+        assert_eq!(
+            enforce_privacy_policy(&proposal, PrivacyPolicy::FullPrivacy),
+            Err(IncompatiblePrivacyPolicy::TransparentRecipient),
+        );
+    }
+
     /// A step that spends the output of a prior step into Sapling is a deposit from NU8. A
     /// payment to a TEX address (ZIP 320) also has two steps, and the second one spends the
     /// output of the first.
