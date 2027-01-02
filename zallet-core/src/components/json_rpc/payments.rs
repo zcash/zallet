@@ -69,7 +69,7 @@ mod step_pools;
 mod steps;
 mod transparent_outputs;
 
-use dust::TRANSPARENT_DUST_THRESHOLD;
+use dust::{PQ_DUST_THRESHOLD, TRANSPARENT_DUST_THRESHOLD};
 use privacy::StepFlows;
 pub(super) use privacy::{IncompatiblePrivacyPolicy, PrivacyPolicy, all_shielded_pools};
 use step_pools::{StepPools, breaks_sapling_deposit_rule};
@@ -142,12 +142,14 @@ pub(super) fn build_request(amounts: &[AmountParameter]) -> RpcResult<Transactio
         let memo = amount.memo().as_deref().map(parse_memo).transpose()?;
         let value = zatoshis_from_value(amount.amount())?;
 
-        if addr.is_transparent_only() && value < TRANSPARENT_DUST_THRESHOLD {
+        if let Some(threshold) = dust_threshold(&addr)?
+            && value < threshold
+        {
             return Err(LegacyCode::InvalidParameter.with_message(format!(
                 "Invalid parameter, amount {} zatoshis to transparent recipient {} is below the dust threshold of {} zatoshis",
                 u64::from(value),
                 amount.address(),
-                u64::from(TRANSPARENT_DUST_THRESHOLD),
+                u64::from(threshold),
             )));
         }
 
@@ -174,6 +176,23 @@ pub(super) fn build_request(amounts: &[AmountParameter]) -> RpcResult<Transactio
         // TODO: Map errors to `zcashd` shape.
         LegacyCode::InvalidParameter.with_message(format!("Invalid payment request: {e}"))
     })
+}
+
+/// Returns the value below which the node calls the output that pays `addr` dust.
+///
+/// Returns `None` if the payment makes a shielded output, which has no dust rule.
+fn dust_threshold(addr: &ZcashAddress) -> RpcResult<Option<Zatoshis>> {
+    if !addr.is_transparent_only() {
+        return Ok(None);
+    }
+    let addr = addr
+        .clone()
+        .convert::<Address>()
+        .map_err(|e| LegacyCode::InvalidParameter.with_message(e.to_string()))?;
+    Ok(Some(match addr {
+        Address::Unified(ua) if only_pq_receiver_payable(&ua) => PQ_DUST_THRESHOLD,
+        _ => TRANSPARENT_DUST_THRESHOLD,
+    }))
 }
 
 /// Maps the optional `minconf` JSON-RPC argument onto a [`ConfirmationsPolicy`],
@@ -2886,7 +2905,7 @@ mod build_request_tests {
 
     use proptest::prelude::*;
 
-    use zcash_address::ToAddress;
+    use zcash_address::{ToAddress, unified::PqScheme};
     use zcash_protocol::consensus::NetworkType;
 
     use super::arb::*;
@@ -2971,6 +2990,31 @@ mod build_request_tests {
         ])
         .expect("54 zatoshis is the smallest standard transparent output");
         assert_eq!(request.payments().len(), 2);
+    }
+
+    /// A post-quantum output is larger than a P2PKH or P2SH output, thus its threshold is
+    /// higher.
+    #[test]
+    fn post_quantum_recipient_has_its_own_dust_threshold() {
+        let recipient = Address::Unified(Box::new(UnifiedAddress::from_pq_p2sh_receiver(
+            None,
+            PqP2shReceiver::from_parts(PqScheme::BONSAI, [7; 32]),
+            None,
+            None,
+        )))
+        .encode(&consensus::Network::MainNetwork);
+
+        assert_eq!(
+            build_request(&[amount(&recipient, &zec_str(56))])
+                .map(|request| request.payments().len())
+                .map_err(|e| e.message().to_owned()),
+            Err(format!(
+                "Invalid parameter, amount 56 zatoshis to transparent recipient {recipient} is below the dust threshold of 57 zatoshis"
+            )),
+        );
+        let request = build_request(&[amount(&recipient, &zec_str(57))])
+            .expect("57 zatoshis is the smallest standard post-quantum output");
+        assert_eq!(request.payments().len(), 1);
     }
 
     #[test]

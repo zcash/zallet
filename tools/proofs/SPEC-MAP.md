@@ -28,7 +28,7 @@ Levels:
 | PF-1 | Each fact about a step is true exactly when the inputs and the outputs of the step make it true | `StepFlows` fields | `flows` | `the_facts_are_those_of_the_step` | Exhaustive |
 | SD-1 | A proposal is refused exactly when NU8 is active and one of its steps has a Sapling output and an input from outside the Sapling pool | `check_sapling_pool_deposit` | `breaks_sapling_deposit_rule`, `deposits_into_sapling` | `a_deposit_into_sapling_is_refused_exactly_from_nu8` | Exhaustive |
 | SD-2 | From NU8, an accepted step adds no value to the Sapling pool | ZIP 219 | `breaks_sapling_deposit_rule`, `deposits_into_sapling` | `an_accepted_step_adds_no_value_to_sapling` | Proved |
-| DU-1 | A transparent output is refused exactly when the node calls it dust | `Output::is_dust` in Zebra, `CTxOut::GetDustThreshold` in `zcashd` | `transparent_dust_threshold` | `the_threshold_is_the_node_rule` | Proved |
+| DU-1 | A transparent output is refused exactly when the node calls it dust | `Output::is_dust` and `PqOutput::is_dust` in Zebra, `CTxOut::GetDustThreshold` in `zcashd` | `transparent_dust_threshold` | `the_threshold_is_the_node_rule` | Proved |
 | AL-1 | The action limit is exceeded exactly when one side of the bundle exceeds it | `check_shielded_action_limits` | `exceeded` | `the_limit_applies_to_each_side` | Proved |
 | SB-1 | The scan covers exactly the blocks of the range that are below the boundary | `clamp_to_boundary` | `clamp_to_boundary` | `the_scan_stops_at_the_boundary` | Proved |
 | TO-1 | A transaction is accepted exactly when each transparent output is a requested payment or an address that the account key derives, and each payment is made | `check_transparent_outputs` | `account_for_outputs` | `a_transaction_is_accepted_exactly_when_all_is_accounted_for` | Proved |
@@ -102,7 +102,11 @@ Levels:
 - FP-2 uses `x` for all characters that are not in the grammar.
 - FP-4 makes its own text. The function `value_from_zatoshis` in `utils.rs` prints the amounts.
   A property test there compares it with this format, and it has no proof.
-- DU-1 has a copy of the Zebra formula. The proof does not call Zebra.
+- DU-1 has a copy of the Zebra formula, because this workspace has no Zebra crate. The test
+  `backends/zebra/tests/dust.rs` compares the thresholds with the functions of the Zebra
+  version in `backends/zebra/Cargo.lock`. It examines each value up to 10,000 zatoshis.
+- DU-1 starts from the kind of the output. The function `dust_threshold` in `payments.rs`
+  selects the threshold for an address. It has unit tests and no proof.
 
 ## Equivalent changes
 

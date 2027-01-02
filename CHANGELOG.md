@@ -49,8 +49,9 @@ be considered breaking changes.
   `transparent.outputs`, after the P2PKH and P2SH outputs, with the same form
   of address, and counts it in `fee_zat`. Before NU8, an address whose only
   receiver is post-quantum is refused with an invalid-parameter error saying
-  so. Spending funds received at a post-quantum receiver, and shielding
-  coinbase to one, are not supported.
+  so. A payment of less than 57 zatoshis to a post-quantum receiver is refused
+  as dust, because `zebrad` does not relay it. Spending funds received at a
+  post-quantum receiver, and shielding coinbase to one, are not supported.
 - When `zebrad` refuses a transaction because it is non-standard or uses a
   frozen shielded pool, the error of the send operation now says "transaction
   rejected by the node" instead of "chain backend error". The inputs of the
