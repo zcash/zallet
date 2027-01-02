@@ -103,6 +103,11 @@ be considered breaking changes.
 
 ### Fixed
 
+- `z_viewtransaction` now only derives viewing keys for the accounts the wallet
+  has recorded for the transaction, so its cost no longer grows with the number
+  of accounts in the wallet (#1055). An output that an account's keys could
+  decrypt, but that the wallet has not recorded for that account, is no longer
+  attributed to it.
 - `z_sendmany` can now send from the address of a key imported with
   `z_importkey` (#582). Previously it refused with "Invalid from address, no
   payment source found for address." (-5). It needs no mnemonic in the wallet,
