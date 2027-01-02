@@ -196,11 +196,46 @@ jobs:
         # a nonexistent path unless the paths are `--`-separated.
         run: git diff --exit-code -- ':!Cargo.lock' ':!backends/zebra/Cargo.lock'
 
+  # Kani proofs of the pure decisions in zallet-core. `check.py` runs each proof.
+  # `mutants.py` changes the code, and each change must break a proof.
+  proofs:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Proofs (spec to code)
+            run: tools/proofs/check.py
+          - name: Proofs (code to spec, amounts)
+            run: tools/proofs/mutants.py fixed_point.rs
+          - name: Proofs (code to spec, transparent outputs)
+            run: tools/proofs/mutants.py transparent_outputs.rs steps.rs
+          - name: Proofs (code to spec, policies)
+            run: tools/proofs/mutants.py privacy.rs step_pools.rs dust.rs action_limit.rs boundary.rs
+    env:
+      KANI_VERSION: 0.68.0
+      CARGO_MUTANTS_VERSION: 27.1.0
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Install Kani
+        run: |
+          cargo install --locked kani-verifier --version "$KANI_VERSION"
+          cargo kani setup
+      - name: Install cargo-mutants
+        run: cargo install --locked cargo-mutants --version "$CARGO_MUTANTS_VERSION"
+      - name: Check
+        run: ${{ matrix.run }}
+
   required-checks:
     name: Required status checks have passed
     needs:
       - test-msrv-required
       - build-latest
+      - proofs
     if: ${{ always() }}
     runs-on: ubuntu-latest
     steps:
