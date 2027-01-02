@@ -35,6 +35,9 @@ should be considered breaking changes.
 - `Chain::broadcast_transaction` must now report such a refusal as
   `ChainError::Rejected`, and must not use that variant for an ambiguous
   failure, such as a timeout or a reason that the backend does not recognize.
+- `zallet-core` now requires `serde_json` 1.0.157 or later. Earlier versions let a
+  nested JSON value overflow the stack (RUSTSEC-2026-0650). A backend with an older
+  version in its lockfile must update it.
 
 ## [0.1.0-beta.6] - 2026-12-30
 

@@ -491,7 +491,12 @@ impl KeyStore {
                 .context(KeystoreError::EmptyRecipients)
                 .into());
         }
-        Encryptor::parse_recipient_strings(recipient_strings.clone())?;
+        let recipients = Encryptor::parse_recipient_strings(recipient_strings.clone())?;
+        // A trial encryption finds recipients that `age` refuses to use together, for example
+        // an X25519 recipient and a post-quantum recipient. The guard below refuses a second
+        // initialization, so the wallet could not recover from such a set.
+        age::Encryptor::with_recipients(recipients.iter().map(|r| r.as_ref() as _))
+            .map_err(|e| ErrorKind::Generic.context(e))?;
 
         let now = ::time::OffsetDateTime::now_utc();
 
@@ -1262,6 +1267,27 @@ pub(crate) fn canonicalize_recipients_file(contents: &str) -> Result<Vec<String>
         .collect()
 }
 
+/// Derives the recipient strings that a keystore stores for the identities in
+/// `identity_file`.
+///
+/// # Errors
+///
+/// Returns an error if a recipient cannot be derived from an identity. This is the case
+/// for a plugin identity.
+pub(crate) fn recipient_strings_for_identity_file<C: age::Callbacks>(
+    identity_file: &age::IdentityFile<C>,
+) -> Result<Vec<String>, Error> {
+    // Write out a recipients file, then canonicalize it back into bare recipient strings.
+    // The file format permits comments and blank lines, which must not be stored as
+    // recipients.
+    let mut recipients = vec![];
+    identity_file
+        .write_recipients_file(&mut recipients)
+        .map_err(|e| ErrorKind::Generic.context(e))?;
+    let recipients = String::from_utf8(recipients).map_err(|e| ErrorKind::Generic.context(e))?;
+    Ok(canonicalize_recipients_file(&recipients).map_err(|e| ErrorKind::Generic.context(e))?)
+}
+
 pub(crate) struct Encryptor {
     recipient_strings: Vec<String>,
     recipients: Vec<Box<dyn age::Recipient + Send>>,
@@ -1603,6 +1629,7 @@ pub(crate) mod testing {
     ) -> (KeyStore, Database) {
         crate::i18n::load_languages(&[]);
 
+        #[expect(deprecated, reason = "Zallet generates this type of identity")]
         let identity = age::x25519::Identity::generate();
         let identity_path = datadir.path().join("encryption-identity.txt");
         let identity_file = std::fs::File::create(&identity_path).unwrap();
@@ -1708,8 +1735,8 @@ mod tests {
 
     use super::{
         BackupStatus, EncryptedStandaloneSaplingKey, ErrorKind, ExtendedSpendingKey, KeyStore,
-        KeystoreError, canonicalize_recipients_file, mnemonic_matches_fingerprint,
-        seed_matches_fingerprint,
+        KeystoreError, canonicalize_recipients_file, decrypt_string, mnemonic_matches_fingerprint,
+        recipient_strings_for_identity_file, seed_matches_fingerprint,
         testing::{keystore as test_keystore, phrase, run_async},
     };
 
@@ -2172,5 +2199,166 @@ mod tests {
                 crate::fl!("err-wallet-locked")
             );
         });
+    }
+
+    /// `age` refuses to encrypt to a classic and a post-quantum recipient together. The
+    /// keystore must find this before it stores them, because it stores recipients only once.
+    #[test]
+    fn incompatible_recipients_are_not_stored() {
+        let datadir = tempdir().unwrap();
+        run_async(|| async {
+            let keystore = test_keystore(&datadir).await;
+            let classic = keystore.encryptor().await.unwrap().recipient_strings;
+            let post_quantum = age::pq::Identity::generate().to_public().to_string();
+            keystore
+                .with_db_mut(|conn, _| {
+                    conn.execute("DELETE FROM ext_zallet_keystore_age_recipients", [])
+                        .map_err(|e| ErrorKind::Generic.context(e).into())
+                })
+                .await
+                .unwrap();
+
+            let mixed = [classic.clone(), vec![post_quantum]].concat();
+            assert!(keystore.initialize_recipients(mixed).await.is_err());
+
+            // The operator can correct the identity file and do the initialization again.
+            keystore.initialize_recipients(classic).await.unwrap();
+        });
+    }
+
+    /// An operator can use a post-quantum identity as the only type in the identity file.
+    /// This does the steps of `init-wallet-encryption`, then opens the wallet again.
+    #[test]
+    fn a_post_quantum_identity_file_sets_up_a_wallet() {
+        use age::secrecy::ExposeSecret as _;
+        use secrecy::ExposeSecret as _;
+
+        crate::i18n::load_languages(&[]);
+        let datadir = tempdir().unwrap();
+        let identity_path = datadir.path().join("encryption-identity.txt");
+        let identity = age::pq::Identity::generate();
+        std::fs::write(
+            &identity_path,
+            format!("{}\n", identity.to_string().expose_secret()),
+        )
+        .unwrap();
+        let config = crate::config::ZalletConfig {
+            datadir: Some(datadir.path().to_path_buf()),
+            keystore: crate::config::KeyStoreSection {
+                encryption_identity: Some(identity_path.clone()),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+
+        run_async(|| async {
+            let db = crate::components::database::Database::open(&config)
+                .await
+                .unwrap();
+            let keystore = KeyStore::new(&config, db.clone()).unwrap();
+
+            let identity_file =
+                age::IdentityFile::from_file(identity_path.to_str().unwrap().to_owned()).unwrap();
+            let recipients = recipient_strings_for_identity_file(&identity_file).unwrap();
+            assert_eq!(recipients, vec![identity.to_public().to_string()]);
+            keystore.initialize_recipients(recipients).await.unwrap();
+
+            let mnemonic = phrase([9; 32]);
+            let expected = mnemonic.phrase().to_owned();
+            let seed_fp = keystore
+                .encrypt_and_store_mnemonic(mnemonic, BackupStatus::Confirmed)
+                .await
+                .unwrap();
+
+            // A new keystore reads the identity from the file again.
+            let reopened = KeyStore::new(&config, db).unwrap();
+            assert_eq!(
+                *reopened
+                    .decrypt_mnemonic(&seed_fp)
+                    .await
+                    .unwrap()
+                    .expose_secret(),
+                expected
+            );
+        });
+    }
+
+    /// A test identity that `age` 0.12.1 generated.
+    const AGE_0_12_IDENTITY: &str =
+        "AGE-SECRET-KEY-1HTPTCQHA55NGTUYSS7DYXA676HMZ8YQ7MR8ATRE3AR8GCZ6X5YZS5EA3RT";
+
+    /// The passphrase of [`AGE_0_12_ENCRYPTED_IDENTITY`].
+    const AGE_0_12_PASSPHRASE: &str = "fixture passphrase";
+
+    /// [`AGE_0_12_IDENTITY`], which `age` 0.12.1 encrypted with a passphrase.
+    const AGE_0_12_ENCRYPTED_IDENTITY: &str = "\
+-----BEGIN AGE ENCRYPTED FILE-----
+YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IHNjcnlwdCBRUWFiUG5sVTh6RUphTitI
+cEFFSC9nIDIKb0xtMXdha1BxNFpaTlY5VVh4eWtaZ0I0dHpxVWsvYndrcWQvMm1C
+Yjh5TQotLS0ga2tuQ2FTUzdhVGNIbEdaNjd5R2lSMnBrU2d2L0hrdFNTTlVJNVpB
+Y0VTYwoN0001gnN6a1o5nWiHVH47vkwBh6kWSDNkxFTd9pnFqytla6c89Kau5f6r
+Ocy+9Sn2OScdd+HbutO9eajbCCRes78/0KVUxOJsgzCCAUIl7rW1+FDefFIrGzSQ
+x5hYpPksptBaicl7bT0L5A==
+-----END AGE ENCRYPTED FILE-----
+";
+
+    /// [`AGE_0_12_PLAINTEXT`], which `age` 0.12.1 encrypted to [`AGE_0_12_IDENTITY`]. This
+    /// is the Base64 form.
+    const AGE_0_12_CIPHERTEXT: &str = "YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSB2MmY1aUhGalFWa1NObm9i\
+         QXlNWVFsc3I5RzVNcFFBM2lvNEp0UTVxUjNBCmQzK1o4RjhkY2Q3UVIzdFVxNUs3\
+         NVMxUHphYjNQVXlBeUhlY25peW01RW8KLT4gQytoRi1ncmVhc2UgdzFpICUgYApJ\
+         WGhxMzZyR1JYc1BPR0IwRWlNSjF3N1hIK1lFTHNtNUdkb050UQotLS0gNWNPdWE4\
+         Z2JRNTR1c1Z4RzE5aDk4WVJTbkppMU5xQTF3OVYvNHFiVExlawqAmt9aS2cCfaY5\
+         Yd7e0iKmLFwzZiMN+OyW4BaNjIKvxNq2UXvZ01MSkz57mlC9vTnYkhU=";
+
+    /// The plaintext of [`AGE_0_12_CIPHERTEXT`].
+    const AGE_0_12_PLAINTEXT: &str = "abandon abandon art";
+
+    /// A wallet that an earlier release encrypted must stay readable. A failure here means
+    /// that an operator cannot get the keys of an existing wallet.
+    #[test]
+    fn reads_key_material_from_age_0_12() {
+        use age::secrecy::ExposeSecret as _;
+        use base64ct::{Base64, Encoding};
+        use secrecy::ExposeSecret as _;
+
+        #[derive(Clone)]
+        struct FixturePassphrase;
+        impl age::Callbacks for FixturePassphrase {
+            fn display_message(&self, _: &str) {}
+            fn confirm(&self, _: &str, _: &str, _: Option<&str>) -> Option<bool> {
+                None
+            }
+            fn request_public_string(&self, _: &str) -> Option<String> {
+                None
+            }
+            fn request_passphrase(&self, _: &str) -> Option<age::secrecy::SecretString> {
+                Some(AGE_0_12_PASSPHRASE.to_owned().into())
+            }
+        }
+
+        // The same steps as `KeyStore::decrypt_identity_file` and `KeyStore::unlock`.
+        let decryptor = age::Decryptor::new_buffered(age::armor::ArmoredReader::new(
+            AGE_0_12_ENCRYPTED_IDENTITY.as_bytes(),
+        ))
+        .unwrap();
+        let identities = age::encrypted::EncryptedIdentity::new(decryptor, FixturePassphrase, None)
+            .unwrap()
+            .decrypt(None)
+            .unwrap()
+            .into_identities()
+            .unwrap();
+        let ciphertext = Base64::decode_vec(AGE_0_12_CIPHERTEXT).unwrap();
+        assert_eq!(
+            decrypt_string(&identities, &ciphertext)
+                .unwrap()
+                .expose_secret(),
+            AGE_0_12_PLAINTEXT
+        );
+
+        // The identity keeps its text form, so an identity file without a passphrase stays
+        // readable too.
+        let identity: age::x25519::Identity = AGE_0_12_IDENTITY.parse().unwrap();
+        assert_eq!(identity.to_string().expose_secret(), AGE_0_12_IDENTITY);
     }
 }

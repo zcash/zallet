@@ -786,6 +786,25 @@ mod amount_parameter_tests {
         };
         assert!(err.to_string().contains("memmo"), "{err}");
     }
+
+    /// The object key that `serde_json` reserves for its `RawValue` type.
+    const RAW_VALUE_KEY: &str = "$serde_json::private::RawValue";
+
+    /// Wraps `json` in an object that `serde_json` reads as a `RawValue`.
+    fn wrap_in_raw_value(json: &str) -> String {
+        let text = serde_json::to_string(json).expect("a string serializes");
+        format!(r#"{{"{RAW_VALUE_KEY}":{text}}}"#)
+    }
+
+    /// `serde_json` parses the text of a `RawValue` object again, with a new depth limit.
+    /// A caller who nests these objects can thus overflow the stack (RUSTSEC-2026-0650).
+    #[test]
+    fn rejects_a_nested_raw_value_in_the_amount() {
+        let amount = wrap_in_raw_value(&wrap_in_raw_value("1"));
+        let json = format!(r#"{{"address": "zaddr", "amount": {amount}}}"#);
+
+        assert!(serde_json::from_str::<AmountParameter>(&json).is_err());
+    }
 }
 
 #[cfg(test)]

@@ -55,6 +55,13 @@ be considered breaking changes.
   frozen shielded pool, the error of the send operation now says "transaction
   rejected by the node" instead of "chain backend error". The inputs of the
   transaction still stay locked until it expires (#942).
+- The encryption identity file can now contain a post-quantum `age` identity
+  (`AGE-SECRET-KEY-PQ-1...`). Zallet 0.1.0-beta.6 and earlier cannot open a wallet
+  that uses one. `init-wallet-encryption` rejects a file that contains both this
+  type and an X25519 identity. `generate-encryption-identity` still makes an X25519
+  identity, and existing wallets need no change.
+- Zallet now rejects an `age` identity that has incorrect padding bits or a prefix in
+  lowercase letters. `generate-encryption-identity` never wrote such an identity.
 
 ### Fixed
 
@@ -74,6 +81,12 @@ be considered breaking changes.
   When the bundled utility is absent on Linux, the command now prints a warning
   with the expected path before it uses the build-time copy or `PATH`.
   Errors from the lookup of the utility now contain the path.
+- The JSON-RPC server now closes an HTTP/2 connection that sends too many small
+  data frames (RUSTSEC-2026-0258). Before, it accepted them without a limit.
+- A JSON-RPC client that has the RPC credentials can no longer stop Zallet with a
+  crafted request. A deeply nested value in a request, such as the `amount` of a
+  `z_sendmany` recipient, could overflow the stack (RUSTSEC-2026-0650). Such a
+  request now gets an error.
 
 ## [0.1.0-beta.6] - 2026-12-30
 

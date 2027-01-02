@@ -24,6 +24,10 @@ impl AsyncRunnable for GenerateEncryptionIdentityCmd {
         let config = APP.config();
 
         // Generate a fresh native X25519 identity (equivalent to `rage-keygen`).
+        #[expect(
+            deprecated,
+            reason = "earlier Zallet releases cannot read a post-quantum identity"
+        )]
         let identity = age::x25519::Identity::generate();
         let pubkey = identity.to_public();
 
@@ -322,6 +326,7 @@ mod tests {
 
     #[test]
     fn plain_identity_round_trips() {
+        #[expect(deprecated, reason = "Zallet generates this type of identity")]
         let identity = age::x25519::Identity::generate();
         let pubkey = identity.to_public().to_string();
 
@@ -342,6 +347,7 @@ mod tests {
 
     #[test]
     fn passphrase_identity_is_decryptable() {
+        #[expect(deprecated, reason = "Zallet generates this type of identity")]
         let identity = age::x25519::Identity::generate();
         let pubkey = identity.to_public().to_string();
         let passphrase = SecretString::from("correct horse battery staple".to_owned());
@@ -362,6 +368,7 @@ mod tests {
 
     #[test]
     fn passphrase_identity_rejects_wrong_passphrase() {
+        #[expect(deprecated, reason = "Zallet generates this type of identity")]
         let identity = age::x25519::Identity::generate();
         let passphrase = SecretString::from("the right passphrase".to_owned());
 
