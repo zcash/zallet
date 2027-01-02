@@ -15,7 +15,10 @@ use crate::components::{
         payments::get_account_for_address,
         server::LegacyCode,
         unified_encoding::{encode_ufvk, encode_uivk},
-        utils::{ensure_account_level_derivation, ensure_wallet_is_unlocked, wallet_handle},
+        utils::{
+            decryption_error, ensure_account_level_derivation, ensure_wallet_is_unlocked,
+            wallet_handle,
+        },
     },
     keystore::KeyStore,
 };
@@ -131,14 +134,7 @@ pub(crate) async fn call(
             let seed = keystore
                 .decrypt_seed(&seed_fp)
                 .await
-                .map_err(|e| match e.kind() {
-                    // TODO: Improve internal error types.
-                    //       https://github.com/zcash/zallet/issues/256
-                    crate::error::ErrorKind::Generic if e.to_string() == "Wallet is locked" => {
-                        LegacyCode::WalletUnlockNeeded.with_message(e.to_string())
-                    }
-                    _ => LegacyCode::Database.with_message(e.to_string()),
-                })?;
+                .map_err(decryption_error)?;
 
             let usk = UnifiedSpendingKey::from_seed(&params, seed.expose_secret(), account_index)
                 .map_err(|e| LegacyCode::Wallet.with_message(e.to_string()))?;

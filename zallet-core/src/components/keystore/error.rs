@@ -2,7 +2,7 @@ use std::fmt;
 
 use abscissa_core::Application;
 
-use crate::prelude::APP;
+use crate::{error::Error, prelude::APP};
 
 macro_rules! wfl {
     ($f:ident, $message_id:literal) => {
@@ -27,6 +27,8 @@ macro_rules! wlnfl {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum KeystoreError {
+    /// The wallet is locked, so the keystore cannot decrypt key material.
+    Locked,
     MissingRecipients,
     /// The recipient set the keystore was asked to initialize with is empty.
     EmptyRecipients,
@@ -43,6 +45,7 @@ pub(crate) enum KeystoreError {
 impl fmt::Display for KeystoreError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::Locked => wfl!(f, "err-wallet-locked"),
             Self::MissingRecipients => {
                 wlnfl!(f, "err-keystore-missing-recipients")?;
                 wfl!(
@@ -69,3 +72,13 @@ impl fmt::Display for KeystoreError {
 }
 
 impl std::error::Error for KeystoreError {}
+
+impl KeystoreError {
+    /// Returns the keystore error that is the source of `e`, if there is one.
+    ///
+    /// Use this to find out why a keystore operation failed. The display text of `e` is
+    /// for users: it has more lines than the text of its source, and it is translated.
+    pub(crate) fn source_of(e: &Error) -> Option<&Self> {
+        std::error::Error::source(e)?.downcast_ref()
+    }
+}

@@ -23,7 +23,13 @@ use crate::components::database::{Database, DbHandle};
 
 #[cfg(zallet_build = "wallet")]
 use {
-    crate::components::{chain::ChainView, keystore::KeyStore},
+    crate::{
+        components::{
+            chain::ChainView,
+            keystore::{KeyStore, KeystoreError},
+        },
+        error::Error,
+    },
     std::collections::HashSet,
     zcash_client_backend::data_api::{
         Account, AccountBirthday, WalletRead, Zip32Derivation, chain::ChainState,
@@ -36,7 +42,6 @@ use {
 #[cfg(all(zallet_build = "wallet", feature = "transparent-key-import"))]
 use {
     crate::components::database::DbConnection,
-    crate::error::ErrorKind,
     std::collections::HashMap,
     transparent::address::TransparentAddress,
     zcash_client_backend::{
@@ -67,10 +72,28 @@ pub(super) async fn ensure_wallet_is_unlocked(keystore: &KeyStore) -> RpcResult<
     // TODO: Consider returning some kind of unlock guard to ensure the caller doesn't
     // need to race against the relock timeout.
     if keystore.is_locked().await {
-        Err(LegacyCode::WalletUnlockNeeded
-            .with_static("Error: Please enter the wallet passphrase with walletpassphrase first."))
+        Err(wallet_is_locked())
     } else {
         Ok(())
+    }
+}
+
+/// The error of a method that needs the wallet to be unlocked.
+#[cfg(zallet_build = "wallet")]
+fn wallet_is_locked() -> ErrorObjectOwned {
+    LegacyCode::WalletUnlockNeeded
+        .with_static("Error: Please enter the wallet passphrase with walletpassphrase first.")
+}
+
+/// Maps a failure to decrypt key material to its JSON-RPC error.
+///
+/// A locked wallet gives the same error as [`ensure_wallet_is_unlocked`], because the caller
+/// can unlock it. Each other failure is a database error.
+#[cfg(zallet_build = "wallet")]
+pub(super) fn decryption_error(e: Error) -> ErrorObjectOwned {
+    match KeystoreError::source_of(&e) {
+        Some(KeystoreError::Locked) => wallet_is_locked(),
+        _ => LegacyCode::Database.with_message(e.to_string()),
     }
 }
 
@@ -160,13 +183,7 @@ pub(super) async fn decrypt_standalone_transparent_keys<NoteRef>(
                 let secret_keys = keystore
                     .decrypt_standalone_transparent_keys(pubkeys)
                     .await
-                    .map_err(|e| match e.kind() {
-                        // TODO: Improve internal error types.
-                        ErrorKind::Generic if e.to_string() == "Wallet is locked" => {
-                            LegacyCode::WalletUnlockNeeded.with_message(e.to_string())
-                        }
-                        _ => LegacyCode::Database.with_message(e.to_string()),
-                    })?;
+                    .map_err(decryption_error)?;
                 keys.insert(address, secret_keys);
             }
         }
@@ -534,8 +551,9 @@ mod tests {
     #[cfg(zallet_build = "wallet")]
     use {
         super::{
-            ZCASH_LEGACY_ACCOUNT, ensure_seed_is_backed_up, parse_account_parameter,
-            parse_fixed_point, value_from_zatoshis, zatoshis_from_value, zec_str,
+            ZCASH_LEGACY_ACCOUNT, decryption_error, ensure_seed_is_backed_up,
+            ensure_wallet_is_unlocked, parse_account_parameter, parse_fixed_point,
+            value_from_zatoshis, zatoshis_from_value, zec_str,
         },
         crate::components::{
             json_rpc::{
@@ -545,7 +563,8 @@ mod tests {
             keystore::{
                 BackupStatus,
                 testing::{
-                    keystore_and_database_with_config, keystore_with_config, phrase, run_async,
+                    keystore_and_database_with_config, keystore_with_config,
+                    locked_keystore_and_database, phrase, run_async,
                 },
             },
         },
@@ -571,6 +590,67 @@ mod tests {
     /// The first hardened child of the reserved legacy Sapling account.
     #[cfg(zallet_build = "wallet")]
     const LEGACY_CHILD_INDEX: u32 = 0;
+
+    /// Each keystore read of key material must tell a locked wallet from a missing key. The
+    /// caller can repair only the first one.
+    #[cfg(zallet_build = "wallet")]
+    #[test]
+    fn decryption_error_tells_a_locked_wallet_from_a_missing_key() {
+        /// The passphrase of the test wallet.
+        const PASSPHRASE: &str = "correct horse battery staple";
+
+        /// The time for which the test unlocks the wallet: more than the time of the test.
+        const UNLOCK_SECONDS: u64 = 600;
+
+        let datadir = tempdir().unwrap();
+        run_async(|| async {
+            let (keystore, _database) = locked_keystore_and_database(&datadir, PASSPHRASE).await;
+            let absent = SeedFingerprint::from_seed(&NORMAL_ACCOUNT_SEED).unwrap();
+            let address = sapling::zip32::ExtendedSpendingKey::master(&NORMAL_ACCOUNT_SEED)
+                .expect("the seed is long enough")
+                .default_address()
+                .1;
+
+            let locked = ensure_wallet_is_unlocked(&keystore).await.unwrap_err();
+            assert_eq!(locked.code(), LegacyCode::WalletUnlockNeeded as i32);
+            let errors = [
+                keystore.decrypt_seed(&absent).await.err(),
+                keystore.decrypt_legacy_seed(&absent).await.err(),
+                keystore
+                    .decrypt_standalone_sapling_key(&address)
+                    .await
+                    .err(),
+                #[cfg(feature = "transparent-key-import")]
+                keystore
+                    .decrypt_standalone_transparent_keys(&[])
+                    .await
+                    .err(),
+            ];
+            for (read, error) in errors.into_iter().enumerate() {
+                let error = error.expect("a locked keystore decrypts nothing");
+                assert_eq!(decryption_error(error), locked, "read {read}");
+            }
+
+            keystore
+                .unlock(
+                    age::secrecy::SecretString::from(PASSPHRASE.to_owned()),
+                    UNLOCK_SECONDS,
+                )
+                .await
+                .unwrap();
+            let missing = keystore
+                .decrypt_seed(&absent)
+                .await
+                .err()
+                .expect("the keystore does not hold this seed");
+            let text = missing.to_string();
+            let missing = decryption_error(missing);
+            assert_eq!(
+                (missing.code(), missing.message()),
+                (LegacyCode::Database as i32, text.as_str()),
+            );
+        });
+    }
 
     /// The gate must report exactly `zcashd`'s `RPC_WALLET_BACKUP_REQUIRED`, since
     /// integrators inherited that code from `zcashd`.

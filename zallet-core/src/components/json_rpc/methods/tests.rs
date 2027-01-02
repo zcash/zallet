@@ -45,10 +45,12 @@ use super::{
 use crate::components::{
     chain::{MockChain, TreeStateHook},
     database::Database,
-    json_rpc::server::LegacyCode,
+    json_rpc::{server::LegacyCode, utils::ensure_wallet_is_unlocked},
     keystore::{
         BackupStatus, KeyStore,
-        testing::{keystore_and_database_with_config, phrase, run_async},
+        testing::{
+            keystore_and_database_with_config, locked_keystore_and_database, phrase, run_async,
+        },
     },
     sync::WalletSync,
 };
@@ -390,6 +392,92 @@ fn signmessage_completes_on_a_saturated_pool() {
         completes(sign_message::call(&db, &keystore, &address, "zallet#708"))
             .await
             .expect("signs with the address's key");
+    });
+}
+
+/// `signmessage` on a locked wallet must ask for the passphrase, and it must sign after the
+/// unlock. This is so for an HD address and for an imported key.
+#[test]
+fn signmessage_on_a_locked_wallet_asks_for_the_passphrase() {
+    /// The passphrase of the test wallet.
+    const PASSPHRASE: &str = "correct horse battery staple";
+
+    /// The time for which the test unlocks the wallet: more than the time of the test.
+    const UNLOCK_SECONDS: u64 = 600;
+
+    /// The entropy of the mnemonic of the account.
+    const ENTROPY: [u8; 32] = [7; 32];
+
+    let datadir = tempfile::tempdir().unwrap();
+
+    run_async(|| async {
+        let (keystore, db) = locked_keystore_and_database(&datadir, PASSPHRASE).await;
+        keystore
+            .encrypt_and_store_mnemonic(phrase(ENTROPY), BackupStatus::Confirmed)
+            .await
+            .unwrap();
+        // The locked keystore cannot decrypt the seed, so it comes from the phrase.
+        let seed = secrecy::SecretVec::new(phrase(ENTROPY).to_seed("").to_vec());
+        let (account, _) = db
+            .handle()
+            .await
+            .unwrap()
+            .create_account("test", &seed, &genesis_birthday(), None)
+            .unwrap();
+        let hd_address = db
+            .handle()
+            .await
+            .unwrap()
+            .get_transparent_receivers(account, true, false)
+            .unwrap()
+            .into_keys()
+            .find_map(|receiver| receiver.legacy().copied())
+            .expect("the account has a transparent receiver");
+
+        #[cfg(not(feature = "zcashd-import"))]
+        let addresses = [hd_address];
+        #[cfg(feature = "zcashd-import")]
+        let addresses = {
+            let secret = secp256k1::SecretKey::from_secret_bytes([1; 32]).unwrap();
+            db.handle()
+                .await
+                .unwrap()
+                .import_standalone_transparent_pubkey(account, secret.public_key())
+                .unwrap();
+            keystore
+                .encrypt_and_store_standalone_transparent_key(
+                    &zcash_keys::keys::transparent::Key::new(secret, true),
+                )
+                .await
+                .unwrap();
+            [
+                hd_address,
+                transparent::address::TransparentAddress::from_pubkey(&secret.public_key()),
+            ]
+        };
+
+        for address in addresses.map(|address| address.encode(db.params())) {
+            let error = sign_message::call(&db, &keystore, &address, "locked")
+                .await
+                .expect_err("a locked wallet cannot sign");
+            assert_eq!(
+                Err::<(), _>(error),
+                ensure_wallet_is_unlocked(&keystore).await,
+                "{address}",
+            );
+
+            keystore
+                .unlock(
+                    age::secrecy::SecretString::from(PASSPHRASE.to_owned()),
+                    UNLOCK_SECONDS,
+                )
+                .await
+                .unwrap();
+            sign_message::call(&db, &keystore, &address, "locked")
+                .await
+                .expect("the unlocked wallet signs");
+            keystore.lock().await;
+        }
     });
 }
 
