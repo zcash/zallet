@@ -15,7 +15,7 @@ network = "test"
 [external]
 
 [features]
-as_of_version = "0.1.0-beta.6"
+as_of_version = "0.1.0-beta.7"
 
 [features.deprecated]
 
