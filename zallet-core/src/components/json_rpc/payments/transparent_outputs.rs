@@ -54,13 +54,7 @@ pub(crate) fn account_for_outputs<A: Copy + PartialEq, P, E>(
     for (vout, (addr, value)) in outputs.into_iter().enumerate() {
         let addr = addr.ok_or(TransparentOutputError::UnrecognizedScript { vout })?;
 
-        if let Some(index) = expected_payments
-            .iter()
-            .position(|(expected_addr, expected_value)| {
-                *expected_addr == addr && *expected_value == value
-            })
-        {
-            expected_payments.swap_remove(index);
+        if take_payment(&mut expected_payments, &(addr, value)) {
             continue;
         }
 
@@ -85,6 +79,53 @@ pub(crate) fn account_for_outputs<A: Copy + PartialEq, P, E>(
     }
 
     Ok(())
+}
+
+/// Removes one payment that is equal to `output`, and returns whether there was one.
+///
+/// A payment thus vouches for at most one output.
+fn take_payment<A: PartialEq>(payments: &mut Vec<(A, Zatoshis)>, output: &(A, Zatoshis)) -> bool {
+    let index = payments.iter().position(|payment| payment == output);
+    if let Some(index) = index {
+        payments.swap_remove(index);
+    }
+    index.is_some()
+}
+
+/// Why a post-quantum output of a built transaction failed verification against the
+/// proposal.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum PqOutputError<R> {
+    /// The post-quantum output at this position pays no requested payment.
+    Unrequested { index: usize },
+    /// A requested payment output is absent from the transaction.
+    MissingPayment(R),
+}
+
+/// Checks that the post-quantum outputs of a built transaction are exactly the requested
+/// payments to post-quantum P2SH receivers.
+///
+/// Each output must match one of `expected_payments` by receiver and value, consuming
+/// it, and all of `expected_payments` must be consumed. Unlike [`account_for_outputs`], an
+/// output that matches no payment is never accepted as the account's own: a transaction
+/// sends change to a post-quantum receiver only when it spends post-quantum coins, which
+/// Zallet does not do.
+///
+/// The receiver type `R` is a parameter, so that the check can only compare receivers.
+pub(crate) fn check_pq_outputs<R: Copy + PartialEq>(
+    outputs: impl IntoIterator<Item = (R, Zatoshis)>,
+    mut expected_payments: Vec<(R, Zatoshis)>,
+) -> Result<(), PqOutputError<R>> {
+    for (index, output) in outputs.into_iter().enumerate() {
+        if !take_payment(&mut expected_payments, &output) {
+            return Err(PqOutputError::Unrequested { index });
+        }
+    }
+
+    match expected_payments.first() {
+        Some((receiver, _)) => Err(PqOutputError::MissingPayment(*receiver)),
+        None => Ok(()),
+    }
 }
 
 #[cfg(test)]
@@ -166,6 +207,37 @@ mod tests {
             prop_assert_eq!(
                 check(&outputs, &payments),
                 Err(TransparentOutputError::MissingPayment(STRANGER)),
+            );
+        }
+
+        /// The same rules for the post-quantum outputs, which have no own addresses.
+        #[test]
+        fn each_post_quantum_output_of_a_long_transaction_is_checked(
+            outputs in arb_outputs(),
+            position in any::<prop::sample::Index>(),
+        ) {
+            let value = |list: &[(u8, u64)]| {
+                list.iter()
+                    .map(|(receiver, v)| (*receiver, Zatoshis::const_from_u64(*v)))
+                    .collect::<Vec<_>>()
+            };
+            let outputs = value(&outputs);
+            let mut payments = outputs.clone();
+            payments.reverse();
+            prop_assert_eq!(check_pq_outputs(outputs.clone(), payments.clone()), Ok(()));
+
+            let index = position.index(outputs.len() + 1);
+            let stranger = (STRANGER, Zatoshis::ZERO);
+            let mut changed = outputs.clone();
+            changed.insert(index, stranger);
+            prop_assert_eq!(
+                check_pq_outputs(changed, payments.clone()),
+                Err(PqOutputError::Unrequested { index }),
+            );
+            payments.insert(index, stranger);
+            prop_assert_eq!(
+                check_pq_outputs(outputs, payments),
+                Err(PqOutputError::MissingPayment(STRANGER)),
             );
         }
     }

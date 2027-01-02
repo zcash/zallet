@@ -33,6 +33,8 @@ Levels:
 | SB-1 | The scan covers exactly the blocks of the range that are below the boundary | `clamp_to_boundary` | `clamp_to_boundary` | `the_scan_stops_at_the_boundary` | Proved |
 | TO-1 | A transaction is accepted exactly when each transparent output is a requested payment or an address that the account key derives, and each payment is made | `check_transparent_outputs` | `account_for_outputs` | `a_transaction_is_accepted_exactly_when_all_is_accounted_for` | Proved |
 | TO-2 | A refusal names the first output that is not accounted for and the reason, or else a payment that is absent | `TransparentOutputError` variants | `account_for_outputs` | `a_refusal_names_the_first_cause` | Proved |
+| PQ-1 | The post-quantum outputs of an accepted transaction are exactly the requested payments, in any order | `check_pq_outputs` | `check_pq_outputs`, `take_payment` | `post_quantum_outputs_are_exactly_the_payments` | Proved |
+| PQ-2 | A refusal names the first post-quantum output that no payment vouches for, or else a payment that is absent | `PqOutputError` variants | `check_pq_outputs`, `take_payment` | `a_post_quantum_refusal_names_the_first_cause` | Proved |
 | SP-1 | There is one list of payments for each step, in step order, and it has exactly the transparent payments of the step | `proposed_transparent_payments` | `transparent_payments` | `the_payments_are_exactly_those_of_each_step` | Exhaustive |
 | SP-2 | A refusal names the first transparent payment that is absent, or that has no amount or no receiver | `PaymentError` variants | `transparent_payments` | `the_payments_are_exactly_those_of_each_step` | Exhaustive |
 | SV-1 | The transactions are returned exactly when there is one for each step, and each one passes the check against the payments of its own step. They are returned in step order | `verify_transactions` | `verify_each_step` | `each_transaction_is_checked_against_its_own_step` | Proved |
@@ -67,8 +69,9 @@ Levels:
 - SB-1 examines ranges that have a block. For an empty range, `clamp_to_boundary` returns
   `Break` also when no boundary is set.
 - TO-1 and TO-2 examine at most three outputs, three payments and two derivation paths. They
-  apply to P2PKH and P2SH outputs. `check_pq_outputs` in `payments.rs` checks the post-quantum
-  outputs. It has property tests and no proof.
+  apply to P2PKH and P2SH outputs.
+- PQ-1 and PQ-2 examine at most three post-quantum outputs and three payments. They use a small
+  receiver type. The code is generic over this type, thus it can only compare receivers.
 - TO-1 and TO-2 use a small address type. The code is generic over this type, thus it can only
   compare addresses. The type has more values than a case has addresses. The proofs also assume
   that two equal addresses have the same record.
@@ -95,7 +98,7 @@ Levels:
 - Assumption: the transaction builder makes one transaction for each step and returns them in
   step order. `create_proposed_transactions` in `zcash_client_backend` 0.26.0 does this. Zallet
   checks only that the counts are equal. If two transactions are exchanged, SV-1, TO-1 and
-  `check_pq_outputs` refuse them unless the outputs of each one also agree with the payments of
+  PQ-1 refuse them unless the outputs of each one also agree with the payments of
   the other step.
 - FP-1 examines at most 17 pending zeros. With more zeros, each mantissa other than zero is
   refused.
