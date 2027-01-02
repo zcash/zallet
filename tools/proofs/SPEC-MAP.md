@@ -79,9 +79,12 @@ Levels:
   `transparent_receiver` (the receiver of a recipient), `built_outputs` (the outputs of a bundle)
   and `proposed_transparent_payments` (the payments of each step, divided into P2PKH or P2SH
   payments and post-quantum payments).
+- `verify_built_transactions` connects the rules above and selects the error text. It has no
+  proof. Unit tests examine it with real transactions of two steps, and with each reason for a
+  refusal.
 - `verify_transactions` has no proof and no unit test, because it reads the wallet database. It
-  connects the rules above, reads each transaction and each address record, and selects the
-  error text.
+  only gives two reads to `verify_built_transactions`: a transaction, and the record of an
+  address.
 - Assumption: the transaction builder makes one transaction for each step and returns them in
   step order. `create_proposed_transactions` in `zcash_client_backend` 0.26.0 does this. Zallet
   checks only that the counts are equal. If two transactions are exchanged, SV-1, TO-1 and
