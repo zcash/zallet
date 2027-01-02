@@ -303,7 +303,7 @@ impl KeyStore {
     /// key material.
     ///
     /// - If [`Self::uses_encrypted_identities`] returns `false`, this always returns
-    ///   `true`.
+    ///   `false`.
     /// - If [`Self::uses_encrypted_identities`] returns `true`, this returns `true` when
     ///   [`Self::unlocked_until`] returns `None`.
     pub(crate) async fn is_locked(&self) -> bool {
@@ -2171,6 +2171,234 @@ mod tests {
                 std::error::Error::source(&error).unwrap().to_string(),
                 crate::fl!("err-wallet-locked")
             );
+        });
+    }
+}
+
+#[cfg(test)]
+mod lock_tests {
+    use std::time::{Duration, SystemTime};
+
+    use age::secrecy::SecretString;
+    use tempfile::tempdir;
+    use zip32::fingerprint::SeedFingerprint;
+
+    use super::{
+        BackupStatus, KeyStore, KeystoreError,
+        testing::{keystore as test_keystore, locked_keystore_and_database, phrase, run_async},
+    };
+    use crate::fl;
+
+    const PASSPHRASE: &str = "correct horse battery staple";
+
+    /// A timeout that no test reaches.
+    const LONG: u64 = 3600;
+    /// A timeout that a test waits for, in seconds. It is the shortest one that the wallet
+    /// passphrase RPC can express, other than zero.
+    const SHORT: u64 = 1;
+    /// The time that a relock task has to lock the keystore after its deadline.
+    const RELOCK_MARGIN: Duration = Duration::from_millis(500);
+    /// How long a test waits for the keystore to lock. It is generous, because only a broken
+    /// keystore reaches it.
+    const RELOCK_DEADLINE: Duration = Duration::from_secs(60);
+
+    fn passphrase(passphrase: &str) -> SecretString {
+        SecretString::from(passphrase.to_owned())
+    }
+
+    /// A locked keystore that holds one mnemonic.
+    async fn locked_keystore(datadir: &tempfile::TempDir) -> (KeyStore, SeedFingerprint) {
+        let (keystore, _) = locked_keystore_and_database(datadir, PASSPHRASE).await;
+        let seed_fp = keystore
+            .encrypt_and_store_mnemonic(phrase([7; 32]), BackupStatus::Confirmed)
+            .await
+            .expect("a locked keystore can store a mnemonic");
+        (keystore, seed_fp)
+    }
+
+    /// Asserts that the keystore is locked: it says so, it has no deadline, and it gives no
+    /// mnemonic.
+    async fn assert_locked(keystore: &KeyStore, seed_fp: &SeedFingerprint) {
+        assert!(keystore.is_locked().await);
+        assert_eq!(keystore.unlocked_until().await, None);
+        let error = keystore
+            .decrypt_mnemonic(seed_fp)
+            .await
+            .expect_err("a locked keystore gives no mnemonic");
+        assert!(
+            error.to_string().contains(&fl!("err-wallet-locked")),
+            "{error}",
+        );
+    }
+
+    /// Asserts that the keystore is unlocked: it says so, it has a deadline, and it gives the
+    /// mnemonic.
+    async fn assert_unlocked(keystore: &KeyStore, seed_fp: &SeedFingerprint) {
+        assert!(!keystore.is_locked().await);
+        assert!(keystore.unlocked_until().await.is_some());
+        let mnemonic = keystore
+            .decrypt_mnemonic(seed_fp)
+            .await
+            .expect("an unlocked keystore gives the mnemonic");
+        assert_eq!(
+            secrecy::ExposeSecret::expose_secret(&mnemonic),
+            phrase([7; 32]).phrase(),
+        );
+    }
+
+    /// Waits for the relock task to lock the keystore.
+    async fn wait_for_relock(keystore: &KeyStore) {
+        tokio::time::timeout(RELOCK_DEADLINE, async {
+            while !keystore.is_locked().await || keystore.unlocked_until().await.is_some() {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .expect("the timeout locks the keystore");
+    }
+
+    /// Only an unlocked keystore gives secrets, and [`KeyStore::lock`] ends that before the
+    /// timeout.
+    #[test]
+    fn lock_takes_the_secrets_away() {
+        let datadir = tempdir().unwrap();
+        run_async(|| async {
+            let (keystore, seed_fp) = locked_keystore(&datadir).await;
+            assert!(keystore.uses_encrypted_identities());
+            assert_locked(&keystore, &seed_fp).await;
+
+            keystore.unlock(passphrase(PASSPHRASE), LONG).await.unwrap();
+            assert_unlocked(&keystore, &seed_fp).await;
+
+            keystore.lock().await;
+            assert_locked(&keystore, &seed_fp).await;
+        });
+    }
+
+    /// The reported deadline is the time of the unlock plus the timeout.
+    #[test]
+    fn the_deadline_follows_the_timeout() {
+        let datadir = tempdir().unwrap();
+        run_async(|| async {
+            let (keystore, _) = locked_keystore(&datadir).await;
+            let timeout = Duration::from_secs(LONG);
+
+            let before = SystemTime::now();
+            keystore.unlock(passphrase(PASSPHRASE), LONG).await.unwrap();
+            let after = SystemTime::now();
+
+            let deadline = keystore.unlocked_until().await.expect("unlocked");
+            assert!((before + timeout..=after + timeout).contains(&deadline));
+        });
+    }
+
+    /// The keystore locks itself when the timeout ends. A later unlock with a shorter timeout
+    /// replaces a longer one.
+    #[test]
+    fn the_last_timeout_locks_the_keystore() {
+        let datadir = tempdir().unwrap();
+        run_async(|| async {
+            let (keystore, seed_fp) = locked_keystore(&datadir).await;
+
+            keystore.unlock(passphrase(PASSPHRASE), LONG).await.unwrap();
+            keystore
+                .unlock(passphrase(PASSPHRASE), SHORT)
+                .await
+                .unwrap();
+            wait_for_relock(&keystore).await;
+            assert_locked(&keystore, &seed_fp).await;
+        });
+    }
+
+    /// The timeout of an earlier unlock does not lock the keystore after a new unlock, also if
+    /// the keystore was locked between them.
+    #[test]
+    fn an_earlier_timeout_has_no_effect() {
+        let datadir = tempdir().unwrap();
+        run_async(|| async {
+            let (keystore, seed_fp) = locked_keystore(&datadir).await;
+
+            for lock_between in [false, true] {
+                let mut timeout = SHORT;
+                let first_deadline = loop {
+                    keystore
+                        .unlock(passphrase(PASSPHRASE), timeout)
+                        .await
+                        .unwrap();
+                    let first_deadline = keystore.unlocked_until().await;
+                    if lock_between {
+                        keystore.lock().await;
+                    }
+                    keystore.unlock(passphrase(PASSPHRASE), LONG).await.unwrap();
+
+                    // On a slow machine, the first timeout can end before the second unlock.
+                    // The test then shows nothing, so try again with a longer timeout.
+                    match first_deadline {
+                        Some(deadline) if SystemTime::now() < deadline => break deadline,
+                        _ => timeout *= 2,
+                    }
+                    assert!(timeout < LONG, "an unlock takes less than {LONG} seconds");
+                };
+
+                let until_deadline = first_deadline
+                    .duration_since(SystemTime::now())
+                    .unwrap_or_default();
+                tokio::time::sleep(until_deadline + RELOCK_MARGIN).await;
+                assert_unlocked(&keystore, &seed_fp).await;
+                keystore.lock().await;
+            }
+        });
+    }
+
+    /// A refused unlock changes nothing: a locked keystore stays locked, and an unlocked one
+    /// keeps its deadline.
+    #[test]
+    fn a_refused_unlock_changes_nothing() {
+        let datadir = tempdir().unwrap();
+        run_async(|| async {
+            let (keystore, seed_fp) = locked_keystore(&datadir).await;
+            let refused = [
+                ("wrong", LONG, KeystoreError::IncorrectPassphrase),
+                ("", LONG, KeystoreError::IncorrectPassphrase),
+                (PASSPHRASE, u64::MAX, KeystoreError::TimeoutTooLarge),
+            ];
+
+            for (attempt, timeout, error) in refused.clone() {
+                let result = keystore.unlock(passphrase(attempt), timeout).await;
+                assert_eq!(result, Err(error));
+                assert_locked(&keystore, &seed_fp).await;
+            }
+
+            keystore.unlock(passphrase(PASSPHRASE), LONG).await.unwrap();
+            let deadline = keystore.unlocked_until().await;
+            for (attempt, timeout, error) in refused {
+                let result = keystore.unlock(passphrase(attempt), timeout).await;
+                assert_eq!(result, Err(error));
+                assert_unlocked(&keystore, &seed_fp).await;
+                assert_eq!(keystore.unlocked_until().await, deadline);
+            }
+        });
+    }
+
+    /// A keystore whose identities are not encrypted has no passphrase to unlock it again, so
+    /// [`KeyStore::lock`] has no effect on it.
+    #[test]
+    fn a_keystore_without_passphrase_is_never_locked() {
+        let datadir = tempdir().unwrap();
+        run_async(|| async {
+            let keystore = test_keystore(&datadir).await;
+            let seed_fp = keystore
+                .encrypt_and_store_mnemonic(phrase([7; 32]), BackupStatus::Confirmed)
+                .await
+                .unwrap();
+            assert!(!keystore.uses_encrypted_identities());
+
+            keystore.lock().await;
+            keystore.unlock_on_terminal().await.unwrap();
+
+            assert!(!keystore.is_locked().await);
+            assert_eq!(keystore.unlocked_until().await, None);
+            assert!(keystore.decrypt_mnemonic(&seed_fp).await.is_ok());
         });
     }
 }
