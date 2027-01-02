@@ -5,7 +5,7 @@ mod code;
 
 use zcash_protocol::value::{MAX_MONEY, Zatoshis};
 
-use code::{RecordedSource, TransparentOutputError};
+use code::{PqOutputError, RecordedSource, TransparentOutputError};
 
 /// The transparent outputs of the largest transaction that the proofs examine.
 const MAX_OUTPUTS: usize = 3;
@@ -219,6 +219,105 @@ fn a_refusal_names_the_first_cause() {
         (None, Err(TransparentOutputError::MissingPayment(addr))) => {
             assert!((0..case.payment_count).any(|i| {
                 case.payments[i].0 == addr && !case.all_paid(addr, case.payments[i].1)
+            }));
+        }
+        (None, result) => assert!(result.is_ok()),
+    }
+}
+
+/// The post-quantum outputs of one transaction, and the payments that it must make.
+struct PqCase {
+    outputs: [(Address, Zatoshis); MAX_OUTPUTS],
+    output_count: usize,
+    payments: [(Address, Zatoshis); MAX_PAYMENTS],
+    payment_count: usize,
+}
+
+fn any_pq_case() -> PqCase {
+    let case = PqCase {
+        outputs: std::array::from_fn(|_| (kani::any(), any_value())),
+        output_count: kani::any(),
+        payments: std::array::from_fn(|_| (kani::any(), any_value())),
+        payment_count: kani::any(),
+    };
+    kani::assume(case.output_count <= MAX_OUTPUTS);
+    kani::assume(case.payment_count <= MAX_PAYMENTS);
+    case
+}
+
+impl PqCase {
+    fn check(&self) -> Result<(), PqOutputError<Address>> {
+        let mut payments = self.payments.to_vec();
+        payments.truncate(self.payment_count);
+        code::check_pq_outputs(self.outputs.into_iter().take(self.output_count), payments)
+    }
+
+    /// Model: the number of payments that are equal to `item`.
+    fn requested(&self, item: (Address, Zatoshis)) -> usize {
+        let mut count = 0;
+        for i in 0..MAX_PAYMENTS {
+            count += usize::from(i < self.payment_count && self.payments[i] == item);
+        }
+        count
+    }
+
+    /// Model: the number of the first `end` outputs that are equal to `item`.
+    fn paid(&self, item: (Address, Zatoshis), end: usize) -> usize {
+        let mut count = 0;
+        for i in 0..MAX_OUTPUTS {
+            count += usize::from(i < end && self.outputs[i] == item);
+        }
+        count
+    }
+}
+
+/// PQ-1: a transaction is accepted exactly when its post-quantum outputs are the requested
+/// payments, in any order. Equal payments need an equal number of outputs.
+#[kani::proof]
+#[kani::unwind(4)]
+fn post_quantum_outputs_are_exactly_the_payments() {
+    let case = any_pq_case();
+    let mut same = true;
+    for i in 0..MAX_OUTPUTS {
+        let output = case.outputs[i];
+        same &= i >= case.output_count
+            || case.paid(output, case.output_count) == case.requested(output);
+    }
+    for i in 0..MAX_PAYMENTS {
+        let payment = case.payments[i];
+        same &= i >= case.payment_count
+            || case.paid(payment, case.output_count) == case.requested(payment);
+    }
+
+    let accepted = case.check().is_ok();
+    kani::cover!(accepted && case.output_count == MAX_OUTPUTS);
+    kani::cover!(accepted && case.output_count == 0);
+    kani::cover!(!accepted && case.output_count == case.payment_count);
+    assert!(accepted == same);
+}
+
+/// PQ-2: a refusal names the first output that no payment vouches for. If there is no such
+/// output, it names a payment that the transaction does not make.
+#[kani::proof]
+#[kani::unwind(4)]
+fn a_post_quantum_refusal_names_the_first_cause() {
+    let case = any_pq_case();
+    let first = (0..case.output_count)
+        .find(|i| case.paid(case.outputs[*i], i + 1) > case.requested(case.outputs[*i]));
+
+    let result = case.check();
+    kani::cover!(matches!(
+        result,
+        Err(PqOutputError::Unrequested { index: 2 })
+    ));
+    kani::cover!(matches!(result, Err(PqOutputError::MissingPayment(_))));
+    match (first, result) {
+        (Some(index), result) => assert!(result == Err(PqOutputError::Unrequested { index })),
+        (None, Err(PqOutputError::MissingPayment(receiver))) => {
+            assert!((0..case.payment_count).any(|i| {
+                let payment = case.payments[i];
+                payment.0 == receiver
+                    && case.paid(payment, case.output_count) < case.requested(payment)
             }));
         }
         (None, result) => assert!(result.is_ok()),

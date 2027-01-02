@@ -74,7 +74,9 @@ use privacy::StepFlows;
 pub(super) use privacy::{IncompatiblePrivacyPolicy, PrivacyPolicy, all_shielded_pools};
 use step_pools::{StepPools, breaks_sapling_deposit_rule};
 use steps::{PaymentError, StepError, transparent_payments, verify_each_step};
-use transparent_outputs::{RecordedSource, TransparentOutputError, account_for_outputs};
+use transparent_outputs::{
+    PqOutputError, RecordedSource, TransparentOutputError, account_for_outputs, check_pq_outputs,
+};
 
 // `deny_unknown_fields` matches `zcashd`, which rejects unknown keys in the
 // amounts objects. Silently ignoring them is dangerous for a payment API: a
@@ -1787,42 +1789,6 @@ pub(super) fn check_transparent_outputs<E>(
             _ => RecordedSource::NotDerived,
         }))
     })
-}
-
-/// Why a post-quantum output of a built transaction failed verification against the
-/// proposal.
-#[derive(Debug, PartialEq, Eq)]
-pub(super) enum PqOutputError {
-    /// The post-quantum output at this position pays no requested payment.
-    Unrequested { index: usize },
-    /// A requested payment output is absent from the transaction.
-    MissingPayment(PqP2shReceiver),
-}
-
-/// Checks that the post-quantum outputs of a built transaction are exactly the requested
-/// payments to post-quantum P2SH receivers.
-///
-/// Each output must match one of `expected_payments` by receiver and value, consuming
-/// it, and all of `expected_payments` must be consumed. Unlike
-/// [`check_transparent_outputs`], an output that matches no payment is never accepted as
-/// the account's own: a transaction sends change to a post-quantum receiver only when it
-/// spends post-quantum coins, which Zallet does not do.
-pub(super) fn check_pq_outputs(
-    outputs: impl IntoIterator<Item = (PqP2shReceiver, Zatoshis)>,
-    mut expected_payments: Vec<(PqP2shReceiver, Zatoshis)>,
-) -> Result<(), PqOutputError> {
-    for (index, output) in outputs.into_iter().enumerate() {
-        let position = expected_payments
-            .iter()
-            .position(|expected| *expected == output)
-            .ok_or(PqOutputError::Unrequested { index })?;
-        expected_payments.swap_remove(position);
-    }
-
-    match expected_payments.first() {
-        Some((receiver, _)) => Err(PqOutputError::MissingPayment(*receiver)),
-        None => Ok(()),
-    }
 }
 
 /// The payments that a proposal step makes through the transparent pool to requested
@@ -3586,7 +3552,7 @@ mod proposal_policy_tests {
 
             // The requested payments verify whatever their order.
             prop_assert_eq!(check_pq_outputs(outputs.clone(), payments.clone()), Ok(()));
-            prop_assert_eq!(check_pq_outputs(vec![], vec![]), Ok(()));
+            prop_assert_eq!(check_pq_outputs::<PqP2shReceiver>(vec![], vec![]), Ok(()));
 
             // An output to a receiver that was not requested is refused.
             let mut extra = outputs.clone();
