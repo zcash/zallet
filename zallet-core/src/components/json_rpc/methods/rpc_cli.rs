@@ -103,6 +103,16 @@ mod tests {
             get("z_sendmany").expect("generated method").params()[4],
             Parameter::new("privacy_policy", false, Conversion::NullableString),
         );
+        // A caller that gives its parameters by position depends on this order.
+        assert_eq!(
+            get("pczt_sign").expect("generated method").params(),
+            &[
+                Parameter::new("pczt", true, Conversion::String),
+                Parameter::new("privacy_policy", false, Conversion::NullableString),
+                Parameter::new("strict", false, Conversion::Json),
+                Parameter::new("account", false, Conversion::NullableString),
+            ],
+        );
     }
 
     #[cfg(zallet_build = "merchant_terminal")]

@@ -88,12 +88,39 @@ pub(super) fn decode_key_scope(value: u32) -> Option<TransparentKeyScope> {
 }
 
 /// The account signing hints recorded in a PCZT by `pczt_create`.
+// Only tests print it: a seed fingerprint is a privacy signal.
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(test, derive(Debug))]
 pub(super) struct SigningHints {
     pub(super) seed_fp: SeedFingerprint,
     pub(super) account_idx: AccountId,
 }
 
-/// Reads the `zallet.v1.*` account signing hints, if present.
+/// The account signing hints that a PCZT holds.
+///
+/// `pczt_create` records the two hints together or not at all.
+#[derive(Clone, Copy)]
+#[cfg_attr(test, derive(Debug))]
+pub(super) enum RecordedHints {
+    /// The PCZT holds neither hint.
+    Absent,
+    /// The PCZT holds only one of the two hints, so they locate no key.
+    Incomplete,
+    /// The PCZT holds the two hints.
+    Complete(SigningHints),
+}
+
+impl RecordedHints {
+    /// Returns the hints if they locate a key.
+    pub(super) fn complete(self) -> Option<SigningHints> {
+        match self {
+            RecordedHints::Complete(hints) => Some(hints),
+            RecordedHints::Absent | RecordedHints::Incomplete => None,
+        }
+    }
+}
+
+/// Reads the `zallet.v1.*` account signing hints.
 ///
 /// A PCZT created elsewhere (another wallet, `zcash-devtool`, a multi-party
 /// flow this wallet did not initiate) carries no hints; that is not an error —
@@ -102,19 +129,21 @@ pub(super) struct SigningHints {
 /// Hints that are present but malformed are rejected: they indicate a corrupted
 /// or tampered PCZT, not a foreign one. A caller that would rather describe a
 /// questionable PCZT than reject it can treat that as “no hints” with
-/// `.ok().flatten()`.
+/// `.ok().and_then(RecordedHints::complete)`.
 ///
 /// This is the only place that knows the hints' byte layout, so the reader
 /// cannot drift from [`PROP_SEED_FINGERPRINT`] and [`PROP_ACCOUNT_INDEX`] as
 /// `pczt_create` writes them.
-pub(super) fn read_signing_hints(pczt: &Pczt) -> RpcResult<Option<SigningHints>> {
+pub(super) fn read_signing_hints(pczt: &Pczt) -> RpcResult<RecordedHints> {
     let proprietary = pczt.global().proprietary();
 
-    let (Some(seed_fp_bytes), Some(account_idx_bytes)) = (
+    let (seed_fp_bytes, account_idx_bytes) = match (
         proprietary.get(PROP_SEED_FINGERPRINT),
         proprietary.get(PROP_ACCOUNT_INDEX),
-    ) else {
-        return Ok(None);
+    ) {
+        (Some(seed_fp_bytes), Some(account_idx_bytes)) => (seed_fp_bytes, account_idx_bytes),
+        (None, None) => return Ok(RecordedHints::Absent),
+        (Some(_), None) | (None, Some(_)) => return Ok(RecordedHints::Incomplete),
     };
 
     let seed_fp =
@@ -134,7 +163,7 @@ pub(super) fn read_signing_hints(pczt: &Pczt) -> RpcResult<Option<SigningHints>>
         ))
     })?;
 
-    Ok(Some(SigningHints {
+    Ok(RecordedHints::Complete(SigningHints {
         seed_fp,
         account_idx,
     }))

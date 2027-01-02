@@ -26,6 +26,18 @@ be considered breaking changes.
 
 ## [Unreleased]
 
+### Added
+
+- `pczt_sign` has a new optional last parameter, `account`: the UUID of the
+  account of this wallet that signs. With it, a wallet that holds the seed can
+  sign a PCZT from a view-only account of a second wallet. Such a PCZT names no
+  account, so `pczt_sign` without `account` still leaves all its inputs
+  unsigned. The call fails and signs nothing if the PCZT names a different
+  account or only a part of one, if the wallet has no seed for the account, or
+  if that seed does not give the recorded viewing key of the account. The
+  parameter only selects the key: examine the PCZT with `pczt_inspect` before
+  you sign it.
+
 ### Changed
 
 - The first sync of a wallet, and the recovery of its history, take less time.
