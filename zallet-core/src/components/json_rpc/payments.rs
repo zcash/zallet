@@ -2554,6 +2554,24 @@ mod transparent_output_tests {
         assert_eq!(built_outputs::<Authorized>(None), BuiltOutputs::default());
     }
 
+    /// All outputs of a long transaction reach the check, of both kinds.
+    #[test]
+    fn each_output_of_a_long_bundle_is_read() {
+        /// The number of outputs of each kind.
+        const LONG: u8 = 40;
+        let addr = |index| TransparentAddress::PublicKeyHash([index; 20]);
+        let legacy = (0..LONG).map(|i| paid_to(addr(i), i.into())).collect();
+        let pq = (0..LONG).map(|i| (i, i.into())).collect::<Vec<_>>();
+
+        assert_eq!(
+            built_outputs(transaction(legacy, &pq).transparent_bundle()),
+            BuiltOutputs {
+                legacy: (0..LONG).map(|i| (Some(addr(i)), zat(i.into()))).collect(),
+                pq: (0..LONG).map(|i| (pq_receiver(i), zat(i.into()))).collect(),
+            },
+        );
+    }
+
     /// A wallet for [`verify_built_transactions`]: the transactions that it stores, and the
     /// answer for the record of each address.
     struct Wallet {
@@ -3332,13 +3350,18 @@ mod proposal_policy_tests {
     /// Wraps one dummy note of [`NOTE_VALUE`] per entry of `pools` as a step's shielded
     /// inputs.
     fn shielded_inputs_spending(pools: &[ShieldedPool]) -> ShieldedInputs<u32> {
+        shielded_inputs_from(TxId::from_bytes([0; 32]), pools)
+    }
+
+    /// As [`shielded_inputs_spending`], with notes that the transaction `txid` created.
+    fn shielded_inputs_from(txid: TxId, pools: &[ShieldedPool]) -> ShieldedInputs<u32> {
         let notes = pools
             .iter()
             .enumerate()
             .map(|(i, pool)| {
                 ReceivedNote::from_parts(
                     i as u32,
-                    TxId::from_bytes([0; 32]),
+                    txid,
                     i as u16,
                     note_in_pool(*pool, NOTE_VALUE),
                     zip32::Scope::External,
@@ -3926,6 +3949,245 @@ mod proposal_policy_tests {
                 payments: vec![],
                 change: vec![PoolType::SAPLING, PoolType::ORCHARD],
             },
+        );
+    }
+
+    /// The number of items in each list of a long step, and of steps in a long proposal. A
+    /// test with few items cannot find a reader that stops after them.
+    const LONG: usize = 40;
+
+    /// The pools of the payments and of the change outputs of a long step, in order.
+    const OUTPUT_POOLS: [PoolType; 3] =
+        [PoolType::ORCHARD, PoolType::SAPLING, PoolType::Transparent];
+
+    /// The address that receives the payment `index` of a long step in the transparent pool.
+    fn long_recipient(index: usize) -> TransparentAddress {
+        TransparentAddress::PublicKeyHash([index as u8; 20])
+    }
+
+    /// A step with [`LONG`] transparent inputs, notes, payments and change outputs. The items
+    /// of each list differ.
+    fn long_step(params: &Network) -> Step<u32> {
+        let value = Zatoshis::const_from_u64;
+        let (_, sapling) = sapling::zip32::ExtendedSpendingKey::master(&[0x2a; 32])
+            .expect("the test seed derives a valid master key")
+            .default_address();
+        let pool = |index: usize| OUTPUT_POOLS[index % OUTPUT_POOLS.len()];
+
+        let inputs = (0..LONG).map(|index| {
+            let txout = TxOut::new(value(NOTE_VALUE), long_recipient(index).script().into());
+            WalletTransparentOutput::from_parts(
+                OutPoint::new([0; 32], index as u32),
+                txout,
+                Some(BlockHeight::from_u32(100)),
+                None,
+                None,
+                None,
+            )
+            .expect("a P2PKH output has a recipient address")
+        });
+        let notes = (0..LONG)
+            .map(|index| all_shielded_pools()[index % 3])
+            .collect::<Vec<_>>();
+        let payments = (0..LONG).map(|index| {
+            let recipient = match pool(index) {
+                PoolType::Transparent => Address::Transparent(long_recipient(index)),
+                PoolType::SAPLING => Address::Sapling(Box::new(sapling)),
+                _ => unified_address(None),
+            };
+            Payment::without_memo(recipient.to_zcash_address(params), value(1 + index as u64))
+        });
+        let request = TransactionRequest::new(payments.collect()).expect("the request is valid");
+        let change = (0..LONG).map(|index| match pool(index) {
+            PoolType::Shielded(pool) => change(pool, 1),
+            PoolType::Transparent => ChangeValue::transparent(value(1)),
+        });
+        let paid = u64::from(
+            request
+                .total()
+                .expect("no overflow")
+                .expect("amounts are set"),
+        );
+        let fee = 2 * LONG as u64 * NOTE_VALUE - paid - LONG as u64;
+
+        Step::from_parts(
+            &[],
+            request,
+            (0..LONG).map(|index| (index, pool(index))).collect(),
+            inputs.collect(),
+            Some(shielded_inputs_spending(&notes)),
+            Some(BlockHeight::from_u32(100)),
+            vec![],
+            TransactionBalance::new(change.collect(), value(fee)).expect("valid balance"),
+            false,
+            false,
+        )
+        .expect("valid step")
+    }
+
+    /// Each reader of a step reads all items of each list.
+    #[test]
+    fn each_item_of_a_long_step_is_read() {
+        let params = Network::Consensus(consensus::Network::TestNetwork);
+        let step = long_step(&params);
+        let outputs = (0..LONG)
+            .map(|index| OUTPUT_POOLS[index % 3])
+            .collect::<Vec<_>>();
+
+        assert_eq!(
+            step_pools(&step),
+            StepPools {
+                transparent_inputs: (0..LONG)
+                    .map(|index| TransparentReceiver::Legacy(long_recipient(index)))
+                    .collect(),
+                spends_prior_step: false,
+                spent_notes: (0..LONG)
+                    .map(|index| all_shielded_pools()[index % 3])
+                    .collect(),
+                payments: outputs.clone(),
+                change: outputs.clone(),
+            },
+        );
+
+        let proposal = proposal_of(vec![step]);
+        let transparent = (0..LONG)
+            .filter(|index| outputs[*index] == PoolType::Transparent)
+            .map(|index| {
+                (
+                    long_recipient(index),
+                    Zatoshis::const_from_u64(1 + index as u64),
+                )
+            })
+            .collect();
+        assert_eq!(
+            proposed_transparent_payments(&params, &proposal),
+            Ok(vec![TransparentPayments {
+                legacy: transparent,
+                pq: vec![],
+            }]),
+        );
+    }
+
+    /// The action limit counts all notes, payments and change outputs of a long step.
+    #[test]
+    fn each_action_of_a_long_step_is_counted() {
+        let params = Network::Consensus(consensus::Network::TestNetwork);
+        let (pool, orchard) = (ShieldedPool::Orchard, PoolType::ORCHARD);
+        let request = || {
+            let recipient = unified_address(None).to_zcash_address(&params);
+            let payment = Payment::without_memo(recipient, Zatoshis::const_from_u64(1));
+            TransactionRequest::new(vec![payment; LONG]).expect("the request is valid")
+        };
+        let pools = || (0..LONG).map(|index| (index, orchard)).collect();
+        let changes = |count| vec![change(pool, 1); count];
+        let exceeded = |count, kind| Err(ShieldedActionLimitExceeded { pool, count, kind });
+
+        let notes = change_only_proposal(&[pool; LONG], changes(1));
+        assert_eq!(check_shielded_action_limits(&notes, LONG), Ok(()));
+        assert_eq!(
+            check_shielded_action_limits(&notes, LONG - 1),
+            exceeded(LONG, "inputs"),
+        );
+        let outputs = build_proposal(&[pool], request(), pools(), changes(LONG));
+        assert_eq!(check_shielded_action_limits(&outputs, 2 * LONG), Ok(()));
+        assert_eq!(
+            check_shielded_action_limits(&outputs, 2 * LONG - 1),
+            exceeded(2 * LONG, "outputs"),
+        );
+    }
+
+    /// A proposal with the given steps. No step spends an output of a prior step.
+    fn proposal_of(steps: Vec<Step<u32>>) -> Proposal<(), u32> {
+        Proposal::multi_step(
+            (),
+            TargetHeight::from(BlockHeight::from_u32(TARGET_HEIGHT)),
+            ConfirmationsPolicy::default(),
+            NonEmpty::from_vec(steps).expect("a proposal has a step"),
+        )
+        .expect("valid proposal")
+    }
+
+    /// The last step of a long proposal counts in each check, also if all other steps are
+    /// private.
+    #[test]
+    fn each_step_of_a_long_proposal_is_read() {
+        let params = regtest_with_nu8(Some(TARGET_HEIGHT));
+        let orchard = ShieldedPool::Orchard;
+        let private = change_only_proposal(&[orchard], vec![change(orchard, 1)]);
+        // No two steps of a proposal can spend the same note.
+        let with_own_notes = |index: usize, step: &Step<u32>| {
+            let txid = TxId::from_bytes([index as u8; 32]);
+            Step::from_parts(
+                &[],
+                step.transaction_request().clone(),
+                step.payment_pools().clone(),
+                vec![],
+                Some(shielded_inputs_from(txid, &step_pools(step).spent_notes)),
+                Some(BlockHeight::from_u32(100)),
+                vec![],
+                step.balance().clone(),
+                false,
+                false,
+            )
+            .expect("valid step")
+        };
+        let with_last = |last: Proposal<(), u32>| {
+            let mut steps = vec![private.steps().first(); LONG - 1];
+            steps.push(last.steps().first());
+            proposal_of(
+                steps
+                    .into_iter()
+                    .enumerate()
+                    .map(|(index, step)| with_own_notes(index, step))
+                    .collect(),
+            )
+        };
+
+        let recipient = TransparentAddress::PublicKeyHash([1; 20]);
+        let pays = with_last(payment_proposal(
+            &params,
+            Address::Transparent(recipient),
+            PoolType::Transparent,
+            100,
+        ));
+        assert_eq!(
+            enforce_privacy_policy(&pays, PrivacyPolicy::FullPrivacy),
+            Err(IncompatiblePrivacyPolicy::TransparentRecipient),
+        );
+        assert_eq!(
+            required_privacy_policy(&pays),
+            PrivacyPolicy::AllowRevealedRecipients,
+        );
+        let mut expected = vec![TransparentPayments::default(); LONG];
+        expected[LONG - 1].legacy = vec![(recipient, Zatoshis::const_from_u64(100))];
+        assert_eq!(proposed_transparent_payments(&params, &pays), Ok(expected));
+
+        // Three Orchard notes and then a Sapling note: the last note crosses between pools.
+        let crosses = [orchard, orchard, orchard, ShieldedPool::Sapling];
+        let crosses = change_only_proposal(&crosses, vec![change(orchard, 1)]);
+        assert_eq!(
+            enforce_privacy_policy(&crosses, PrivacyPolicy::FullPrivacy),
+            Err(IncompatiblePrivacyPolicy::RevealingShieldedAmount(orchard)),
+        );
+
+        let sapling_change = vec![change(ShieldedPool::Sapling, 1)];
+        let deposits = with_last(change_only_proposal(&[orchard], sapling_change));
+        assert_eq!(
+            check_sapling_pool_deposit(&params, &deposits),
+            Err(SaplingPoolDeposit),
+        );
+
+        let spends = with_last(change_only_proposal(
+            &[orchard; 2],
+            vec![change(orchard, 1)],
+        ));
+        assert_eq!(
+            check_shielded_action_limits(&spends, 1),
+            Err(ShieldedActionLimitExceeded {
+                pool: orchard,
+                count: 2,
+                kind: "inputs",
+            }),
         );
     }
 

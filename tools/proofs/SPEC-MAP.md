@@ -47,6 +47,8 @@ Levels:
   files thus examine longer lists, of up to 40 items: the steps in `privacy.rs`, the inputs, the
   outputs and the steps in `step_pools.rs`, the outputs and the payments in
   `transparent_outputs.rs`, and the payments and the steps in `steps.rs`.
+  Unit tests in `payments.rs` give lists of 40 items to each function that reads them from a
+  proposal or from a transaction.
 - PP-4 and PP-5 examine proposals of at most three steps.
 - PF-1 and SD-1 examine each step with at most three transparent inputs, three notes, two
   payments and two change outputs. The code is generic over the receivers, thus it can only
