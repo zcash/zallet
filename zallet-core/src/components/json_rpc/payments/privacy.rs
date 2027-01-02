@@ -348,3 +348,54 @@ pub(crate) fn required_policy(steps: impl IntoIterator<Item = StepFlows>) -> Pri
             policy.meet(required)
         })
 }
+
+#[cfg(test)]
+mod tests {
+    use proptest::prelude::*;
+
+    use super::*;
+
+    /// The proofs examine at most three steps. These tests examine longer proposals.
+    const MAX_STEPS: usize = 40;
+
+    /// A step that reveals nothing.
+    const PRIVATE: StepFlows = StepFlows {
+        transparent_inputs: TransparentInputs::None,
+        transparent_recipient: false,
+        transparent_change: false,
+        shielded_pool_crossed_into: None,
+    };
+
+    proptest! {
+        /// The leak of each step counts in a long proposal: for the check, for its error, and
+        /// for the reported policy.
+        #[test]
+        fn each_step_of_a_long_proposal_counts(
+            length in 2..=MAX_STEPS,
+            sender in any::<prop::sample::Index>(),
+            distance in any::<prop::sample::Index>(),
+        ) {
+            let sender = sender.index(length);
+            let recipient = (sender + 1 + distance.index(length - 1)) % length;
+            let mut steps = vec![PRIVATE; length];
+            let enforce = |steps: &[StepFlows], policy| enforce_policy(steps.to_vec(), policy);
+            prop_assert_eq!(enforce(&steps, PrivacyPolicy::FullPrivacy), Ok(()));
+            prop_assert_eq!(required_policy(steps.clone()), PrivacyPolicy::FullPrivacy);
+
+            steps[sender].transparent_inputs = TransparentInputs::OneAddress;
+            prop_assert_eq!(
+                enforce(&steps, PrivacyPolicy::FullPrivacy),
+                Err(IncompatiblePrivacyPolicy::TransparentSender),
+            );
+            prop_assert_eq!(required_policy(steps.clone()), PrivacyPolicy::AllowRevealedSenders);
+
+            steps[recipient].transparent_recipient = true;
+            prop_assert_eq!(
+                enforce(&steps, PrivacyPolicy::AllowRevealedSenders),
+                Err(IncompatiblePrivacyPolicy::TransparentRecipient),
+            );
+            prop_assert_eq!(required_policy(steps.clone()), PrivacyPolicy::AllowFullyTransparent);
+            prop_assert_eq!(enforce(&steps, PrivacyPolicy::AllowFullyTransparent), Ok(()));
+        }
+    }
+}

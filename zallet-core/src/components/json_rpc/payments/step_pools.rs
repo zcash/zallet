@@ -75,3 +75,107 @@ pub(crate) fn breaks_sapling_deposit_rule<R: PartialEq>(
 ) -> bool {
     nu8_active && steps.into_iter().any(|step| step.deposits_into_sapling())
 }
+
+#[cfg(test)]
+mod tests {
+    use proptest::prelude::*;
+
+    use super::*;
+
+    /// The proofs examine at most three inputs, two outputs and three steps. These tests
+    /// examine longer lists.
+    const MAX_LEN: usize = 40;
+
+    const SAPLING: PoolType = PoolType::SAPLING;
+
+    /// A step that spends notes of `pool` into outputs of the same pool.
+    fn within(pool: ShieldedPool, length: usize) -> StepPools<u8> {
+        StepPools {
+            transparent_inputs: vec![],
+            spends_prior_step: false,
+            spent_notes: vec![pool; length],
+            payments: vec![PoolType::Shielded(pool); length],
+            change: vec![PoolType::Shielded(pool); length],
+        }
+    }
+
+    proptest! {
+        /// One different input or output in a long step changes the facts that decide what the
+        /// step reveals.
+        #[test]
+        fn each_input_and_output_of_a_long_step_is_a_fact(
+            length in 1..=MAX_LEN,
+            position in any::<prop::sample::Index>(),
+        ) {
+            let position = position.index(length);
+            let private = within(ShieldedPool::Orchard, length);
+            let facts = private.flows();
+            prop_assert_eq!(facts, StepFlows {
+                transparent_inputs: TransparentInputs::None,
+                transparent_recipient: false,
+                transparent_change: false,
+                shielded_pool_crossed_into: None,
+            });
+
+            let mut step = private.clone();
+            step.transparent_inputs = vec![1; length];
+            prop_assert_eq!(step.flows(), StepFlows {
+                transparent_inputs: TransparentInputs::OneAddress,
+                ..facts
+            });
+            step.transparent_inputs.insert(position, 2);
+            prop_assert_eq!(step.flows(), StepFlows {
+                transparent_inputs: TransparentInputs::SeveralAddresses,
+                ..facts
+            });
+
+            let mut step = private.clone();
+            step.payments[position] = PoolType::Transparent;
+            prop_assert_eq!(step.flows(), StepFlows { transparent_recipient: true, ..facts });
+
+            let mut step = private.clone();
+            step.change[position] = PoolType::Transparent;
+            prop_assert_eq!(step.flows(), StepFlows { transparent_change: true, ..facts });
+
+            let crossed = |pool| StepFlows { shielded_pool_crossed_into: Some(pool), ..facts };
+            let mut step = private.clone();
+            step.spent_notes.insert(position, ShieldedPool::Sapling);
+            prop_assert_eq!(step.flows(), crossed(ShieldedPool::Orchard));
+
+            let mut step = private.clone();
+            step.payments[position] = SAPLING;
+            prop_assert_eq!(step.flows(), crossed(ShieldedPool::Sapling));
+
+            let mut step = private;
+            step.change[position] = SAPLING;
+            prop_assert_eq!(step.flows(), crossed(ShieldedPool::Sapling));
+        }
+
+        /// One deposit into Sapling is found in a long step, and in each step of a long
+        /// proposal.
+        #[test]
+        fn each_deposit_of_a_long_proposal_is_found(
+            length in 1..=MAX_LEN,
+            position in any::<prop::sample::Index>(),
+        ) {
+            let position = position.index(length);
+            let orchard = within(ShieldedPool::Orchard, length);
+            let sapling = within(ShieldedPool::Sapling, length);
+            let refused = |steps: Vec<StepPools<u8>>| breaks_sapling_deposit_rule(true, steps);
+            prop_assert!(!refused(vec![orchard.clone(), sapling.clone()]));
+
+            let mut payment = orchard.clone();
+            payment.payments[position] = SAPLING;
+            let mut change = orchard.clone();
+            change.change[position] = SAPLING;
+            let mut note = sapling;
+            note.spent_notes.insert(position, ShieldedPool::Orchard);
+            for deposit in [payment, change, note] {
+                let mut steps = vec![orchard.clone(); length];
+                prop_assert!(!refused(steps.clone()));
+                steps[position] = deposit;
+                prop_assert!(refused(steps));
+            }
+        }
+    }
+}
