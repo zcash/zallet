@@ -986,12 +986,19 @@ pub(crate) trait WalletRpc {
     ///   `"AllowLinkingAccountAddresses"`, or `"NoPrivacy"`. Must be at least
     ///   as permissive as the policy reported by `pczt_create`.
     /// - `strict` (bool, optional) If true, fail if any inputs cannot be signed.
+    /// - `account` (string, optional) The UUID of the account of this wallet that
+    ///   signs. Set it for a PCZT that names no account, such as one from a
+    ///   view-only account: without it, no input of such a PCZT is signed. The
+    ///   call fails, and signs nothing, if the PCZT names a different account or
+    ///   if the wallet has no seed for this account. This parameter only selects
+    ///   the key. It does not check what the PCZT pays.
     #[method(name = "pczt_sign")]
     async fn pczt_sign(
         &self,
         pczt: &str,
         privacy_policy: Option<String>,
         strict: Option<bool>,
+        account: Option<String>,
     ) -> pczt_sign::Response;
 
     /// Extracts the final, network-ready transaction from a completed PCZT.
@@ -1540,13 +1547,15 @@ impl<C: Chain> WalletRpcServer for WalletRpcImpl<C> {
         pczt: &str,
         privacy_policy: Option<String>,
         strict: Option<bool>,
+        account: Option<String>,
     ) -> pczt_sign::Response {
         pczt_sign::call(
-            self.general.wallet.params(),
+            &self.general.wallet,
             self.keystore.clone(),
             pczt,
             privacy_policy,
             strict,
+            account,
         )
         .await
     }

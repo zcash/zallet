@@ -88,6 +88,9 @@ pub(super) fn decode_key_scope(value: u32) -> Option<TransparentKeyScope> {
 }
 
 /// The account signing hints recorded in a PCZT by `pczt_create`.
+// Only tests print it: a seed fingerprint is a privacy signal.
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(test, derive(Debug))]
 pub(super) struct SigningHints {
     pub(super) seed_fp: SeedFingerprint,
     pub(super) account_idx: AccountId,

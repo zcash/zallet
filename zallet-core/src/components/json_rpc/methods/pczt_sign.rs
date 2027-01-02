@@ -10,26 +10,29 @@ use rand::{rand_core::UnwrapErr, rngs::SysRng};
 use schemars::JsonSchema;
 use secrecy::ExposeSecret;
 use serde::Serialize;
+use zcash_client_backend::data_api::{Account as _, AccountSource, WalletRead as _};
+use zcash_client_sqlite::AccountUuid;
 use zcash_keys::keys::UnifiedSpendingKey;
 use zcash_keys::keys::transparent::{NonHardenedChildIndex, TransparentKeyScope};
 
 use super::pczt_common::{
-    PROP_ADDRESS_INDEX, PROP_PRIVACY_POLICY, PROP_SCOPE, decode_key_scope, decode_pczt_base64,
-    encode_pczt_base64, read_signing_hints,
+    PROP_ADDRESS_INDEX, PROP_PRIVACY_POLICY, PROP_SCOPE, SigningHints, decode_key_scope,
+    decode_pczt_base64, encode_pczt_base64, read_signing_hints,
 };
 use zcash_protocol::consensus::Parameters as _;
 
 use super::pczt_error::PcztError;
 use crate::{
     components::{
+        database::Database,
         json_rpc::{
             payments::{PrivacyPolicy, parse_privacy_policy},
             server::LegacyCode,
+            utils::{ensure_account_level_derivation, wallet_handle},
         },
         keystore::KeyStore,
     },
     fl,
-    network::Network,
 };
 
 pub(crate) type Response = RpcResult<ResultType>;
@@ -68,6 +71,8 @@ pub(super) const PARAM_PCZT_DESC: &str = "The base64-encoded PCZT to sign.";
 pub(super) const PARAM_PRIVACY_POLICY_DESC: &str = "Policy acknowledging what information the transaction may reveal, using the same values as \
      `z_sendmany`. Defaults to \"FullPrivacy\".";
 pub(super) const PARAM_STRICT_DESC: &str = "If true, fail if any inputs cannot be signed.";
+pub(super) const PARAM_ACCOUNT_DESC: &str =
+    "The UUID of the account of this wallet that signs, for a PCZT that names no account.";
 
 /// Attempts to sign each candidate index, returning how many were signed and
 /// which were left unsigned.
@@ -127,20 +132,80 @@ fn check_privacy_policy(pczt: &Pczt, acknowledged: PrivacyPolicy) -> RpcResult<(
     }
 }
 
+/// Reads the source of the account that the `account` parameter names.
+///
+/// An account that does not exist is an error, and so is a malformed UUID.
+async fn read_account_source(wallet: &Database, account: &str) -> RpcResult<AccountSource> {
+    let account_id = account.parse().map(AccountUuid::from_uuid).map_err(|_| {
+        LegacyCode::InvalidParameter.with_message(format!("not a valid UUID: {account}"))
+    })?;
+
+    Ok(wallet_handle(wallet)
+        .await?
+        .get_account(account_id)
+        .map_err(|e| LegacyCode::Database.with_message(e.to_string()))?
+        .ok_or_else(|| LegacyCode::InvalidParameter.with_message(fl!("err-account-not-found")))?
+        .source()
+        .clone())
+}
+
+/// Selects the hints that locate the signing key.
+///
+/// `recorded` holds the hints of the PCZT. `account` is the source of the account that
+/// the caller named, or `None` if the caller named no account.
+///
+/// - With no `account`, the recorded hints are selected.
+/// - With an `account`, the hints of that account are selected. These are the hints
+///   that `pczt_create` records for it.
+///
+/// # Errors
+///
+/// - The account has no account-level derivation from a seed.
+/// - The recorded hints name a different seed or a different account index. The PCZT and
+///   the caller then disagree about the signer, and neither is a safe choice.
+fn select_signing_hints(
+    recorded: Option<SigningHints>,
+    account: Option<&AccountSource>,
+) -> RpcResult<Option<SigningHints>> {
+    let Some(source) = account else {
+        return Ok(recorded);
+    };
+
+    let derivation = source.key_derivation().ok_or_else(|| {
+        LegacyCode::InvalidAddressOrKey.with_message(fl!("err-pczt-account-without-seed"))
+    })?;
+    ensure_account_level_derivation(derivation)?;
+    let named = SigningHints {
+        seed_fp: *derivation.seed_fingerprint(),
+        account_idx: derivation.account_index(),
+    };
+
+    match recorded {
+        Some(recorded) if recorded != named => {
+            Err(LegacyCode::InvalidParameter.with_message(fl!("err-pczt-account-mismatch")))
+        }
+        _ => Ok(Some(named)),
+    }
+}
+
 /// Signs a PCZT with the wallet's keys.
 ///
-/// Signs every input that the wallet holds keys for, using the account
-/// identified by the `zallet.v1.*` signing hints that `pczt_create` records.
-/// Inputs that do not belong to this wallet are left unsigned and reported, as
-/// is every input of a PCZT that carries no hints (one created by a different
-/// wallet).
+/// Signs every input that the wallet holds keys for, using one account. The account is
+/// `account`, or the one identified by the `zallet.v1.*` signing hints that `pczt_create`
+/// records. See [`select_signing_hints`] for a PCZT that has both.
+///
+/// Inputs that do not belong to this wallet are left unsigned and reported. With no
+/// `account`, so is every input of a PCZT that carries no hints (one created by a
+/// different wallet, or from a view-only account).
 pub(crate) async fn call(
-    params: &Network,
+    wallet: &Database,
     keystore: KeyStore,
     pczt_base64: &str,
     privacy_policy: Option<String>,
     strict: Option<bool>,
+    account: Option<String>,
 ) -> Response {
+    let params = wallet.params();
     let pczt = decode_pczt_base64(pczt_base64)?;
 
     // Signing is the point of no return for the information the transaction
@@ -149,7 +214,13 @@ pub(crate) async fn call(
     // shielded transfer.
     check_privacy_policy(&pczt, parse_privacy_policy(privacy_policy.as_deref())?)?;
 
-    let hints = read_signing_hints(&pczt)?;
+    // The wallet connection is released here, before the keystore takes its own to
+    // decrypt the seed (see `Database::handle`).
+    let account_source = match account.as_deref() {
+        Some(account) => Some(read_account_source(wallet, account).await?),
+        None => None,
+    };
+    let hints = select_signing_hints(read_signing_hints(&pczt)?, account_source.as_ref())?;
 
     // Read the per-input transparent derivation hints before the Signer
     // consumes the PCZT.
@@ -230,7 +301,8 @@ pub(crate) async fn call(
     // Locate the spending key named by the hints. Failure to decrypt the named
     // seed (other than the wallet being locked) means this wallet does not hold
     // it — the multi-party case — and is treated like an absent hint rather
-    // than a server fault.
+    // than a server fault. That case does not apply when the caller named the
+    // account: the wallet must then sign with it, or fail.
     let usk = match &hints {
         None => None,
         Some(hints) => match keystore.decrypt_seed(&hints.seed_fp).await {
@@ -248,6 +320,10 @@ pub(crate) async fn call(
                     && e.to_string() == "Wallet is locked" =>
             {
                 return Err(LegacyCode::WalletUnlockNeeded.with_message(e.to_string()));
+            }
+            Err(e) if account_source.is_some() => {
+                return Err(LegacyCode::Database
+                    .with_message(fl!("err-pczt-account-seed", error = e.to_string())));
             }
             Err(e) => {
                 tracing::info!(
@@ -358,4 +434,481 @@ pub(crate) async fn call(
         unsigned_orchard,
         unsigned_ironwood,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use pczt::roles::{creator::Creator, updater::Updater};
+    use proptest::prelude::*;
+    use secrecy::SecretVec;
+    use tempfile::TempDir;
+    use transparent::{
+        address::TransparentAddress,
+        bundle::{OutPoint, TxOut},
+    };
+    use uuid::Uuid;
+    use zcash_client_backend::data_api::{
+        AccountBirthday, AccountPurpose, WalletWrite as _, Zip32Derivation, chain::ChainState,
+    };
+    use zcash_primitives::{
+        block::BlockHash,
+        transaction::{
+            builder::{BuildConfig, Builder, BundlePadding},
+            fees::zip317,
+        },
+    };
+    use zcash_protocol::{
+        consensus::{H0, NetworkUpgrade},
+        value::Zatoshis,
+    };
+    use zip32::{AccountId, fingerprint::SeedFingerprint};
+
+    use super::*;
+    use crate::components::{
+        json_rpc::methods::pczt_common::{
+            PROP_ACCOUNT_INDEX, PROP_SEED_FINGERPRINT, encode_key_scope,
+        },
+        keystore::{
+            BackupStatus,
+            testing::{keystore_and_database_with_config, phrase, run_async},
+        },
+    };
+
+    /// The entropy of the mnemonic that the keystore holds.
+    const STORED_ENTROPY: [u8; 32] = [7; 32];
+
+    /// A seed that the keystore does not hold.
+    const FOREIGN_SEED: [u8; 32] = [8; 32];
+
+    /// The largest ZIP 32 account index: a hardened index has 31 bits.
+    const MAX_ACCOUNT_INDEX: u32 = (1 << 31) - 1;
+
+    /// The ID of the transaction that holds the coin of the test PCZT.
+    const FUNDING_TXID: [u8; 32] = [0x11; 32];
+
+    /// The value of the output of the test PCZT, in zatoshis.
+    const PAYMENT: Zatoshis = Zatoshis::const_from_u64(70_000);
+
+    /// The hash of the public key that the test PCZT pays.
+    const RECIPIENT: TransparentAddress = TransparentAddress::PublicKeyHash([0x5a; 20]);
+
+    /// The privacy policy that permits a fully transparent transaction.
+    const TRANSPARENT_POLICY: PrivacyPolicy = PrivacyPolicy::AllowFullyTransparent;
+
+    /// The code and the message of an error, for comparison.
+    fn refusal(code: LegacyCode, message: String) -> (i32, String) {
+        (code as i32, message)
+    }
+
+    fn outcome<T>(result: RpcResult<T>) -> Result<T, (i32, String)> {
+        result.map_err(|e| (e.code(), e.message().to_owned()))
+    }
+
+    fn mismatch() -> (i32, String) {
+        refusal(
+            LegacyCode::InvalidParameter,
+            fl!("err-pczt-account-mismatch"),
+        )
+    }
+
+    fn without_seed() -> (i32, String) {
+        refusal(
+            LegacyCode::InvalidAddressOrKey,
+            fl!("err-pczt-account-without-seed"),
+        )
+    }
+
+    fn arb_hints() -> impl Strategy<Value = SigningHints> {
+        (any::<[u8; 32]>(), 0..=MAX_ACCOUNT_INDEX).prop_map(|(seed_fp, index)| SigningHints {
+            seed_fp: SeedFingerprint::from_bytes(seed_fp),
+            account_idx: AccountId::try_from(index).expect("the index is in range"),
+        })
+    }
+
+    /// The source of a derived account for which `pczt_create` records `hints`.
+    fn derived(hints: SigningHints) -> AccountSource {
+        AccountSource::Derived {
+            derivation: Zip32Derivation::new(hints.seed_fp, hints.account_idx, None),
+            key_source: None,
+        }
+    }
+
+    fn imported(purpose: AccountPurpose) -> AccountSource {
+        AccountSource::Imported {
+            purpose,
+            key_source: None,
+        }
+    }
+
+    proptest! {
+        /// With no `account`, the hints of the PCZT select the key, as before.
+        #[test]
+        fn no_account_selects_the_recorded_hints(recorded in proptest::option::of(arb_hints())) {
+            prop_assert_eq!(outcome(select_signing_hints(recorded, None)), Ok(recorded));
+        }
+
+        /// A PCZT from a view-only account has no hints. The account selects the key.
+        #[test]
+        fn account_selects_its_key_for_a_pczt_without_hints(named in arb_hints()) {
+            prop_assert_eq!(
+                outcome(select_signing_hints(None, Some(&derived(named)))),
+                Ok(Some(named)),
+            );
+        }
+
+        /// Hints that name the same seed and index agree with the account.
+        #[test]
+        fn account_agrees_with_equal_hints(named in arb_hints()) {
+            prop_assert_eq!(
+                outcome(select_signing_hints(Some(named), Some(&derived(named)))),
+                Ok(Some(named)),
+            );
+        }
+
+        /// Hints that differ in the seed, in the index, or in both, are refused.
+        #[test]
+        fn account_that_disagrees_with_the_hints_is_refused(
+            named in arb_hints(),
+            other in arb_hints(),
+        ) {
+            crate::i18n::load_languages(&[]);
+            prop_assume!(
+                named.seed_fp != other.seed_fp && named.account_idx != other.account_idx
+            );
+
+            let other_seed = SigningHints { seed_fp: other.seed_fp, ..named };
+            let other_index = SigningHints { account_idx: other.account_idx, ..named };
+            for recorded in [other_seed, other_index, other] {
+                prop_assert_eq!(
+                    outcome(select_signing_hints(Some(recorded), Some(&derived(named)))),
+                    Err(mismatch()),
+                );
+            }
+        }
+
+        /// An account with no account-level derivation has no key for this method, with or
+        /// without hints in the PCZT.
+        #[test]
+        fn account_without_an_account_level_derivation_is_refused(
+            recorded in proptest::option::of(arb_hints()),
+            legacy in arb_hints(),
+        ) {
+            crate::i18n::load_languages(&[]);
+            let legacy_child = Zip32Derivation::new(
+                legacy.seed_fp,
+                legacy.account_idx,
+                Some(0.try_into().expect("the index is in range")),
+            );
+            let legacy_refusal = outcome(ensure_account_level_derivation(&legacy_child))
+                .expect_err("a legacy child has no account-level derivation");
+
+            for (source, expected) in [
+                (imported(AccountPurpose::ViewOnly), without_seed()),
+                (imported(AccountPurpose::Spending { derivation: None }), without_seed()),
+                (
+                    imported(AccountPurpose::Spending { derivation: Some(legacy_child) }),
+                    legacy_refusal,
+                ),
+            ] {
+                prop_assert_eq!(
+                    outcome(select_signing_hints(recorded, Some(&source))),
+                    Err(expected),
+                );
+            }
+        }
+    }
+
+    /// A wallet with one account, for which the keystore holds the seed.
+    struct TestWallet {
+        keystore: KeyStore,
+        database: Database,
+        account: AccountUuid,
+        hints: SigningHints,
+        usk: UnifiedSpendingKey,
+        _datadir: TempDir,
+    }
+
+    impl TestWallet {
+        async fn new() -> Self {
+            let datadir = tempfile::tempdir().unwrap();
+            let (keystore, database) =
+                keystore_and_database_with_config(&datadir, None, |_| {}).await;
+            let seed_fp = keystore
+                .encrypt_and_store_mnemonic(phrase(STORED_ENTROPY), BackupStatus::Confirmed)
+                .await
+                .unwrap();
+            let seed = keystore.decrypt_seed(&seed_fp).await.unwrap();
+            let (account, usk) = create_account(&database, &seed).await;
+
+            TestWallet {
+                keystore,
+                database,
+                account,
+                hints: SigningHints {
+                    seed_fp,
+                    account_idx: AccountId::ZERO,
+                },
+                usk,
+                _datadir: datadir,
+            }
+        }
+
+        /// A PCZT with one P2PKH input, which the account of this wallet can spend.
+        ///
+        /// It has the hints of a transparent input and a recorded privacy policy. A
+        /// view-only account records the same. `recorded` holds the account hints.
+        fn pczt(&self, recorded: Option<SigningHints>) -> String {
+            let params = *self.database.params();
+            let scope = TransparentKeyScope::EXTERNAL;
+            let address_index = NonHardenedChildIndex::ZERO;
+            let pubkey = self
+                .usk
+                .transparent()
+                .expect("the account has a transparent key")
+                .derive_secret_key(scope, address_index)
+                .unwrap()
+                .public_key();
+            let coin_address = TransparentAddress::from_pubkey(&pubkey);
+
+            let builder_spending = |coin_value| {
+                let mut builder = Builder::new(
+                    params,
+                    params
+                        .activation_height(NetworkUpgrade::Nu6)
+                        .expect("NU6 is active on the test network"),
+                    BuildConfig::Standard {
+                        sapling_anchor: None,
+                        orchard_anchor: None,
+                        ironwood_anchor: None,
+                        orchard_padding: BundlePadding::DEFAULT,
+                        ironwood_padding: BundlePadding::DEFAULT,
+                    },
+                );
+                builder
+                    .add_transparent_p2pkh_input(
+                        pubkey,
+                        OutPoint::new(FUNDING_TXID, 0),
+                        TxOut::new(coin_value, coin_address.script().into()),
+                    )
+                    .expect("the coin pays the key of the account");
+                builder
+                    .add_transparent_output(&RECIPIENT, PAYMENT)
+                    .expect("the output is valid");
+                builder
+            };
+
+            // The fee does not depend on the values.
+            let fee_rule = zip317::FeeRule::standard();
+            let fee = builder_spending(PAYMENT).get_fee(&fee_rule).unwrap();
+            let parts = builder_spending((PAYMENT + fee).unwrap())
+                .build_for_pczt(UnwrapErr(SysRng), &fee_rule)
+                .expect("the transaction is balanced")
+                .pczt_parts;
+
+            let pczt = Updater::new(Creator::build_from_parts(parts).unwrap())
+                .unwrap()
+                .update_global_with(|mut global| {
+                    global.set_proprietary(
+                        PROP_PRIVACY_POLICY.to_string(),
+                        TRANSPARENT_POLICY.to_string().into_bytes(),
+                    );
+                    if let Some(hints) = recorded {
+                        global.set_proprietary(
+                            PROP_SEED_FINGERPRINT.to_string(),
+                            hints.seed_fp.to_bytes().to_vec(),
+                        );
+                        global.set_proprietary(
+                            PROP_ACCOUNT_INDEX.to_string(),
+                            u32::from(hints.account_idx).to_le_bytes().to_vec(),
+                        );
+                    }
+                })
+                .update_transparent_with(|mut bundle| {
+                    bundle.update_input_with(0, |mut input| {
+                        input.set_proprietary(
+                            PROP_SCOPE.to_string(),
+                            encode_key_scope(scope).to_le_bytes().to_vec(),
+                        );
+                        input.set_proprietary(
+                            PROP_ADDRESS_INDEX.to_string(),
+                            address_index.index().to_le_bytes().to_vec(),
+                        );
+                        Ok(())
+                    })
+                })
+                .unwrap()
+                .finish();
+
+            encode_pczt_base64(pczt).unwrap()
+        }
+
+        /// Calls `pczt_sign`. Returns the count of signed inputs and the unsigned inputs.
+        async fn sign(
+            &self,
+            pczt: &str,
+            policy: PrivacyPolicy,
+            account: Option<String>,
+        ) -> Result<(usize, Vec<usize>), (i32, String)> {
+            let response = call(
+                &self.database,
+                self.keystore.clone(),
+                pczt,
+                Some(policy.to_string()),
+                None,
+                account,
+            )
+            .await;
+
+            outcome(response).map(|r| (r.transparent_signed, r.unsigned_transparent))
+        }
+    }
+
+    async fn create_account(
+        database: &Database,
+        seed: &SecretVec<u8>,
+    ) -> (AccountUuid, UnifiedSpendingKey) {
+        let birthday = AccountBirthday::from_parts(ChainState::empty(H0, BlockHash([0; 32])), None);
+        database
+            .handle()
+            .await
+            .unwrap()
+            .create_account("test", seed, &birthday, None)
+            .unwrap()
+    }
+
+    fn uuid_of(account: AccountUuid) -> Option<String> {
+        Some(account.expose_uuid().to_string())
+    }
+
+    /// A PCZT from a view-only account is signed only if the caller names the account.
+    #[test]
+    fn named_account_signs_a_pczt_without_hints() {
+        run_async(|| async {
+            let wallet = TestWallet::new().await;
+            let pczt = wallet.pczt(None);
+
+            assert_eq!(
+                (
+                    wallet.sign(&pczt, TRANSPARENT_POLICY, None).await,
+                    wallet
+                        .sign(&pczt, TRANSPARENT_POLICY, uuid_of(wallet.account))
+                        .await,
+                ),
+                (Ok((0, vec![0])), Ok((1, vec![]))),
+            );
+        });
+    }
+
+    /// A PCZT with the hints of the account is signed with and without `account`. A PCZT
+    /// that names a different account is refused if the caller names one.
+    #[test]
+    fn recorded_hints_are_compared_with_the_named_account() {
+        run_async(|| async {
+            let wallet = TestWallet::new().await;
+            let account = uuid_of(wallet.account);
+            let own = wallet.pczt(Some(wallet.hints));
+            let other = wallet.pczt(Some(SigningHints {
+                seed_fp: SeedFingerprint::from_seed(&FOREIGN_SEED).expect("the length is valid"),
+                ..wallet.hints
+            }));
+
+            assert_eq!(
+                (
+                    wallet.sign(&own, TRANSPARENT_POLICY, None).await,
+                    wallet.sign(&own, TRANSPARENT_POLICY, account.clone()).await,
+                    wallet.sign(&other, TRANSPARENT_POLICY, None).await,
+                    wallet.sign(&other, TRANSPARENT_POLICY, account).await,
+                ),
+                (
+                    Ok((1, vec![])),
+                    Ok((1, vec![])),
+                    Ok((0, vec![0])),
+                    Err(mismatch()),
+                ),
+            );
+        });
+    }
+
+    /// An `account` that is not a UUID, or that names no account of the wallet, is refused.
+    #[test]
+    fn unknown_account_is_refused() {
+        run_async(|| async {
+            let wallet = TestWallet::new().await;
+            let pczt = wallet.pczt(None);
+
+            assert_eq!(
+                (
+                    wallet
+                        .sign(&pczt, TRANSPARENT_POLICY, Some("0".into()))
+                        .await,
+                    wallet
+                        .sign(&pczt, TRANSPARENT_POLICY, Some(Uuid::nil().to_string()))
+                        .await,
+                ),
+                (
+                    Err(refusal(
+                        LegacyCode::InvalidParameter,
+                        "not a valid UUID: 0".into(),
+                    )),
+                    Err(refusal(
+                        LegacyCode::InvalidParameter,
+                        fl!("err-account-not-found"),
+                    )),
+                ),
+            );
+        });
+    }
+
+    /// The caller expects a signature from the account that they name. A missing seed is
+    /// thus an error, and not a PCZT with zero signed inputs.
+    #[test]
+    fn named_account_with_no_seed_in_the_keystore_is_refused() {
+        run_async(|| async {
+            let wallet = TestWallet::new().await;
+            let foreign_seed = SecretVec::new(FOREIGN_SEED.to_vec());
+            let (account, _) = create_account(&wallet.database, &foreign_seed).await;
+            let missing = wallet
+                .keystore
+                .decrypt_seed(&SeedFingerprint::from_seed(&FOREIGN_SEED).unwrap())
+                .await
+                .err()
+                .expect("the keystore does not hold this seed");
+
+            assert_eq!(
+                wallet
+                    .sign(&wallet.pczt(None), TRANSPARENT_POLICY, uuid_of(account))
+                    .await,
+                Err(refusal(
+                    LegacyCode::Database,
+                    fl!("err-pczt-account-seed", error = missing.to_string()),
+                )),
+            );
+        });
+    }
+
+    /// `account` gives no way around the privacy policy that the PCZT records.
+    #[test]
+    fn named_account_does_not_replace_the_policy_check() {
+        run_async(|| async {
+            let wallet = TestWallet::new().await;
+
+            assert_eq!(
+                wallet
+                    .sign(
+                        &wallet.pczt(None),
+                        PrivacyPolicy::FullPrivacy,
+                        uuid_of(wallet.account),
+                    )
+                    .await,
+                Err(refusal(
+                    LegacyCode::InvalidParameter,
+                    fl!(
+                        "err-pczt-policy-not-acknowledged",
+                        required = <&'static str>::from(TRANSPARENT_POLICY),
+                        acknowledged = <&'static str>::from(PrivacyPolicy::FullPrivacy),
+                    ),
+                )),
+            );
+        });
+    }
 }

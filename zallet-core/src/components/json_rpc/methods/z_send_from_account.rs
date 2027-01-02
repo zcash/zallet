@@ -139,13 +139,14 @@ pub(crate) async fn call<C: Chain>(
     // `strict` guarantees that every input was signed: this wallet created the
     // PCZT from its own account, so an unsigned input is a failure, not a
     // multi-party hand-off. The caller's policy doubles as the acknowledgement
-    // that signing requires.
+    // that signing requires. The PCZT names the account, so no account is given.
     let signed = pczt_sign::call(
-        wallet.params(),
+        &wallet,
         keystore.clone(),
         &proved.pczt,
         Some(privacy_policy.to_string()),
         Some(true),
+        None,
     )
     .await?;
 
