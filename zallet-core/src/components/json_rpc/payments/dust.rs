@@ -15,6 +15,12 @@ pub(crate) const TRANSPARENT_DUST_THRESHOLD: Zatoshis = {
     Zatoshis::const_from_u64(if p2pkh > p2sh { p2pkh } else { p2sh })
 };
 
+/// Smallest value a post-quantum output can carry and still be relayed.
+///
+/// Zebra applies the same formula to the size of this output, in `PqOutput::is_dust`.
+pub(crate) const PQ_DUST_THRESHOLD: Zatoshis =
+    Zatoshis::const_from_u64(transparent_dust_threshold(PQ_OUTPUT_SIZE));
+
 /// Relay fee rate used by the dust rule, in zatoshis per 1000 bytes (`DEFAULT_MIN_RELAY_TX_FEE / 10`
 /// in zcashd, `ONE_THIRD_DUST_THRESHOLD_RATE` in zebra).
 const DUST_THRESHOLD_RATE: u64 = 100;
@@ -24,6 +30,10 @@ pub(super) const P2PKH_OUTPUT_SIZE: u64 = 8 + 1 + 25;
 
 /// Serialized size of a P2SH output: 8-byte value, 1-byte script length, 23-byte script.
 pub(super) const P2SH_OUTPUT_SIZE: u64 = 8 + 1 + 23;
+
+/// Serialized size of a post-quantum output: 8-byte value, 1-byte format, 1-byte scheme,
+/// 32-byte commitment.
+pub(super) const PQ_OUTPUT_SIZE: u64 = 8 + 1 + 1 + 32;
 
 /// Dust threshold in zatoshis for a transparent output of the given serialized size.
 ///
@@ -45,5 +55,7 @@ mod tests {
         assert_eq!(transparent_dust_threshold(P2PKH_OUTPUT_SIZE), 54);
         assert_eq!(transparent_dust_threshold(P2SH_OUTPUT_SIZE), 54);
         assert_eq!(u64::from(TRANSPARENT_DUST_THRESHOLD), 54);
+        // zebra `transparent::PqOutput::is_dust`.
+        assert_eq!(u64::from(PQ_DUST_THRESHOLD), 57);
     }
 }
