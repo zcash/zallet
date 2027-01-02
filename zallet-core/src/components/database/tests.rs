@@ -352,6 +352,66 @@ fn existing_world_readable_wallet_db_is_tightened_on_open() {
 #[cfg(unix)]
 const WORLD_READABLE_FILE_MODE: u32 = 0o644;
 
+#[test]
+fn database_with_unknown_migration_is_refused_without_writes() {
+    let datadir = tempdir().unwrap();
+    let config = test_config(datadir.path(), NetworkType::Test);
+    create_wallet_db(config.wallet_db_path(), &["999.0.0"]);
+    Connection::open(config.wallet_db_path())
+        .unwrap()
+        .execute(
+            "INSERT INTO schemer_migrations (id) VALUES (:id)",
+            named_params! { ":id": [0xffu8; 16] },
+        )
+        .unwrap();
+
+    let err = open_database(&config).expect_err("newer database must be refused");
+    assert!(
+        err.to_string().contains("newer version") && err.to_string().contains("999.0.0"),
+        "unexpected error: {err}",
+    );
+
+    let conn = Connection::open(config.wallet_db_path()).unwrap();
+    assert_eq!(count_recorded_versions(&conn, crate::build::PKG_VERSION), 0);
+}
+
+#[test]
+fn database_at_own_schema_is_allowed() {
+    let datadir = tempdir().unwrap();
+    let config = test_config(datadir.path(), NetworkType::Test);
+    create_wallet_db(config.wallet_db_path(), &["0.1.0-alpha.4"]);
+
+    open_database(&config).expect("database at this schema must open");
+}
+
+#[test]
+fn older_database_is_migrated_forward() {
+    let datadir = tempdir().unwrap();
+    let config = test_config(datadir.path(), NetworkType::Test);
+    {
+        // A database from before the keystore migrations.
+        let mut conn = Connection::open(config.wallet_db_path()).unwrap();
+        let mut db_data = WalletDb::from_connection(
+            &mut conn,
+            Network::Consensus(consensus::Network::TestNetwork),
+            SystemClock,
+            UnwrapErr(SysRng),
+        );
+        WalletMigrator::new()
+            .with_external_migrations(database::ext::migrations::all(NetworkType::Test).collect())
+            .init_or_migrate(&mut db_data)
+            .unwrap();
+        conn.execute(
+            "INSERT INTO ext_zallet_db_version_metadata
+             VALUES ('0.1.0-alpha.4', NULL, NULL, '2026-01-01 00:00:00Z')",
+            [],
+        )
+        .unwrap();
+    }
+
+    open_database(&config).expect("older database must open");
+}
+
 fn test_config(datadir: &std::path::Path, network_type: NetworkType) -> ZalletConfig {
     ZalletConfig {
         datadir: Some(datadir.to_path_buf()),
