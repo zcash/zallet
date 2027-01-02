@@ -21,7 +21,7 @@ use crate::{
         database::Database,
         json_rpc::{
             server::LegacyCode,
-            utils::{ensure_account_level_derivation, wallet_handle},
+            utils::{decryption_error, ensure_account_level_derivation, wallet_handle},
         },
         keystore::KeyStore,
     },
@@ -126,7 +126,7 @@ async fn get_transparent_secret_key(
             let seed = keystore
                 .decrypt_seed(derivation.seed_fingerprint())
                 .await
-                .map_err(map_wallet_locked_error)?;
+                .map_err(decryption_error)?;
 
             let usk = UnifiedSpendingKey::from_seed(
                 &params,
@@ -146,7 +146,7 @@ async fn get_transparent_secret_key(
         TransparentAddressSource::StandalonePubkey(pubkey) => keystore
             .decrypt_standalone_transparent_keys(std::slice::from_ref(pubkey))
             .await
-            .map_err(map_wallet_locked_error)?
+            .map_err(decryption_error)?
             .into_iter()
             .next()
             .ok_or_else(|| LegacyCode::Wallet.with_static("Private key not available")),
@@ -162,20 +162,6 @@ async fn get_transparent_secret_key(
         TransparentAddressSource::Zip48 { .. } | TransparentAddressSource::PqP2sh { .. } => {
             Err(LegacyCode::Wallet.with_static("Private key not available"))
         }
-    }
-}
-
-/// Maps keystore errors, converting "Wallet is locked" to the appropriate RPC error.
-fn map_wallet_locked_error(e: crate::error::Error) -> jsonrpsee::types::ErrorObject<'static> {
-    match e.kind() {
-        // TODO: Improve internal error types.
-        //       https://github.com/zcash/zallet/issues/256
-        crate::error::ErrorKind::Generic if e.to_string() == "Wallet is locked" => {
-            LegacyCode::WalletUnlockNeeded.with_static(
-                "Error: Please enter the wallet passphrase with walletpassphrase first.",
-            )
-        }
-        _ => LegacyCode::Database.with_message(e.to_string()),
     }
 }
 

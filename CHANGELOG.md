@@ -58,6 +58,9 @@ be considered breaking changes.
 
 ### Fixed
 
+- `signmessage`, `z_sendfromaccount` and `z_shieldcoinbase` now answer -13
+  instead of -20 when the wallet is locked, and the error asks for the
+  passphrase (#448).
 - The wallet now gets the details of each send that it finds during the recovery
   of its history. Before, a send without change could stay in the history without
   a recipient and an amount. Wallets with such sends get the missing details

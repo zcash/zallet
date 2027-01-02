@@ -925,7 +925,7 @@ impl KeyStore {
         // Acquire a read lock on the identities for decryption.
         let identities = self.identities.read().await;
         if identities.is_empty() {
-            return Err(ErrorKind::Generic.context(fl!("err-wallet-locked")).into());
+            return Err(ErrorKind::Generic.context(KeystoreError::Locked).into());
         }
 
         let encrypted_mnemonic = self
@@ -984,7 +984,7 @@ impl KeyStore {
         // Acquire a read lock on the identities for decryption.
         let identities = self.identities.read().await;
         if identities.is_empty() {
-            return Err(ErrorKind::Generic.context(fl!("err-wallet-locked")).into());
+            return Err(ErrorKind::Generic.context(KeystoreError::Locked).into());
         }
 
         let encrypted_legacy_seed = self
@@ -1051,7 +1051,7 @@ impl KeyStore {
         // Acquire a read lock on the identities for decryption.
         let identities = self.identities.read().await;
         if identities.is_empty() {
-            return Err(ErrorKind::Generic.context(fl!("err-wallet-locked")).into());
+            return Err(ErrorKind::Generic.context(KeystoreError::Locked).into());
         }
 
         // Query all standalone sapling keys and find the one matching the address.
@@ -1124,7 +1124,7 @@ impl KeyStore {
         // Acquire a read lock on the identities for decryption.
         let identities = self.identities.read().await;
         if identities.is_empty() {
-            return Err(ErrorKind::Generic.context(fl!("err-wallet-locked")).into());
+            return Err(ErrorKind::Generic.context(KeystoreError::Locked).into());
         }
 
         let dfvk_bytes = dfvk.to_bytes();
@@ -1190,7 +1190,7 @@ impl KeyStore {
         // Acquire a read lock on the identities for decryption.
         let identities = self.identities.read().await;
         if identities.is_empty() {
-            return Err(ErrorKind::Generic.context(fl!("err-wallet-locked")).into());
+            return Err(ErrorKind::Generic.context(KeystoreError::Locked).into());
         }
 
         let encrypted_keys = self

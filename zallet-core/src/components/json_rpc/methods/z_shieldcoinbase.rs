@@ -48,7 +48,10 @@ use crate::{
                 PrivacyPolicy, SendResult, broadcast_transactions, parse_memo, verify_transactions,
             },
             server::LegacyCode,
-            utils::{JsonZec, ensure_account_level_derivation, value_from_zatoshis, wallet_handle},
+            utils::{
+                JsonZec, decryption_error, ensure_account_level_derivation, value_from_zatoshis,
+                wallet_handle,
+            },
         },
         keystore::KeyStore,
     },
@@ -366,12 +369,7 @@ pub(crate) async fn call<C: Chain>(
     let seed = keystore
         .decrypt_seed(derivation.seed_fingerprint())
         .await
-        .map_err(|e| match e.kind() {
-            crate::error::ErrorKind::Generic if e.to_string() == "Wallet is locked" => {
-                LegacyCode::WalletUnlockNeeded.with_message(e.to_string())
-            }
-            _ => LegacyCode::Database.with_message(e.to_string()),
-        })?;
+        .map_err(decryption_error)?;
     let usk =
         UnifiedSpendingKey::from_seed(&params, seed.expose_secret(), derivation.account_index())
             .map_err(|e| LegacyCode::InvalidAddressOrKey.with_message(e.to_string()))?;
