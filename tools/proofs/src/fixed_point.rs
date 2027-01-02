@@ -201,9 +201,11 @@ mod tests {
             }
         }
 
-        /// FP-4: the parser returns each amount in the format that Zallet prints.
+        /// FP-4: the parser returns each amount that has eight decimals.
+        ///
+        /// Zallet prints this format. A unit test of `value_from_zatoshis` examines this.
         #[test]
-        fn the_parser_returns_each_printed_amount(value in 0..=MAX_RESULT) {
+        fn the_parser_returns_each_amount_with_eight_decimals(value in 0..=MAX_RESULT) {
             let text = format!("{}.{:08}", value / 100_000_000, value % 100_000_000);
             prop_assert_eq!(code::parse_fixed_point(&text, DECIMALS), Some(value as i64));
         }

@@ -535,7 +535,7 @@ mod tests {
     use {
         super::{
             ZCASH_LEGACY_ACCOUNT, ensure_seed_is_backed_up, parse_account_parameter,
-            parse_fixed_point, zatoshis_from_value,
+            parse_fixed_point, value_from_zatoshis, zatoshis_from_value, zec_str,
         },
         crate::components::{
             json_rpc::{
@@ -829,6 +829,22 @@ mod tests {
         assert!(zatoshis_from_value(&"1e+11".into()).is_err()); //overflow error
         assert!(zatoshis_from_value(&"1e11".into()).is_err()); //overflow error signless
         assert!(zatoshis_from_value(&"93e+9".into()).is_err()); //overflow error
+    }
+
+    #[cfg(zallet_build = "wallet")]
+    proptest::proptest! {
+        /// Each amount is printed with eight decimals, in JSON and as text, and the parser
+        /// returns the same amount. The rule FP-4 in `tools/proofs` assumes this format.
+        #[test]
+        fn each_printed_amount_is_parsed(value in 0..=zcash_protocol::value::MAX_MONEY) {
+            let amount = Zatoshis::const_from_u64(value);
+            let printed = value_from_zatoshis(amount);
+            let json = serde_json::to_value(&printed).expect("an amount is valid JSON");
+
+            proptest::prop_assert_eq!(printed.to_string(), zec_str(value));
+            proptest::prop_assert_eq!(json.to_string(), zec_str(value));
+            proptest::prop_assert_eq!(zatoshis_from_value(&json), Ok(amount));
+        }
     }
 
     #[cfg(zallet_build = "wallet")]
