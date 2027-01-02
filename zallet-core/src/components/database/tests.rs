@@ -438,3 +438,36 @@ fn count_recorded_versions(conn: &Connection, version: &str) -> usize {
     )
     .unwrap()
 }
+
+/// The statement that `zcash_client_sqlite` runs for each stored block must not read the
+/// complete `transactions` table. Opening the wallet again must restore a lost index.
+#[tokio::test(flavor = "multi_thread")]
+async fn transactions_are_indexed_by_mined_height() {
+    crate::i18n::load_languages(&[]);
+    let datadir = tempdir().unwrap();
+    let config = ZalletConfig {
+        datadir: Some(datadir.path().to_path_buf()),
+        ..Default::default()
+    };
+    let plan = || {
+        let conn = Connection::open(config.wallet_db_path()).unwrap();
+        conn.query_row(
+            "EXPLAIN QUERY PLAN UPDATE transactions SET block = 1 WHERE mined_height = 1",
+            [],
+            |row| row.get::<_, String>("detail"),
+        )
+        .unwrap()
+    };
+
+    drop(database::Database::open(&config).await.unwrap());
+    assert!(plan().contains("ext_zallet_transactions_mined_height"));
+
+    Connection::open(config.wallet_db_path())
+        .unwrap()
+        .execute("DROP INDEX ext_zallet_transactions_mined_height", [])
+        .unwrap();
+    assert!(plan().starts_with("SCAN"));
+
+    drop(database::Database::open(&config).await.unwrap());
+    assert!(plan().contains("ext_zallet_transactions_mined_height"));
+}

@@ -5,7 +5,7 @@
     reason = "each build uses only the items that its proofs examine"
 )]
 #[path = "../../../zallet-core/src/components/json_rpc/payments/privacy.rs"]
-mod code;
+pub(crate) mod code;
 
 use code::PrivacyPolicy;
 
@@ -205,15 +205,25 @@ mod proofs {
     }
 
     /// PP-4: the check accepts a proposal exactly when the policy allows all that it reveals.
+    /// A refusal has the error of the first step that the policy does not allow.
+    ///
+    /// PP-3 proves the error of one step.
     #[kani::proof]
     #[kani::unwind(8)]
     fn enforcement_accepts_exactly_the_allowed_proposals() {
         let (steps, policy) = (any_steps(), any_policy());
         let leaks = steps.clone().fold(0, |all, step| all | revealed(step));
+        let mut refused = steps
+            .clone()
+            .filter(|step| revealed(*step) & !allowed(policy) != 0);
+        let (first, second) = (refused.next(), refused.next());
+        let error = |step: StepFlows| step.requirement().map(|(_, error)| error);
+
         let result = code::enforce_policy(steps, policy);
         kani::cover!(result.is_ok() && leaks != 0);
-        kani::cover!(result.is_err());
+        kani::cover!(second.is_some() && first.and_then(error) != second.and_then(error));
         assert!(result.is_ok() == (leaks & !allowed(policy) == 0));
+        assert!(result.err() == first.and_then(error));
     }
 
     /// PP-5: the reported policy allows exactly what the proposal reveals.

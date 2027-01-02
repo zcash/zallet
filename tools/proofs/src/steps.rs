@@ -80,7 +80,9 @@ mod tests {
             Payment::Absent => None,
             // The amount is examined first, so this receiver has no effect.
             Payment::WithoutAmount => Some((None, Err(PaymentError::NotTransparent))),
-            Payment::ToUnifiedWithoutReceiver => Some((value, Err(PaymentError::NoLegacyReceiver))),
+            Payment::ToUnifiedWithoutReceiver => {
+                Some((value, Err(PaymentError::NoTransparentReceiver)))
+            }
             Payment::ToOtherKind => Some((value, Err(PaymentError::NotTransparent))),
             Payment::Shielded(_) | Payment::Payable => Some((value, Ok((s, position)))),
         }
@@ -110,7 +112,7 @@ mod tests {
                     Payment::Shielded(_) | Payment::Payable => None,
                     Payment::Absent => Some(PaymentError::Nonexistent),
                     Payment::WithoutAmount => Some(PaymentError::NoAmount),
-                    Payment::ToUnifiedWithoutReceiver => Some(PaymentError::NoLegacyReceiver),
+                    Payment::ToUnifiedWithoutReceiver => Some(PaymentError::NoTransparentReceiver),
                     Payment::ToOtherKind => Some(PaymentError::NotTransparent),
                 });
                 let expected = match cause {
@@ -167,13 +169,7 @@ mod proofs {
                 Err(kani::any())
             }
         });
-        let outputs: [Result<usize, Error>; N] = std::array::from_fn(|_| {
-            if kani::any() {
-                Ok(below_n())
-            } else {
-                Err(kani::any())
-            }
-        });
+        let outputs: [usize; N] = std::array::from_fn(|_| below_n());
         let checks: [[Result<(), Error>; N]; N] = kani::any();
 
         let mut expected = payments.to_vec();
@@ -194,11 +190,8 @@ mod proofs {
         }
         for i in 0..N {
             if i < tx_count {
-                let step = reads[txids[i]].and_then(|tx| {
-                    outputs[tx]
-                        .and_then(|outputs| checks[outputs][payments[i]])
-                        .map(|()| tx)
-                });
+                let step =
+                    reads[txids[i]].and_then(|tx| checks[outputs[tx]][payments[i]].map(|()| tx));
                 match step {
                     Err(cause) => {
                         assert!(result == Err(StepError::Refused(cause)));

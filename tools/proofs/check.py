@@ -11,8 +11,22 @@ import sys
 from mutants import PROOFS, ROOT, included_files
 
 FUNCTION = re.compile(r"^\s*(?:pub(?:\([^)]*\))? )?(?:const )?(?:unsafe )?fn (\w+)", re.M)
-PROOF = re.compile(r"#\[(?:kani::proof|test)\]\n(?:\s*#\[.*\]\n)*\s*fn (\w+)")
-RULE = re.compile(r"^\s*/// ([A-Z]{2}-\d+):", re.M)
+RULE = re.compile(r"/// ([A-Z]{2}-\d+):")
+
+
+def annotated_proofs(text):
+    """Map each proof of a module to the rules that its documentation names."""
+    proofs, rules, is_proof = {}, set(), False
+    for line in map(str.strip, text.splitlines()):
+        if name := re.match(r"fn (\w+)", line):
+            if is_proof:
+                proofs[name[1]] = rules
+        elif line.startswith(("///", "#[")):
+            rules = rules | set(RULE.findall(line))
+            is_proof = is_proof or line in ("#[kani::proof]", "#[test]")
+            continue
+        rules, is_proof = set(), False
+    return proofs
 
 
 def map_errors():
@@ -25,17 +39,18 @@ def map_errors():
                 return [f"bad or repeated row: {line}"]
             rows[cells[0]] = [set(re.findall(r"`(\w+)`", cells[n])) for n in (3, 4)]
 
-    modules = [path.read_text() for path in (PROOFS / "src").glob("*.rs")]
+    proofs = {}
+    for path in (PROOFS / "src").glob("*.rs"):
+        proofs |= annotated_proofs(path.read_text())
     # The unit tests of a source file are at its end.
     sources = [
         (ROOT / path).read_text().split("#[cfg(test)]")[0]
         for path in included_files().values()
     ]
     pairs = {
-        "rule": (set(rows), {rule for text in modules for rule in RULE.findall(text)}),
         "proof": (
-            set().union(*(proofs for _, proofs in rows.values())),
-            {name for text in modules for name in PROOF.findall(text)},
+            {(rule, name) for rule, (_, names) in rows.items() for name in names},
+            {(rule, name) for name, rules in proofs.items() for rule in rules},
         ),
         "function": (
             set().union(*(code for code, _ in rows.values())),
@@ -43,6 +58,7 @@ def map_errors():
         ),
     }
     errors = [f"{rule}: no code or no proof" for rule, cells in rows.items() if not all(cells)]
+    errors += [f"proof without a rule: {name}" for name, rules in proofs.items() if not rules]
     for kind, (mapped, found) in pairs.items():
         errors += [f"{kind} not in SPEC-MAP.md: {name}" for name in sorted(found - mapped)]
         errors += [f"{kind} not in the source: {name}" for name in sorted(mapped - found)]

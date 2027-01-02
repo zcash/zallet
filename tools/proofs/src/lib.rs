@@ -18,6 +18,7 @@ mod boundary;
 mod dust;
 mod fixed_point;
 mod privacy;
+mod step_pools;
 mod steps;
 #[cfg(kani)]
 mod transparent_outputs;

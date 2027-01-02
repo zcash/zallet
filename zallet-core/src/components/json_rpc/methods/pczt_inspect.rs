@@ -17,8 +17,9 @@ use pczt::roles::prover::Prover;
 use pczt::roles::signer::extract_orchard_spend_auth_signatures;
 use schemars::JsonSchema;
 use serde::Serialize;
-use transparent::address::TransparentAddress;
-use zcash_keys::address::Address;
+use transparent::{address::TransparentAddress, bundle::pq};
+use zcash_address::unified::{PqP2shReceiver, PqScheme};
+use zcash_keys::address::{Address, TransparentReceiver};
 use zcash_protocol::TxId;
 use zcash_script::script;
 
@@ -51,7 +52,9 @@ pub(crate) struct TransparentInputInfo {
 pub(crate) struct TransparentOutputInfo {
     /// The value of the output, in zatoshis.
     pub value_zat: u64,
-    /// The recipient address, when the output script is a standard one.
+    /// The recipient address, when the output script is a standard one. For a
+    /// post-quantum output of format 0, the unified address that holds only the
+    /// receiver of the output.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub address: Option<String>,
     /// The user-facing address this output pays, as recorded by the creator
@@ -65,7 +68,8 @@ pub(crate) struct TransparentOutputInfo {
 pub(crate) struct TransparentInfo {
     /// The transparent inputs.
     pub inputs: Vec<TransparentInputInfo>,
-    /// The transparent outputs.
+    /// The transparent outputs: the P2PKH and P2SH outputs, then the post-quantum
+    /// outputs.
     pub outputs: Vec<TransparentOutputInfo>,
 }
 
@@ -168,6 +172,17 @@ fn address_for_script(params: &Network, script_pubkey: &[u8]) -> Option<String> 
         .map(|addr| Address::Transparent(addr).encode(params))
 }
 
+/// The address paying a post-quantum output of `format` to `receiver`, when `format` is
+/// format 0: the unified address that holds only `receiver`.
+fn address_for_pq_output(
+    params: &Network,
+    format: pq::Format,
+    receiver: PqP2shReceiver,
+) -> Option<String> {
+    (format == pq::Format::V0)
+        .then(|| Address::from(TransparentReceiver::PqP2sh(receiver)).encode(params))
+}
+
 /// Converts a magnitude-and-is-negative pair into a signed zatoshi amount.
 fn value_balance(&(magnitude, is_negative): &(u64, bool)) -> i128 {
     let magnitude = i128::from(magnitude);
@@ -246,6 +261,23 @@ pub(crate) fn call(params: &Network, pczt_base64: &str) -> Response {
                 address: address_for_script(params, output.script_pubkey()),
                 user_address: output.user_address().clone(),
             })
+            .chain(
+                pczt.transparent()
+                    .pq_outputs()
+                    .iter()
+                    .map(|output| TransparentOutputInfo {
+                        value_zat: *output.value(),
+                        address: address_for_pq_output(
+                            params,
+                            pq::Format::from_byte(*output.format()),
+                            PqP2shReceiver::from_parts(
+                                PqScheme::from_u8(*output.scheme()),
+                                *output.commitment(),
+                            ),
+                        ),
+                        user_address: output.user_address().clone(),
+                    }),
+            )
             .collect(),
     };
 
@@ -329,7 +361,189 @@ pub(crate) fn call(params: &Network, pczt_base64: &str) -> Response {
 
 #[cfg(test)]
 mod tests {
-    use super::value_balance;
+    use pczt::roles::creator::Creator;
+    use rand::{rand_core::UnwrapErr, rngs::SysRng};
+    use transparent::{
+        address::TransparentAddress,
+        bundle::{OutPoint, TxOut, pq},
+    };
+    use zcash_address::unified::{PqP2shReceiver, PqScheme};
+    use zcash_keys::{
+        address::{Address, UnifiedAddress},
+        keys::transparent::pq::receiver_output,
+    };
+    use zcash_primitives::transaction::{
+        TxVersion,
+        builder::{BuildConfig, Builder, BundlePadding},
+        fees::zip317,
+    };
+    use zcash_protocol::{
+        consensus::{BlockHeight, NetworkUpgrade},
+        local_consensus::LocalNetwork,
+        value::Zatoshis,
+    };
+
+    use super::{address_for_pq_output, call, value_balance};
+    use crate::{components::json_rpc::methods::pczt_common::encode_pczt_base64, network::Network};
+
+    /// The height at which NU7 activates on the test network.
+    const NU7_HEIGHT: u32 = 1;
+
+    /// The height at which NU8 activates on the test network. The test transaction has
+    /// this target height, because a post-quantum output is valid only from NU8.
+    const NU8_HEIGHT: u32 = 2;
+
+    /// The value of the post-quantum output, in zatoshis.
+    const PQ_PAYMENT: u64 = 70_000;
+
+    /// The secret key of the P2PKH coin that funds the test transaction.
+    const FUNDING_KEY: [u8; 32] = [0x01; 32];
+
+    /// The ID of the transaction that holds the funding coin.
+    const FUNDING_TXID: [u8; 32] = [0x11; 32];
+
+    /// The commitment of the post-quantum P2SH receiver that the test transaction pays.
+    const PQ_COMMITMENT: [u8; 32] = [0x5a; 32];
+
+    /// A format byte of a post-quantum output that has no definition.
+    const UNDEFINED_PQ_FORMAT: u8 = 0x01;
+
+    /// The test network: NU7 activates at [`NU7_HEIGHT`] and NU8 at [`NU8_HEIGHT`].
+    fn test_network() -> Network {
+        Network::RegTest(
+            LocalNetwork::new(&[
+                (NetworkUpgrade::Nu7, BlockHeight::from_u32(NU7_HEIGHT)),
+                (NetworkUpgrade::Nu8, BlockHeight::from_u32(NU8_HEIGHT)),
+            ])
+            .expect("the upgrades are in activation order"),
+        )
+    }
+
+    /// The unified address that holds only `receiver`, in its encoding for `params`.
+    fn pq_only_address(params: &Network, receiver: PqP2shReceiver) -> String {
+        Address::Unified(Box::new(UnifiedAddress::from_pq_p2sh_receiver(
+            None, receiver, None, None,
+        )))
+        .encode(params)
+    }
+
+    /// A post-quantum output has an address only if its format is format 0. A receiver
+    /// has a definition for format 0 only.
+    #[test]
+    fn pq_output_address_is_reported_for_format_0_only() {
+        let params = test_network();
+        let receiver = PqP2shReceiver::from_parts(PqScheme::BONSAI, PQ_COMMITMENT);
+
+        assert_eq!(
+            (
+                address_for_pq_output(&params, pq::Format::V0, receiver),
+                address_for_pq_output(
+                    &params,
+                    pq::Format::from_byte(UNDEFINED_PQ_FORMAT),
+                    receiver
+                ),
+            ),
+            (Some(pq_only_address(&params, receiver)), None),
+        );
+    }
+
+    /// `pczt_inspect` must report each transparent output of the PCZT and the fee of the
+    /// transaction. The address of a post-quantum output must be the unified address
+    /// that holds only the receiver of the output.
+    ///
+    /// The PCZT has one P2PKH input and one post-quantum output. It has no legacy
+    /// transparent output and no shielded bundle. `Builder::build_for_pczt` returns the
+    /// parts only if the coin value is equal to the payment plus the fee. Thus the fee
+    /// is known.
+    #[test]
+    fn pq_output_is_reported_and_is_subtracted_from_the_fee() {
+        let params = test_network();
+        let fee_rule = zip317::FeeRule::standard();
+        let funding_pubkey = secp256k1::SecretKey::from_secret_bytes(FUNDING_KEY)
+            .expect("the bytes are a valid secret key")
+            .public_key();
+        let funding_address = TransparentAddress::from_pubkey(&funding_pubkey);
+        let receiver = PqP2shReceiver::from_parts(PqScheme::BONSAI, PQ_COMMITMENT);
+        let payment = Zatoshis::const_from_u64(PQ_PAYMENT);
+
+        // The builder of a transaction with one coin of `coin_value` as input and one
+        // output of `payment` to `receiver`.
+        let builder_spending = |coin_value: Zatoshis| {
+            let mut builder = Builder::new(
+                params,
+                BlockHeight::from_u32(NU8_HEIGHT),
+                BuildConfig::Standard {
+                    sapling_anchor: None,
+                    orchard_anchor: None,
+                    ironwood_anchor: None,
+                    orchard_padding: BundlePadding::DEFAULT,
+                    ironwood_padding: BundlePadding::DEFAULT,
+                },
+            );
+            builder
+                .propose_version::<zip317::FeeError>(TxVersion::V7)
+                .expect("version 7 is valid from NU8");
+            builder
+                .add_transparent_p2pkh_input(
+                    funding_pubkey,
+                    OutPoint::new(FUNDING_TXID, 0),
+                    TxOut::new(coin_value, funding_address.script().into()),
+                )
+                .expect("the coin pays the funding key");
+            builder.add_transparent_pq_output(receiver_output(&receiver, payment));
+            builder
+        };
+
+        // The fee is a function of the count and the size of the inputs and outputs only.
+        let fee = builder_spending(payment)
+            .get_fee(&fee_rule)
+            .expect("the fee rule accepts the transaction");
+        let coin_value = (payment + fee).expect("the sum is below the maximum");
+
+        let parts = builder_spending(coin_value)
+            .build_for_pczt(UnwrapErr(SysRng), &fee_rule)
+            .expect("the transaction is balanced and valid at NU8")
+            .pczt_parts;
+        let pczt = Creator::build_from_parts(parts).expect("the parts make a valid PCZT");
+
+        // The PCZT holds the payment in its post-quantum output list only.
+        assert_eq!(
+            (
+                pczt.transparent().outputs().len(),
+                pczt.transparent()
+                    .pq_outputs()
+                    .iter()
+                    .map(|output| *output.value())
+                    .collect::<Vec<_>>(),
+            ),
+            (0, vec![PQ_PAYMENT]),
+        );
+
+        let encoded = encode_pczt_base64(pczt).expect("the PCZT has a serialization");
+        let result = call(&params, &encoded).expect("the PCZT is valid input");
+
+        let reported_output_values = result
+            .transparent
+            .outputs
+            .iter()
+            .map(|output| output.value_zat)
+            .collect::<Vec<_>>();
+        assert_eq!(
+            (reported_output_values, result.fee_zat),
+            (vec![PQ_PAYMENT], i128::from(u64::from(fee))),
+        );
+
+        let reported_addresses = result
+            .transparent
+            .outputs
+            .into_iter()
+            .map(|output| output.address)
+            .collect::<Vec<_>>();
+        assert_eq!(
+            reported_addresses,
+            vec![Some(pq_only_address(&params, receiver))]
+        );
+    }
 
     #[test]
     fn value_balance_sign_convention() {

@@ -9,8 +9,8 @@ pub(crate) enum PaymentError {
     Nonexistent,
     /// The payment has no amount.
     NoAmount,
-    /// The payment is to a unified address without a P2PKH or P2SH receiver.
-    NoLegacyReceiver,
+    /// The payment is to a unified address without a transparent receiver.
+    NoTransparentReceiver,
     /// The payment is to an address of a different kind.
     NotTransparent,
 }
@@ -54,12 +54,12 @@ pub(crate) enum StepError<E> {
 /// transactions in step order.
 ///
 /// The transaction at a position of `txids` belongs to the step at the same position of
-/// `expected_payments`. `outputs` returns the outputs to check, or refuses the transaction.
+/// `expected_payments`. `outputs` returns the outputs to check.
 pub(crate) fn verify_each_step<Id, Tx, Outputs, Payments, E>(
     txids: &[Id],
     expected_payments: Vec<Payments>,
     read: impl Fn(&Id) -> Result<Tx, E>,
-    outputs: impl Fn(&Tx) -> Result<Outputs, E>,
+    outputs: impl Fn(&Tx) -> Outputs,
     check: impl Fn(Outputs, Payments) -> Result<(), E>,
 ) -> Result<Vec<Tx>, StepError<E>> {
     if txids.len() != expected_payments.len() {
@@ -69,8 +69,7 @@ pub(crate) fn verify_each_step<Id, Tx, Outputs, Payments, E>(
     let mut transactions = Vec::with_capacity(txids.len());
     for (txid, expected) in txids.iter().zip(expected_payments) {
         let tx = read(txid).map_err(StepError::Refused)?;
-        let outputs = outputs(&tx).map_err(StepError::Refused)?;
-        check(outputs, expected).map_err(StepError::Refused)?;
+        check(outputs(&tx), expected).map_err(StepError::Refused)?;
         transactions.push(tx);
     }
     Ok(transactions)
