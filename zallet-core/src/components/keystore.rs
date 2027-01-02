@@ -1267,6 +1267,27 @@ pub(crate) fn canonicalize_recipients_file(contents: &str) -> Result<Vec<String>
         .collect()
 }
 
+/// Derives the recipient strings that a keystore stores for the identities in
+/// `identity_file`.
+///
+/// # Errors
+///
+/// Returns an error if a recipient cannot be derived from an identity. This is the case
+/// for a plugin identity.
+pub(crate) fn recipient_strings_for_identity_file<C: age::Callbacks>(
+    identity_file: &age::IdentityFile<C>,
+) -> Result<Vec<String>, Error> {
+    // Write out a recipients file, then canonicalize it back into bare recipient strings.
+    // The file format permits comments and blank lines, which must not be stored as
+    // recipients.
+    let mut recipients = vec![];
+    identity_file
+        .write_recipients_file(&mut recipients)
+        .map_err(|e| ErrorKind::Generic.context(e))?;
+    let recipients = String::from_utf8(recipients).map_err(|e| ErrorKind::Generic.context(e))?;
+    Ok(canonicalize_recipients_file(&recipients).map_err(|e| ErrorKind::Generic.context(e))?)
+}
+
 pub(crate) struct Encryptor {
     recipient_strings: Vec<String>,
     recipients: Vec<Box<dyn age::Recipient + Send>>,
@@ -1713,9 +1734,9 @@ mod tests {
     use zip32::fingerprint::SeedFingerprint;
 
     use super::{
-        BackupStatus, EncryptedStandaloneSaplingKey, Encryptor, ErrorKind, ExtendedSpendingKey,
-        KeyStore, KeystoreError, canonicalize_recipients_file, decrypt_string,
-        mnemonic_matches_fingerprint, seed_matches_fingerprint,
+        BackupStatus, EncryptedStandaloneSaplingKey, ErrorKind, ExtendedSpendingKey, KeyStore,
+        KeystoreError, canonicalize_recipients_file, decrypt_string, mnemonic_matches_fingerprint,
+        recipient_strings_for_identity_file, seed_matches_fingerprint,
         testing::{keystore as test_keystore, phrase, run_async},
     };
 
@@ -2206,22 +2227,60 @@ mod tests {
     }
 
     /// An operator can use a post-quantum identity as the only type in the identity file.
+    /// This does the steps of `init-wallet-encryption`, then opens the wallet again.
     #[test]
-    fn a_post_quantum_identity_round_trips() {
+    fn a_post_quantum_identity_file_sets_up_a_wallet() {
+        use age::secrecy::ExposeSecret as _;
         use secrecy::ExposeSecret as _;
 
+        crate::i18n::load_languages(&[]);
+        let datadir = tempdir().unwrap();
+        let identity_path = datadir.path().join("encryption-identity.txt");
         let identity = age::pq::Identity::generate();
-        let encryptor =
-            Encryptor::from_recipient_strings(vec![identity.to_public().to_string()]).unwrap();
-        let ciphertext = encryptor
-            .encrypt_string(AGE_0_12_PLAINTEXT, age::armor::Format::Binary)
-            .unwrap();
-        assert_eq!(
-            decrypt_string(&[Box::new(identity)], &ciphertext)
-                .unwrap()
-                .expose_secret(),
-            AGE_0_12_PLAINTEXT
-        );
+        std::fs::write(
+            &identity_path,
+            format!("{}\n", identity.to_string().expose_secret()),
+        )
+        .unwrap();
+        let config = crate::config::ZalletConfig {
+            datadir: Some(datadir.path().to_path_buf()),
+            keystore: crate::config::KeyStoreSection {
+                encryption_identity: Some(identity_path.clone()),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+
+        run_async(|| async {
+            let db = crate::components::database::Database::open(&config)
+                .await
+                .unwrap();
+            let keystore = KeyStore::new(&config, db.clone()).unwrap();
+
+            let identity_file =
+                age::IdentityFile::from_file(identity_path.to_str().unwrap().to_owned()).unwrap();
+            let recipients = recipient_strings_for_identity_file(&identity_file).unwrap();
+            assert_eq!(recipients, vec![identity.to_public().to_string()]);
+            keystore.initialize_recipients(recipients).await.unwrap();
+
+            let mnemonic = phrase([9; 32]);
+            let expected = mnemonic.phrase().to_owned();
+            let seed_fp = keystore
+                .encrypt_and_store_mnemonic(mnemonic, BackupStatus::Confirmed)
+                .await
+                .unwrap();
+
+            // A new keystore reads the identity from the file again.
+            let reopened = KeyStore::new(&config, db).unwrap();
+            assert_eq!(
+                *reopened
+                    .decrypt_mnemonic(&seed_fp)
+                    .await
+                    .unwrap()
+                    .expose_secret(),
+                expected
+            );
+        });
     }
 
     /// A test identity that `age` 0.12.1 generated.
